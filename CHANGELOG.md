@@ -76,6 +76,46 @@ and rust (`startraders`, 2026-08-17).
 
 ## [Unreleased]
 
+## [0.2.4-beta.11] -- 2026-11-25
+
+A pre-release where stage 7a lists the sentences a write leaves in no file, and commands that
+gave a wrong answer at exit 0 refuse instead.
+
+### Added
+
+- `lost --jacket <run-dir>/jacket.json <proof-out> [<freeform-drafts>]`: each removed line that
+  is neither still in its own file nor in the file an agreed `move` sent it to. Stage 7a
+  presents the list with the proposal.
+- Stage 1 records where the repo keeps removed history, and the measured comment wrap.
+
+### Changed
+
+- `prove_unchanged` proves each draft against the working-tree file, with no `--base` and no
+  git read; stage 7b reports only what the run changed.
+- The brief: a history drop names its home or queries the author; a move into an ungathered
+  code file goes to that file.
+- The condenser keeps a paragraph's kind and width, and does not widen lines to save one.
+- `referrers` matches a bare name only where prose cites it.
+
+### Fixed
+
+- A byte-order mark is stripped before a name harvest parses the file.
+- `gather`, `referrers` and `topology` write `--out` only on success; `topology` refuses a
+  stage kind that is not a string and an unreadable `--verify` file.
+- Git path listings are read NUL-separated.
+- An answers file with no `[[answer]]` table is refused, and `check --answers` asks the author
+  about a rewrite of an `f` place.
+- A mover's withdraw at one end of an agreed move is refused, and a withdrawn mover is not
+  asked the placement question.
+- The binder refuses a paragraph its attach places nowhere.
+- Leading around a dropped or added place keeps its blank lines; an added `b0` is set under
+  the matter in a file with no code between two blanks.
+
+### Removed
+
+- The `carry` command, `diff3`, the paragraph annotations stage 3 computed, `unaddressed`,
+  `Page.prose`, `WIRE_FIELDS` and `results.compositor.approve`.
+
 ## [0.2.4-beta.10] -- 2026-11-24
 
 A pre-release where a jacket records the run from the manuscript to the proof, every entry
