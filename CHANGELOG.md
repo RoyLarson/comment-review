@@ -76,6 +76,20 @@ and rust (`startraders`, 2026-08-17).
 
 ## [Unreleased]
 
+## [0.2.4-beta.12] -- 2026-11-25
+
+A pre-release where a role checks its turn answers against the stage tree it was handed.
+
+### Fixed
+
+- `check --answers` is run with `--repo <stage-root>`, in the skill's turn step and the
+  reviewer brief, so a role's cites resolve from the stage tree; a batch's root is relative to
+  the directory its gather ran in.
+
+### Changed
+
+- The `stage` and `lost` docstrings name what the code does, from a comment-review run.
+
 ## [0.2.4-beta.11] -- 2026-11-25
 
 A pre-release where stage 7a lists the sentences a write leaves in no file, and commands that
