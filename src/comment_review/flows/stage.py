@@ -1,4 +1,4 @@
-"""`stage open`, `reopen` and `close`: a stage's tree, binder and copies.
+"""A run's stages, as its jacket records them: opened, reopened, closed and read.
 
     open_stage(jacket_file, name, repo) -> (lines, problems)
     reopen_stage(jacket_file, name, repo) -> (lines, problems)
@@ -15,15 +15,16 @@
 
 A stage opens once every stage its `reads` chain names has closed. The first
 open copies the manuscript. A stage reading `"original"` is gathered from the
-checkout. Any other is gathered from `<run-dir>/root<name>`, built here: a
-worktree of the jacket's pre-edit commit, the manuscript over it with the
-tracked files the checkout had deleted removed, so the tree is the checkout as
-the run started, each earlier
-stage's closed proof set over that in chain order through `revise.pull`, so
-the docket's sha refusal and the address gate run on every stage tree, and
-then each file under `<run-dir>/freeform/draft/`. A root already on disk is
-refused and left as it is; a build that refuses removes its root. Once the
-stage is recorded, removing its root is the caller's.
+checkout. Any other is gathered from `<run-dir>/root<name>`, built here.
+
+The build starts from a worktree of the jacket's pre-edit commit and sets the
+manuscript over it, removing the tracked files the checkout had deleted, so the
+tree is the checkout as the run started. It then sets each earlier stage's
+closed proof over that in chain order through `revise.pull`, so the docket's
+sha refusal and the address gate run on every stage tree, and last copies in
+each file under `<run-dir>/freeform/draft/`. A root already on disk is refused
+and left as it is; a build that refuses removes its root. Once the stage is
+recorded, removing its root is the caller's.
 
 The gather is the scope plus every page an earlier docket wrote, so a file
 that received moved text is read even when the scope does not name it. Its
@@ -33,21 +34,25 @@ root, the binder and the copies dispatched.
 
 A stage that is open and has not closed reopens: its built root, its binder,
 its copies and their received binders are removed, its jacket entry is cleared
-last, and it opens again under the installed reader. The first stage's root is
-the checkout and is never removed.
+last, and it opens again under the installed reader.
 
 A stage closes when it is open and the proof is closed, stamped with its name,
 and folded every copy the jacket records the stage dispatched. A jacket's
 stages form one chain and a stage opens only once the one before it closed,
 so one stage is open at a time.
-The jacket records the proof's path and the sha256 of its bytes, and a later
-`stage open` refuses a proof whose bytes changed since.
+
+The jacket records the proof's path and the sha256 of its bytes, and
+`open_stage`, `reopen_stage`, `replay` and `closed_proofs` each refuse a proof
+whose bytes changed since.
 
 A run is set once every stage has closed. `replay` builds a tree as a root is
 built, without the freeform drafts, and sets each stage's closed proof over it
 in topology order, restricted to the places the author accepted where they
-named any. A later stage's place on a page whose replayed text differs from
-what that stage read is refused by the docket's sha refusal.
+named any.
+
+`UnreadableInput` is raised where the jacket or a proof will not read,
+apart from the refusals each function returns; `stage`, `collate`, `proof`
+and `lost` each catch it and exit on it as an unreadable input.
 """
 
 import json
@@ -117,7 +122,7 @@ BUILD_ERRORS = (OSError, exceptions.Refused)
 
 
 class _Refused(Exception):
-    """A stage cannot open or close, with every reason."""
+    """What a stage or the run refuses, with every reason."""
 
     def __init__(self, reasons: list[str]) -> None:
         super().__init__("; ".join(reasons))
@@ -254,9 +259,6 @@ def _closed_proof(jacket_file: Path, name: str, closed: Closed) -> MasterProof:
 
 def _build(root: Path, run_dir: Path, proofs: list[MasterProof]) -> list[str]:
     """Set the manuscript, each proof and the freeform drafts over `root`.
-
-    The tracked files the checkout had deleted when the run started are
-    removed after the manuscript is set.
 
     Returns:
         Every page an earlier docket wrote, repo-relative posix, sorted.
@@ -554,7 +556,7 @@ def closed_proofs(
 
     Returns:
         `([(stage, proof), ...], [])`, or `([], every reason they are not all
-        closed)`.
+        closed, or that a closed proof changed since its stage closed)`.
 
     Raises:
         UnreadableInput: `jacket_file` cannot be read as a jacket, or a closed
