@@ -7,10 +7,23 @@ from comment_review.binder.page import Page
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.move import Move, Placement
 from comment_review.desk.proof.place import Place
+from comment_review.flows.jacket import (
+    Closed,
+    Jacket,
+    StageEntry,
+    save_jacket,
+    stored_path,
+)
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import save_proof
 from comment_review.flows.source import source_of
+from comment_review.machine.digests import sha256_hex
 from comment_review.machine.repo import Source
+
+TOPOLOGY = (
+    '[[stage]]\nname = "4a"\nkind = "editorial"\n'
+    '  [[stage.dispatch]]\n  role = "ownership-context"\n'
+)
 
 MODULE = (
     "def f():\n"
@@ -44,6 +57,20 @@ def _draft(root, rel: str, text: str):
 
 
 def _lost(capsys, repo, *args) -> list[str]:
+    """`lost`'s output lines; a run with no `--jacket` gets one with no move."""
+    if "--jacket" not in args:
+        tmp = repo.parent
+        empty = MasterProof(
+            stage="4a",
+            read_from={},
+            edit_copies=(),
+            page_readings={},
+            page_shas={},
+            places=(),
+            moves=(),
+        )
+        save_proof(tmp / "empty.json", empty)
+        args = ("--jacket", _jacket(tmp, tmp / "empty.json"), *args)
     assert main(["lost", "--repo", str(repo), *map(str, args)]) == 0
     return capsys.readouterr().out.splitlines()
 
@@ -54,6 +81,18 @@ def _page(repo, rel: str) -> Page:
     page = page_of(repo / rel, rel=rel, source=source)
     assert isinstance(page, Page)
     return page
+
+
+def _jacket(tmp_path, proof=None):
+    """A one-stage run's jacket, closed on `proof`, or open where it is None."""
+    jacket = tmp_path / "run" / "jacket.json"
+    jacket.parent.mkdir(exist_ok=True)
+    closed = None
+    if proof is not None:
+        closed = Closed(stored_path(proof, jacket), sha256_hex(proof.read_bytes()))
+    entry = StageEntry("root", "binder.json", (), closed)
+    save_jacket(jacket, Jacket("0" * 40, ("mod.py",), TOPOLOGY, {"4a": entry}))
+    return jacket
 
 
 def _move_proof(tmp_path, repo, placement: Placement):
@@ -70,7 +109,7 @@ def _move_proof(tmp_path, repo, placement: Placement):
         places=(Place(moved.address, moved.anchor, moved.raw_text),),
         moves=(Move(moved.address, to.address, placement=placement),),
     )
-    path = tmp_path / "proof.json"
+    path = tmp_path / f"proof-{placement.name}.json"
     save_proof(path, proof)
     return path
 
@@ -119,10 +158,10 @@ def test_a_sentence_an_agreed_move_carried_to_its_destination_survives(
     repo = _repo(tmp_path, {"mod.py": MODULE, "other.py": OTHER})
     drafts = _draft(tmp_path / "proof", "mod.py", DROPPED)
     _draft(drafts, "other.py", CARRIED)
-    agreed = _move_proof(tmp_path, repo, Placement.AGREED)
-    assert _lost(capsys, repo, "--proof", agreed, drafts) == ["0 sentences in no file"]
-    withdrawn = _move_proof(tmp_path, repo, Placement.WITHDRAWN)
-    out = _lost(capsys, repo, "--proof", withdrawn, drafts)
+    agreed = _jacket(tmp_path, _move_proof(tmp_path, repo, Placement.AGREED))
+    assert _lost(capsys, repo, "--jacket", agreed, drafts) == ["0 sentences in no file"]
+    withdrawn = _jacket(tmp_path, _move_proof(tmp_path, repo, Placement.WITHDRAWN))
+    out = _lost(capsys, repo, "--jacket", withdrawn, drafts)
     assert out[-1] == "2 sentences in no file"
 
 
@@ -136,23 +175,45 @@ def test_an_agreed_move_saves_only_what_its_origin_held(tmp_path, capsys):
     )
     drafts = _draft(tmp_path / "proof", "mod.py", dropped)
     _draft(drafts, "other.py", CARRIED + "# Stays here.\n")
-    agreed = _move_proof(tmp_path, repo, Placement.AGREED)
-    assert _lost(capsys, repo, "--proof", agreed, drafts) == [
+    agreed = _jacket(tmp_path, _move_proof(tmp_path, repo, Placement.AGREED))
+    assert _lost(capsys, repo, "--jacket", agreed, drafts) == [
         "mod.py\tStays here.",
         "1 sentences in no file",
     ]
 
 
+def _exit(repo, jacket, *overlays) -> int:
+    return main(
+        ["lost", "--repo", str(repo), "--jacket", str(jacket), *map(str, overlays)]
+    )
+
+
 def test_an_overlay_that_is_not_a_directory_is_refused(tmp_path, capsys):
     repo = _repo(tmp_path, {"mod.py": MODULE})
-    assert main(["lost", "--repo", str(repo), str(tmp_path / "absent")]) == 2
+    assert _exit(repo, _jacket(tmp_path, None), tmp_path / "absent") == 2
     assert "not a directory" in capsys.readouterr().out
 
 
-def test_a_proof_that_will_not_load_is_refused(tmp_path, capsys):
+def test_a_jacket_with_an_open_stage_is_refused(tmp_path, capsys):
+    repo = _repo(tmp_path, {"mod.py": MODULE})
+    drafts = _draft(tmp_path / "proof", "mod.py", DROPPED)
+    assert _exit(repo, _jacket(tmp_path, None), drafts) == 1
+    assert "has not closed" in capsys.readouterr().out
+
+
+def test_a_closed_proof_edited_since_its_stage_closed_is_refused(tmp_path, capsys):
+    repo = _repo(tmp_path, {"mod.py": MODULE, "other.py": OTHER})
+    drafts = _draft(tmp_path / "proof", "mod.py", DROPPED)
+    proof = _move_proof(tmp_path, repo, Placement.AGREED)
+    jacket = _jacket(tmp_path, proof)
+    proof.write_bytes(proof.read_bytes() + b"\n")
+    assert _exit(repo, jacket, drafts) == 1
+    assert "changed since it closed" in capsys.readouterr().out
+
+
+def test_a_jacket_that_will_not_load_is_refused(tmp_path):
     repo = _repo(tmp_path, {"mod.py": MODULE})
     drafts = _draft(tmp_path / "proof", "mod.py", DROPPED)
     bad = tmp_path / "bad.json"
     bad.write_text("[]", encoding="utf-8")
-    assert main(["lost", "--repo", str(repo), "--proof", str(bad), str(drafts)]) == 2
-    assert "CANNOT READ" in capsys.readouterr().out
+    assert _exit(repo, bad, drafts) == 2

@@ -522,11 +522,11 @@ other change holds the run at this stage: edit the draft until the change is gon
 again. Nothing is presented until the audit passes. The command exits 1 when the files differ.
 
 **Sentences in no file.** List each sentence the write removes that is neither still in its own
-file nor in the file an agreed `move` sent it to. Name each stage's closed proof with `--proof`
-and the `proof` output, and add `<run-dir>/freeform/draft` when stage 5 wrote freeform drafts:
+file nor in the file an agreed `move` sent it to. Name the jacket and the `proof` output, and
+add `<run-dir>/freeform/draft` when stage 5 wrote freeform drafts:
 
 ```bash
-python <skill>/scripts/comment-review.py lost --repo . --proof <closed-proof> [--proof ...] \
+python <skill>/scripts/comment-review.py lost --repo . --jacket <run-dir>/jacket.json \
   <run-dir>/proof [<run-dir>/freeform/draft]
 ```
 

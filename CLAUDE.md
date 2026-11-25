@@ -82,7 +82,7 @@ uv run python src/comment-review.py prove_unchanged --drafts <proof-out> --repo 
 uv run python src/comment-review.py proof --from-docket <docket>.json --repo . --out <dir>
 
 # Stage 7a: the removed sentences neither in their own file nor where a move sent them
-uv run python src/comment-review.py lost --repo . --proof <closed-proof> <proof-out> [<freeform-drafts>]
+uv run python src/comment-review.py lost --repo . --jacket <run-dir>/jacket.json <proof-out> [<freeform-drafts>]
 
 # What one stage's revise changed, against the tree it was pulled from
 uv run python src/comment-review.py compare --original <root> --revise <root> [paths...]

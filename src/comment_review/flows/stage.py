@@ -9,6 +9,9 @@
     replay(jacket_file, repo, out, only) -> (lines, problems)
                             every closed proof set over the manuscript, which
                             `proof --jacket` drafts
+    closed_proofs(jacket_file) -> (proofs, problems)
+                            every stage's closed proof, which `lost --jacket`
+                            reads for its agreed moves
 
 A stage opens once every stage its `reads` chain names has closed. The first
 open copies the manuscript. A stage reading `"original"` is gathered from the
@@ -544,12 +547,29 @@ def replay(
         return [], refused.reasons
 
 
-def _replay(
-    jacket_file: Path, repo: Path, out: Path, only: tuple[str, ...] | None
-) -> list[str]:
+def closed_proofs(
+    jacket_file: Path,
+) -> tuple[list[tuple[str, MasterProof]], list[str]]:
+    """Every stage's closed proof, in topology order, once every stage has closed.
+
+    Returns:
+        `([(stage, proof), ...], [])`, or `([], every reason they are not all
+        closed)`.
+
+    Raises:
+        UnreadableInput: `jacket_file` cannot be read as a jacket, or a closed
+            proof cannot be read.
+    """
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
         raise UnreadableInput(problems)
+    try:
+        return _all_closed(jacket_file, jacket), []
+    except _Refused as refused:
+        return [], refused.reasons
+
+
+def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, MasterProof]]:
     rows, _ = read(jacket.topology)
     closed = {row.name: _closed(jacket, row.name) for row in rows}
     waiting = [name for name, proof in closed.items() if proof is None]
@@ -560,12 +580,21 @@ def _replay(
                 " topology closes before the run is set"
             ]
         )
-    accepted = _accepted(only, list(closed))
-    proofs = [
+    return [
         (name, _closed_proof(jacket_file, name, proof))
         for name, proof in closed.items()
         if proof is not None
     ]
+
+
+def _replay(
+    jacket_file: Path, repo: Path, out: Path, only: tuple[str, ...] | None
+) -> list[str]:
+    jacket, problems = load_jacket(jacket_file)
+    if jacket is None:
+        raise UnreadableInput(problems)
+    proofs = _all_closed(jacket_file, jacket)
+    accepted = _accepted(only, [name for name, _ in proofs])
     run_dir = jacket_file.parent
     scratch = Path(tempfile.mkdtemp(prefix="replay-", dir=run_dir))
     tree = scratch / "tree"
