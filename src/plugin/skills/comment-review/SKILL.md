@@ -352,7 +352,7 @@ put to `copy-chief` is in no batch; you rule on it below.
 Run more turns only when you are told a number above one. Each turn sends `<stage>_batch<t>.json`
 to one agent of every role it names, even a role that ran as several dispatches, with the proof
 and a path for its answers; checks each returned file with `check --answers <file> --sent
-<batch> --role <role>`; and folds them with `turn --proof <last proof> --answers <role>=<file>
+<batch> --role <role> --repo <stage-root>`; and folds them with `turn --proof <last proof> --answers <role>=<file>
 ... --proof-out <run-dir>/<stage>_proof<t>.json --batch-out <run-dir>/<stage>_batch<t+1>.json`.
 A second `--answers` for one role replaces the first. `turn` exits with the codes in the table
 above: on `1` each role corrects its answers file, and on `5` you run the same `turn` again with
