@@ -433,12 +433,12 @@ and mark nothing more.
 For a batch's answers:
 
 ```bash
-python <skill>/scripts/comment-review.py check --answers <ANSWERS> --sent <BATCH> --role <your role>
+python <skill>/scripts/comment-review.py check --answers <ANSWERS> --sent <BATCH> --role <your role> --repo <REPO ROOT>
 ```
 
-`check --edit-copy` reads its cites against `REPO ROOT`, as `mark` does; `check --answers` reads
-them against the tree its batch's slots name, pairs each answer to the slot you were sent and
-reads it against that slot's question. Run it until it exits 0 or 5.
+`check --edit-copy` and `check --answers` read their cites against `REPO ROOT`, as `mark` does.
+`check --answers` also pairs each answer to the slot you were sent and reads it against that
+slot's question. Run it until it exits 0 or 5.
 
 **When the task agent hands you the author's answer to your query** -- an `[[answer]]` section
 naming your role, the place or move `at`, your question and the answer -- replace that query
