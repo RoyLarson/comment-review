@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 7 of 10 tasks closed
+Progress: 8 of 10 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-11-08 (2026-11-08 run on another repository, plugin 0.2.4-beta.7)
@@ -52,6 +52,7 @@ rule with no check that the prose arrived, leaves the loss in place.
         > 2026-11-24 #426: later plan; history drops are listed till then
 - [ ] T9 | Implement in lost a check of each sentence a history drop removed in
       the home the drop names
-- [ ] T10 | Make lost read each stage's closed proof from the run's jacket, as
-      proof --jacket does
+- [x] T10 | FINISHED: lost --jacket; open stage and edited proof refused, tests in test_lost.py | 807b75fc | Make
+      lost read each stage's closed proof from the run's jacket, as proof
+      --jacket does
         > 2026-11-25 Check: --jacket refuses an open stage or an edited closed proof
