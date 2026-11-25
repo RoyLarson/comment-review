@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 30 of 52 tasks closed
+Progress: 30 of 53 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, a code review of `binder/binder.py` run against its
@@ -298,3 +298,6 @@ task 5's, but the fix for these two lands in `binder/binder.py`.
         > 2026-11-23 Only binder/binder.py reads it
 - [x] T52 | unaddressed() and unaddressed_report() deleted with their callers | d74e4c17 | Delete
       unaddressed() and unaddressed_report(), which nothing can reach
+- [ ] T53 | Make a binder's read_from.root resolve from any cwd, not only the
+      one gather ran in
+        > 2026-11-25 gather.py:272 writes it cwd-relative; check --answers fails off it

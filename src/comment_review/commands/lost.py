@@ -2,7 +2,9 @@
 
     python -m comment_review lost --repo D --jacket J.json <overlay...>
 
-The work is `flows.lost.lost_sentences`; this is only the console face of it.
+The work is `flows.stage.closed_proofs` and `flows.lost.lost_sentences`; this
+is only the console face of them.
+
 Each overlay is a directory of drafts at their repo paths: the `proof --out`
 directory and the freeform drafts. `--jacket` is the run's jacket, and every
 stage's closed proof is read from it for the moves it agreed.
