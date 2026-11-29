@@ -2,9 +2,9 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 1 of 6 tasks closed
 Owner:    backend
-Requires-Roy: true
+Requires-Roy: false
 Raised:   2026-11-29 (review)
 ```
 
@@ -42,7 +42,8 @@ reimplements file comparisons and merges that `git` provides natively.
 
 ## Tasks
 
-- [?] T1 | Decide which edit-context comparisons move to git operations
+- [x] T1 | Ruled #427: unified file-copy and git merge-file workflow | 3828ad783881153c36621d1dd43ff639a7c24056 | Decide
+      which edit-context comparisons move to git operations
         > 2026-11-29 Check: decision recorded in docs/decision-log.md
         > 2026-11-29 Outcome: unified file-copy + git merge-file workflow (#427)
 - [ ] T2 | Define the sidecar schema for citations, queries, moves, swept
