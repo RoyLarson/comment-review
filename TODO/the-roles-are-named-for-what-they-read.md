@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 10 tasks closed
+Progress: 3 of 10 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-19 (Roy approving the desk names while the paragraph rename landed,
@@ -72,9 +72,10 @@ and deduplication:
 - [ ] T1 | T1 -- * !! DECIDE FIRST what happens to the two held runs in
       `evidence/`, filed by the OLD stems. Verify: the ruling is recorded in
       `docs/decision-log.md`.
-- [ ] T2 | T2 -- Rename the four agent files under `agents/` and the ids inside
-      them. Verify: `claude plugin validate plugins/comment-review` exits 0 and
-      no old id is left.
+- [-] T2 | Superseded by T8, T9 under Vocabulary #39 (all six agents) | d5cfaae4dd26bd2bd6b4cde3cf74da956539f88e | T2
+      -- Rename the four agent files under `agents/` and the ids inside them.
+      Verify: `claude plugin validate plugins/comment-review` exits 0 and no old
+      id is left.
 - [ ] T3 | T3 -- Move the `[roles]` keys in `references/vocabulary.toml` to the
       new names. Verify: `uv run python scripts/check_vocabulary.py` exits 0.
 - [-] T4 | SUPERSEDED by T7: no --reviewers flag exists; roles are named in the 4a/4c topology | 22c3a0abcbc86509c74296319ce5b719a43338ca | T4
