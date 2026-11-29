@@ -1,8 +1,8 @@
 # The four roles are named for what they read, not for the desk they sit at
 
 ```
-Status:   deferred
-Progress: 2 of 7 tasks closed
+Status:   open
+Progress: 2 of 10 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-19 (Roy approving the desk names while the paragraph rename landed,
@@ -13,65 +13,59 @@ Updated:  2026-08-19 -- DEFERRED past 0.2.4 -- Roy, 2026-08-19: 'I agree though 
 Triaged:  2026-08-23 -- the fifth box was a citation instruction, not a checkpoint; it is
           ticked and its content is in the Objective. Status corrected from `blocked` to
           `deferred`: nothing external blocks it, Roy ruled it waits
+Re-scoped: 2026-11-29 -- Vocabulary #39 aligns all six agent ids and titles; Process
+           #428 stages this in its own plan
 ```
 
 ## Objective
 
-!! **THE FOUR ROLES ARE NAMED FOR WHAT THEY READ, NOT FOR THE DESK THEY SIT
-AT.** `ownership-context`, `block-context`, `function-context`, `module-context`
--- and `block` is not even a term this system uses any more, ruled 2026-08-19
-and replaced by `paragraph`.
+Every plugin agent carries two names today -- a scope or stage id on the wire
+and an editorial title in its prompt -- and two of the 2026-08-19 desk titles
+(`notes editor` and `line editor`) point agents toward the wrong job in
+publishing.
 
-**Roy approved the rename 2026-08-19**, and corrected the one name that did not
-fit the register: *"to be consistent, maybe `fact-check-editor` instead of
-`fact-checker`, because it is supposed to mark edits if it finds incorrect
-facts."* All four are EDITORS that emit edit marks; a *fact-checker* verifies
-and hands back.
+### Settled role table (`decision-log.md Vocabulary: #39`, 2026-11-29)
 
-! **The desk table this works from is in
-[`ownership-is-read-first-but-nothing-makes-it-so`](ownership-is-read-first-but-nothing-makes-it-so.md)**,
-reconstructed 2026-08-17 after a compaction dropped it and confirmed by Roy
-then. **Cite it rather than re-deriving it** -- it has already been rebuilt once
-from nothing:
+One name per agent across `src/plugin/agents/`, wire/topology ids, `[roles]` in
+`references/vocabulary.toml`, and prompt titles:
 
-| role | the desk | what that desk does |
+| previous id | previous prompt title | settled id and title (`Vocabulary: #39`) | remit summary |
+| --- | --- | --- | --- |
+| `ownership-context` | notes editor | `placement-editor` | anchoring to the right code, one site per proposition, load-bearing necessity, `f0`/`f1` matter |
+| `block-context` | fact-check editor | `fact-check-editor` | present state vs history, obituaries, repo-wide counts/exclusivity, enforcing bounds, cited paths, worked examples |
+| `function-context` | line editor | `technical-editor` | declaration signature/docstring/caller/body agreement on one job, reachability, guard tautologies, prohibitions, unstated contracts |
+| `module-context` | developmental editor | `developmental-editor` | single-subject file cohesion, banner structure, exposed-surface omissions/obituaries, module state and import behavior |
+| `compact` (wired as `6=block-context`) | condenser | `condenser` | shortening verified commentary to fit `cap` within `width` without losing facts, constraints, or evidence |
+| `review` | proofreader | `proofreader` | cold end-to-end read of accepted files on disk against style sheet, templates, and editing seams |
+
+### Superseded 2026-08-19 table (kept for legibility)
+
+Reconstructed 2026-08-17 in `ownership-is-read-first-but-nothing-makes-it-so.md`
+and amended 2026-08-19 (`fact-checker` -> `fact-check editor`); `notes editor`
+and `line editor` were superseded on 2026-11-29 (`Vocabulary: #39`) because
+"line editor" in publishing means stylistic sentence polishing (inviting
+`laundering`) and "notes editor" means footnote formatting rather than placement
+and deduplication:
+
+| role | 2026-08-19 desk | status |
 | --- | --- | --- |
-| `ownership-context` | notes editor | checks every note hangs off the sentence it is actually about |
-| `block-context` | fact-check editor | takes each claim to a source and resolves it; owns nothing about placement |
-| `function-context` | line editor | section level -- does this section deliver what its heading announces |
-| `module-context` | developmental editor | reads the whole work and asks whether it argues ONE thing |
+| `ownership-context` | notes editor | superseded by `placement-editor` (`Vocabulary: #39`) |
+| `block-context` | fact-check editor | kept (`fact-check-editor`) |
+| `function-context` | line editor | superseded by `technical-editor` (`Vocabulary: #39`) |
+| `module-context` | developmental editor | kept (`developmental-editor`) |
 
-!! **UNLIKE `block` -> `paragraph`, THESE ARE ON THE WIRE.** That rename touched
-nothing a consumer reads -- measured, the census JSON has no `block` key and
-neither does a record slot. A role name is different, and it is load-bearing in
-five places at once:
+### Stage-4 remit overlaps to resolve in the same plan (`Process: #428`)
 
-- the **plugin agent id**, `comment-review:comment-review-block-context`, which the skill
-  dispatches by name and which resolves only if the plugin was installed before the session began
-- the **file name** under `plugins/comment-review/agents/` -- verified 2026-08-23, all four are
-  still `comment-review-<role>.md`
-- the `--reviewers` value, and `verdicts.py` takes the role from the report file's STEM
-- `[roles]` keys in `references/vocabulary.toml` -- verified 2026-08-23 at `:108` and `:148` --
-  and the AGENTS glob `check_vocabulary.py` walks
-- the key **every held report in `evidence/` is filed under**. Verified 2026-08-23: two packages
-  survive in the tree, `evidence/cycle-0.2.3/records/` and
-  `evidence/comment-review-skill-023-dev-review/records/`, each holding
-  `ownership-context.json`, `block-context.json`, `function-context.json` and
-  `module-context.json`
+1. Repo-wide exclusivity and quantified claims (`"single source of truth"`, `"every X does Y"`): currently in both `comment-review-block-context.md:44-56` and `comment-review-module-context.md:52-59`.
+2. Caller fence claims (`"only called from X"`, `"never for Y"`, `"callers pass Z"`): currently in both `comment-review-function-context.md:35-41` and `comment-review-module-context.md:30-44`.
+3. Deduplicating a rule stated across multiple sites to one owner: currently in both `comment-review-ownership-context.md:55-60` and `comment-review-module-context.md:83-92`.
 
-! **So it is a version-bumping change to the installed plugin**, and every held
-run's reports keep the old names. A conversion is not needed -- the reports are
-read by stem -- but a run replayed against renamed agents will not match, and
-that is the thing to decide before starting.
+### Wire sites affected
 
-! **THE FOUR AGENT FILES RENAME IN ONE BOX, ON PURPOSE.** `check_vocabulary.py`
-refuses the half-state -- it did exactly that during the paragraph rename -- so
-a per-role box could not be verified green on its own, and a box a stranger
-cannot check is not a checkpoint.
-
-! **Roy, 2026-08-19: *"I agree though on that we can wait."*** Not in 0.2.4,
-whose scope is what a reviewer is HANDED. **Deferred is not done** -- the tasks
-below are unstarted work waiting on that scope closing, not work overtaken.
+- Plugin agent files and frontmatter `name` fields under `src/plugin/agents/` (and `plugins/comment-review/agents/` at release).
+- `Role` members in `src/comment_review/desk/stages.py` and topology stage lines in `SKILL.md` (including retiring `--stage 6=block-context`).
+- `[roles]` keys and `editorial role` definition in `src/comment_review/references/vocabulary.toml`, checked together by `scripts/check_vocabulary.py`.
+- Held historical records in `evidence/cycle-0.2.3/records/` and `evidence/comment-review-skill-023-dev-review/records/` (`T1`).
 
 ## Tasks
 
@@ -95,3 +89,9 @@ below are unstarted work waiting on that scope closing, not work overtaken.
       keeping the ids; verify each role file opens with its desk
 - [ ] T7 | Rename the roles in SKILL.md's 4a/4c topology lines
         > 2026-11-22 Check: no old role name is left in src/plugin/
+- [ ] T8 | Rename the six agent files to their Vocabulary #39 role ids
+        > 2026-11-29 Check: all six agent files, ids, titles match Vocabulary #39
+- [ ] T9 | Update Role members in desk/stages.py to Vocabulary #39
+        > 2026-11-29 Check: stages.py, topology retire *-context, 6=block-context
+- [ ] T10 | Assign one owner to each of the three stage-4 remit overlaps
+        > 2026-11-29 Check: no duplicated remit claim across the four role files

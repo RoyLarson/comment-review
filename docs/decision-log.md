@@ -1447,6 +1447,30 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   parse; that half left with the Python reader. No rename follows, so that TODO's rename and
   retirement tasks are superseded.
 
+- **#39.** **Every agent's file stem, wire id, and prompt title align on one editorial role name**
+  (Roy, 2026-11-29, on renaming the agent roles after reviewing all six `src/plugin/agents/*.md`
+  files; offered (1) `technical-editor`, `substantive-editor`, or `section-editor` to replace
+  `function-context` / `line editor`, (2) `placement-editor`, `apparatus-editor`, or
+  `notes-editor` to replace `ownership-context` / `notes editor`, alongside `fact-check-editor`
+  for `block-context` and `developmental-editor` for `module-context`, and (3) aligning stage 6
+  and stage 8 ids with their titles or keeping `compact` and `review`):
+
+  *"1A / 2A / 3A"*
+
+  **What it settles.** The six plugin agents take one name each across `src/plugin/agents/`,
+  wire/topology ids, `[roles]` in `vocabulary.toml`, and prompt titles:
+  - `ownership-context` (`notes editor`) -> `placement-editor` (`comment-review-placement-editor`)
+  - `block-context` (`fact-check editor`) -> `fact-check-editor` (`comment-review-fact-check-editor`)
+  - `function-context` (`line editor`) -> `technical-editor` (`comment-review-technical-editor`)
+  - `module-context` (`developmental editor`) -> `developmental-editor` (`comment-review-developmental-editor`)
+  - `compact` (`condenser`, wired as `6=block-context`) -> `condenser` (`comment-review-condenser`)
+  - `review` (`proofreader`) -> `proofreader` (`comment-review-proofreader`)
+
+  Supersedes the `notes editor` and `line editor` rows of the 2026-08-19 desk table in
+  [`the-roles-are-named-for-what-they-read`](../TODO/the-roles-are-named-for-what-they-read.md):
+  in publishing, a line editor polishes sentence style and flow (inviting `laundering`), and a
+  notes editor formats footnotes rather than placing, deduplicating, and pruning commentary.
+
 ## Metaphor and its limits
 
 - **#1.** **A category doing two jobs gets asked what the trade calls the half that does not fit**
@@ -7778,3 +7802,14 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   markers in context); stage 7 selects and applies hunks via git three-way patch operations.
   Retires `Addresser` cues as a wire format, `Binder` redaction, `EditCopy`/`Mark` substring
   splicing, `differences.py`, `Docket`, `galley`, and `compositor`.
+
+- **#428.** **The Vocabulary #39 role rename and remit-overlap cleanup run as their own plan**
+  (Roy, 2026-11-29, asked whether to stage the `Vocabulary: #39` role rename and the three
+  stage-4 remit-overlap fixes as their own measured `agents`/`backend` plan or fold them into
+  the `Process: #427` git-middle replacement plan):
+
+  *"4A"*
+
+  **What it settles.** [`the-roles-are-named-for-what-they-read`](../TODO/the-roles-are-named-for-what-they-read.md)
+  and the stage-4 remit-overlap cleanup stay separate from [`git-operations-in-the-middle`](../TODO/git-operations-in-the-middle.md),
+  so movement from agent naming and remit changes is measured apart from replacing the middle.
