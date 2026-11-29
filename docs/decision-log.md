@@ -7760,3 +7760,21 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   history drop's sentences are listed. On the same question Roy chose *"File it
   (Recommended)"* for the compositor's blank-line rule, which is filed unassigned on
   galley-and-compositor-write-path.
+
+- **#427.** **Reviewers edit file copies directly and the middle merges edit contexts with git**
+  (Roy, 2026-11-29, on git-operations-in-the-middle T1; offered (a) unified file-copy edits
+  from reviewer entry through stage 7 with a findings sidecar, `prove_unchanged` and cap/series
+  checks on edited files, `git merge-file --diff3` across reviewer contexts, and git three-way
+  patch/hunk selection at stage 7, (b) git-backed middle keeping page extraction on the wire,
+  or (c) replacing only `differences.py` inside the existing cue/desk pipeline):
+
+  *"1 A"*
+
+  **What it settles.** Python and Rust join the file-copy workflow (`freeform.md`), pairing
+  edited stage files with a sidecar for citations, `query` / `code concern`, `move` pairs, and
+  `swept` coverage. `check` verifies edited files with `prove_unchanged` plus series, cap, and
+  citation checks; the middle merges reviewer copies with `git merge-file --diff3` (single or
+  identical edits fast-forward, disjoint hunks merge, overlapping hunks emit `diff3` conflict
+  markers in context); stage 7 selects and applies hunks via git three-way patch operations.
+  Retires `Addresser` cues as a wire format, `Binder` redaction, `EditCopy`/`Mark` substring
+  splicing, `differences.py`, `Docket`, `galley`, and `compositor`.
