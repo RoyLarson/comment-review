@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (96)
+### open  (97)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -278,6 +278,7 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 0/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
+| [out-of-scope-move-blocks-next-stage](out-of-scope-move-blocks-next-stage.md) | backend | -- | 0/2 | A move into an out-of-scope file blocks the next stage from opening |
 
 ### in-progress  (10)
 
