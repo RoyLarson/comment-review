@@ -55,7 +55,7 @@ holds the old wording keeps the history in reach of the code, which is the thing
 to stop. The comment states the rule and the reason it is that way; neither needs a date, an
 attribution or a link.
 
-**The cost of the alternative is the mechanism `README.md`'s *Why* records:** a dead term is a
+**The cost of the alternative is the mechanism `README.md`'s "Why" records:** a dead term is a
 context anchor, and quotation marks do not stop a word reaching an LLM's attention. A human
 reads the marks and discounts the word, which is exactly the imprecision an agent does not
 share.

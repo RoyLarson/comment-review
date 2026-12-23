@@ -114,7 +114,7 @@ uv run python scripts/render_page.py <paths...> [--show margin|prose|rows]
 ### The board
 
 Use installed `job-board` for board operations. Follow the global workflow and job-board procedure for board
-writes, including Roy's express-approval requirement for hand edits.
+writes.
 
 In this repo a plan in `docs/plans/` is one release's scope and closes with it. It is not
 `docs/superpowers/plans/`, which is written for an engineer with no context: exact files, TDD

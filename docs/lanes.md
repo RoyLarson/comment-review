@@ -32,7 +32,7 @@ the crossing rules are in [`conventions.md`](conventions.md).
 
 ## `tests/**` -> the lane that owns what the test ASKS
 
-!! **THERE IS NO `tests/** -> testing` ROW, and there was one until 2026-08-24.** Roy:
+**There is no `tests/** -> testing` row.** Roy:
 *"if it is backend testing that is on you. If it is vocabulary and system gating tests that is
 systems. Running the tests for the agents is the agents responsibility, it is testing's lane to
 make the grader and keep the grades."* A test is owned by whatever it makes a claim about --
@@ -45,7 +45,7 @@ make the grader and keep the grades."* A test is owned by whatever it makes a cl
 | does a role behave when run | `agents` | running the four reviewers |
 | how well did the system do, scored against what | `testing` | the grader and the grades |
 
-! **`testing`'s work is the harness branch**, not this tree's unit suite. Sending a `record.py`
+**`testing`'s work is the harness branch**, not this tree's unit suite. Sending a `record.py`
 regression test there is how a backend defect ends up waiting on a lane that owns the grader.
 
 ## Owned by no lane
@@ -59,5 +59,5 @@ regression test there is how a backend defect ends up waiting on a lane that own
 | `TODO/**` -- FILING one | filed by whoever found the thing, in whatever lane owns it |
 | `CLAUDE.md`, `README.md`, `docs/lanes.md`, `docs/conventions.md` | repo-wide; changing a rule is a decision, not a lane's edit |
 
-! **`docs/plans/` belongs to the release it scopes**, and a plan names the TODOs it works --
+**`docs/plans/` belongs to the release it scopes**, and a plan names the TODOs it works --
 so its boxes are ticked by whichever lane owns each of those.
