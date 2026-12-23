@@ -822,3 +822,11 @@ A superseded ARGUMENT is not a superseded task. Reasoning kept so an error stays
 carries no box at all; only work does.
 
 -> [docs/decision-log.md](docs/decision-log.md), *Process*.
+
+### No drift check in the middle -- the record behind the rule
+
+It keeps being re-derived, which is why it is here and not only in the log. Roy, the same
+day: *"I don't know how many times i have to say this because you forget to write it down."*
+MEASURED: a review correctly found that `drift` never affected an exit code, and the fix round it
+prompted GAVE it one (`ac8cbbd`) -- entrenching a check that should not exist. The finding was
+real and the repair pointed the wrong way, because nothing in the tree said this.

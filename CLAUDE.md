@@ -132,21 +132,6 @@ replacement because it asks a different question, whether a gate still bites.
 
 -> [docs/history.md](docs/history.md), 2026-08-25.
 
-The stdlib-only rule is about `plugins/` alone. Only `plugins/` is copied
-into someone else's `.claude/`, and it imports nothing but the standard library.
-`tests/` never leaves this repo, and `pytest`, `ruff` and `ty` are pinned dev
-dependencies that run against it. What the rule forbids is a third-party import
-in a shipped file, enforced by `tests/gates/test_shipped_imports.py` -- including
-`TestTheCheckItselfFires`, which proves the check can fail.
-
-There is no end-to-end grade. `grade_hazards.py` and the twelve planted
-hazards are not in this tree; they were tied to a corpus this repo cannot ship.
-The rule they enforced stands and has nowhere to run: grade from the diff,
-never from the run's own report -- self-reported confidence was measured not to
-discriminate a real finding from a fabricated one. Rebuilding it means restating
-each hazard, naming the failure precisely without copying the code it was found
-in, and planting the set on one of the public corpora.
-
 ### The gates
 
 Run `ruff` and `ty` through `uv run`. Both are pinned
@@ -157,98 +142,14 @@ excluded from linting.
 **Run `uv run ty check` without path arguments.** The `[tool.ty.src]`
 configuration in `pyproject.toml` includes both `src/` and `tests/`.
 
-The shipped-syntax check reads `src/`, which the formatter changes.
-Rebuild and commit `plugins/` only at release, using the cut-a-release
-skill. The source and generated output are not required to match
-between releases.
-
 `src/comment-review.py vocabulary` moved to `prototype/` on 2026-08-25 and does
 not run.
 
 ## Architecture
 
-### The skill's 8 stages
-
-`src/plugin/skills/comment-review/SKILL.md` is the task agent's own instructions --
-read it before touching the skill.
-
-Stages 4-6 operate on binders, edit copies, and other JSON or in-memory records.
-They do not read or modify source pages. Source pages are opened only by
-gather and the write chain.
-
-The middle takes a binder and the returned `edit_copy`s and produces the copy
-chief's `edit_copy` and, downstream, a docket.
-
-So nothing in the middle asks whether a page changed. No drift check, at any granularity: a
-`raw_text` comparison and a `sha` comparison are the same question, and the middle has no stake in
-the answer because it is not editing the tree. The idea is inherited from a prototype that
-edited as it went -- it could not address or compose a page, so it had to care. Nothing in the
-current design does. `decision-log.md Process: #62`.
-
-It keeps being re-derived, which is why it is here and not only in the log. Roy, the same
-day: *"I don't know how many times i have to say this because you forget to write it down."*
-MEASURED: a review correctly found that `drift` never affected an exit code, and the fix round it
-prompted GAVE it one (`ac8cbbd`) -- entrenching a check that should not exist. The finding was
-real and the repair pointed the wrong way, because nothing in the tree said this.
-
-The seven instructions (`clean`, `query`, `drop`, `correct`, `patch`, `add`,
-`move`) and the checkable/necessary matrix that resolves them are defined in SKILL.md -- read it
-rather than re-deriving the rules here, since it is the single source and this file must not
-restate it.
-
--> [docs/decision-log.md](docs/decision-log.md), *Process*.
-
-### The four editorial roles
-
-Reviewers are read-only and never see SKILL.md directly; they read the shared
-`references/reviewer-brief.md`. Fixing what you find destroys the finding -- MARK and APPLY are
-deliberately separate stages/actors.
-
-### An address holds for one reading of the file
-
-An address says one thing: change the text here and it is set in the right
-spot relative to its anchor. Each reading may parse back the comments to
-different addresses if surrounding comments or code is inserted or deleted.
-The address is specific to the anchor not to the comment. Text set at `a1` may
-read back at `a0` when the addresses do not need to express that location.
-
-The invariant is location: where text stands relative to the code, and
-relative to the other comments and documents around it. A check compares those.
-A changed address is not a defect.
-
-An empty place stays open for writing even when text written there would read
-back at another address.
-
--> [docs/decision-log.md](docs/decision-log.md), *Process*: #254.
-
-### Reading
-
-A language's own reader, `reading/python/` or `reading/rust/`, reads its files. Another language
-gets a reader when a use case asks for one. Until then its source files are listed as freeform and
-never opened, so they hold no places. A named file that is neither stops the gather.
-
-Adding a language means a reader package and a definition file.
-
-Every language carries every definition it needs, and no language ever inherits one.
-
--> [docs/decision-log.md](docs/decision-log.md), *Addressing*.
-
-### The binder -- the only thing the reviewers depend on
-
-The gather binds what the readers return, and lists the freeform paths beside the pages.
-
-`references/` under the skill directory (`write.md`, `compact.md`, `residue-check.md`,
-`review.md`, `reviewer-brief.md`) are each single-sourced for one stage -- nothing pastes their
-content elsewhere, and a change to a rule belongs in exactly one of these files (or in
-`docs/limitations.md` for orchestration-level rules).
-
--> [docs/decision-log.md](docs/decision-log.md), *Addressing*.
-
-### The galley and the compositor
-
-`prove_unchanged` proves the code in each draft is unchanged from the file in the working tree. A
-freeform file has no reader, so it answers `UNCHECKED`, and the formatter and compiler are the
-check.
+Rules for one part of the tree are in `.claude/rules/` and load when a file in that part
+is read: `backend.md` for `src/comment_review/` and `tests/`, `agents.md` for `src/plugin/`,
+`shipped.md` for `src/` and `plugins/`, and `corpora.md` for `corpora/` and `evals/`.
 
 ### Repo layout
 
@@ -260,38 +161,11 @@ check.
 | `docs/`                           | how this system behaves today, and the rules for changing it: `addressing.md` (how a place is NAMED -- the crux, and what the line-numbered form got wrong), `parsing.md` (where a page's structure could come from), `limitations.md` (read before changing agent files or skill prose), `vocabulary.md` (the settled terms, and every word this system stopped using), `the-turn.md` (the SOURCE for what a TURN is, what a DiffMark answers, and what closes the editorial roles -- the loop lived only in chat until 2026-09-02 and was reconstructed wrong twice), `history.md` (what the system used to DO and stopped doing -- a retired format or mechanism, with the commit that removed it, so an OLD artifact can still be read), `decision-log.md` (WHAT was decided and WHEN -- the dated chain of rulings, retractions and supersessions; the commentary on WHY is `history.md`'s. Cited as `decision-log.md TOPIC: #N`) |
 | `docs/plans/`                     | release scopes -- what one version ships, what it does not, and which TODOs it works. NOT `docs/superpowers/plans/`, and the split is deliberate: Roy, 2026-08-19, *"I don't want to conflate the rigorous one for the less rigorous one."* A superpowers plan is written for an engineer with no context -- exact files, TDD steps, a commit per task. A plan is not A TODO: *"Todos can remain open an indefinite amount of time and make progress as we see fit. Plans are scopes of work to be complete in one run."* Anything in a plan that does not get done is filed in `TODO/` before the plan closes |
 | `evidence/`                       | the prose defects the system is measured against, and the searches scored on them: per-module probe reports over a real codebase, the triage that ranked them, `ga/ground_truth.py` and the candidate rewrites it scores. Nothing here describes this system's own behavior -- that is `docs/`                                                    |
-| `evals/`                          | `generator_split.py` (the authorship split) and `test-cases.jsonl`. The twelve planted hazards and their grader are NOT here -- there is no end-to-end grade, see Commands |
+| `evals/`                          | `generator_split.py` (the authorship split) and `test-cases.jsonl`. The twelve planted hazards and their grader are NOT here -- there is no end-to-end grade, see `.claude/rules/corpora.md` |
 | `corpora/`                        | `corpora.toml` MANIFEST of pinned corpora; the trees themselves are fetched, never vendored (gitignored)                                                                   |
 | `scripts/`                        | `release.py` (which assembles `plugins/`), `fetch_corpora.py`, `find_llm_repos.py`, `check_shipped_syntax.py` -- none of this ships with the plugin                        |
 | `prototype/`                      | REFERENCE, not source. The middle of the chain -- the desk, the verdicts, the record -- moved here 2026-08-25. Nothing imports it, nothing ships it, it does not run. Kept to be read, not to be run; the middle it prototyped was rebuilt 2026-09-18 -- `docs/decision-log.md Process: #183`. See `prototype/README.md` |
 | `.claude-plugin/marketplace.json` | lets this checkout be installed as a plugin marketplace in the same session (`claude plugin marketplace add <path>` then `claude plugin install comment-review`)           |
-
-### Shipped-code constraints
-
-Shipped Python must be generic: do not hardcode paths or assume directory
-names. Do not hardcode a cap in a script when the skill's prose states
-that the skill has no cap of its own.
-
-Anything under `plugins/` is copied into other people's `.claude/` and formatted by their
-ruff config, not this repo's -- a repo targeting a newer `target-version` can rewrite valid
-syntax (e.g. `except (A, B):` -> PEP 758 unparenthesised form) into a `SyntaxError` on an older
-interpreter, and the author of this repo never sees the failure. Consequences enforced in this
-codebase:
-
-- No `except` clause in a shipped file holds a tuple literal -- every exception tuple is bound to
-  a name (e.g. `READ_ERRORS`, `PARSE_ERRORS`) so there is nothing for a formatter to rewrite.
-  A `noqa` was tried and does not hold, because it suppresses the report, not the rewrite.
-- `pyproject.toml`'s `target-version = "py311"` protects *this repo's own* formatting only; it
-  cannot protect a file after it has been copied elsewhere -- `scripts/check_shipped_syntax.py`
-  is the actual floor check, and it must be run after `ruff format`.
-
-### Corpora are fetched, never vendored
-
-`corpora/corpora.toml` pins public repositories at specific refs, chosen for variety of prose
-convention. A `local` corpus becomes a `git worktree` of a repo already on the machine; a `public` one is a
-sparse clone at a tag. `corpora/*/` is gitignored -- only the manifest and the fetch script are
-tracked. Corpora used with `evals/generator_split.py` must be fetched with `depth = 0` (full
-history) since it depends on `git blame`.
 
 ## Working on this repo
 
@@ -300,7 +174,6 @@ is a `.py` script written under the job's tmp dir and run with `uv run python`.
 
 - Grade a comment-review run from its diff, never from its own report -- self-reported
   confidence has been measured to not discriminate real from fabricated findings.
-- Changing the agent files or the skill's prose follows [`docs/limitations.md`](docs/limitations.md).
 
 -> [docs/decision-log.md](docs/decision-log.md), *Process*.
 
@@ -309,10 +182,6 @@ is a `.py` script written under the job's tmp dir and run with `uv run python`.
 Proposing a tag is the moment to check which branch you are on. A tag is a main-only act,
 so wanting one means the work has been accumulating somewhere -- and if that somewhere is main,
 it went there without the branch question ever being asked.
-
-Any change under `plugins/` after a tag needs a new version, and a tag someone has measured
-against is never moved -- cut the next number instead. The plugin cache keys its directory on
-the `version` field, so a second tree installed under the same number overwrites the first.
 
 The procedure is the `cut-a-release` skill,
 [`.claude/skills/cut-a-release/SKILL.md`](.claude/skills/cut-a-release/SKILL.md): the version
@@ -366,7 +235,7 @@ that first recorded it as the source. Locate that commit with
   enforced, or what was observed, and let the reader judge. If a sentence cannot be falsified
   by reading the code or re-running a command, it does not belong.
 - `clean` is reserved, not a synonym for "vaguely good": it is one of the seven instructions named
-  under "The skill's 8 stages" above and must not be used as a loose adjective for code or
+  in `SKILL.md` and must not be used as a loose adjective for code or
   prose anywhere in this repo. As an instruction it means nothing to report from that role, and
   each role's `clean` asserts something specific -- read what, in that role's own file under
   `src/plugin/agents/`, which states it.
