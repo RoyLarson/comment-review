@@ -632,3 +632,87 @@ The August shared-file units were not stated in the source and remain
 unverified. The September columns explicitly measure stored bytes; the
 role-file table above measures lines. These are dated records, not current
 measurements.
+
+## Historical excerpts relocated from instructions -- 2026-12-23
+
+These excerpts retain the wording and observations removed from the parent's
+metaphor section. They are historical records, not current rules. The current
+rule is in CLAUDE.md, and the current definitions are in vocabulary.md.
+
+### Register checks -- 2026-08-16
+
+Check a candidate against the register before proposing it, not after. Three words entered
+from LAW and each named something publishing already had a word for: `acquittal` and
+`suppression` arrived with the initial plugin import and are deleted; `jurisdiction` was added
+2026-08-16 by a session that checked it for collisions and never checked it for register, and is
+now `remit`.
+
+### Categories publishing already had -- 2026-08-21
+
+And it supplies categories, not only names. Roy, 2026-08-21: *"this is twice now that we
+have realized we were categorically wrong about something that the publishing industry already
+knew and uses actively."* Both times the tell was the same sentence -- "it had to belong to
+something" -- said about a category that was straining to hold a second job:
+
+| what was straining | what it was missing | measured cost |
+| --- | --- | --- |
+| `b0` held the file's own matter as well as the first gap | front/back matter, its own series | one address for two places; a licence header reviewed as ordinary work |
+| `b` held the blanks on both sides of an `a` | leading, the space between lines of type | 16 of 185 files in one corpus could not be set back |
+| `galley.py` both EDITED the page and SET it | the compositor, who sets type and decides nothing | the whole module was line arithmetic; three plan boxes were held for it |
+
+### The galley and the compositor -- 2026-08-21
+
+The third is the one where the method is on the record, 2026-08-21, in four messages:
+
+| Roy, verbatim | what it does |
+| --- | --- |
+| *"first what is a galley or what does it do in the publishing world?"* | asks what the thing IS -- before proposing anything |
+| *"So right now what the problem is - is actually galley doing two things, creating an updated page and page-setting the text. Those are two different roles and two different sets of rules."* | reads the two jobs OUT of that answer |
+| *"So my proposal is galley gets the old page - updates the old page with the verdict/record/marks and then a page-setter sets the page to rewrite the output text."* | names the missing half from what it does, in plain English |
+| *"compositor works"* | takes the trade's word for the role he had already isolated |
+
+The name came last, and it came from the function first. `page-setter` is Roy's own
+coinage and is what the module was called for the whole diagnosis; `compositor` arrived afterward
+and was ratified in two words. So the method is not *ask publishing what to call things*. It is
+ask what the thing is, find the second job in the answer, and name that job by what it does
+-- and only then look for the trade's word for it. A term reached the other way names a category
+nobody has yet shown to exist.
+
+### The split as a test, and the refused fixes -- 2026-08-21
+
+And the payoff is stated as a test, not as tidiness: *"Then we can compare the round trip
+directly page in page out, page in, comments removed, page out no comments... No ambiguity about
+how the page gets written. No this got lost this wasn't done right."* The split is what made the
+identity able to fail -- which is [`docs/gates.md`](docs/gates.md)'s rule arriving from the other
+direction, and Roy said so at the time: this header *"is referencing this exact error even though
+it was masked by so many other things."*
+
+And it says when to ask -- it was a refusal, not a schedule. Roy, 2026-08-21: *"This
+page-setter idea is what I was thinking about a lot when you stated this and how it to do it. It
+is also why I have refused every galley update to this point. The galley was always broken and on
+this commit is still broken."* Every proposed galley fix was declined while the category error
+stood, because a fix to a module that is about to stop existing is chosen for nothing.
+
+When a category is doing two jobs, ask what a compositor would call the half that does not
+fit -- before inventing a rule to make one category cover both. Publishing has spent five
+centuries naming the parts of a page; a part this system keeps tripping over probably has a name
+already, and the name usually arrives with the rule attached.
+
+### Stet -- 2026-08-21
+
+And a third was open, found the same way. Roy, 2026-08-21: *"There is no stet. -- we called
+this 'clean' we were incorrect."* `clean` recorded two different facts -- *a role read this
+and had nothing to report*, and *a mark was proposed here and the original stands*. The
+second is publishing's stet ("let it stand"). The copy chief writes it as `taken_in` with
+side `original` (`decision-log.md Process: #332`); a reader refusing a proposed move answers
+`stet` (`Process: #195`); a place no ruling touched is `decided` (`Process: #333`).
+
+### The register as an instruction -- 2026-08-16
+
+The register is itself an instruction, and that is the point. Roy, 2026-08-16: *"I bet it
+helps the LLM focus in on what it is doing. Because of locality and other context items the llm
+will return words and phrases and comment suggestions based upon 'being' an editor better."* An
+agent reads these files and then writes in them, so one consistent register is a role it can
+occupy rather than a glossary it has to consult. A reader who knows the metaphor can also predict
+what an unfamiliar term means instead of guessing. Recorded as the REASON for the rule, not as
+a measurement: nothing in this repo tests it.
