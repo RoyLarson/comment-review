@@ -1,7 +1,7 @@
 # Instructions load by scope, not all at once
 
 ```
-Status:   in-progress
+Status:   closed
 Progress: 9 of 9 TODO tasks closed
 Plan-tasks: 0 of 0 plan tasks closed
 Owner:    unassigned
