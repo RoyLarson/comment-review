@@ -1,8 +1,8 @@
 # Instructions load by scope, not all at once
 
 ```
-Status:   open
-Progress: 0 of 9 TODO tasks closed
+Status:   in-progress
+Progress: 1 of 9 TODO tasks closed
 Plan-tasks: 0 of 0 plan tasks closed
 Owner:    unassigned
 Requires-Roy: false
@@ -18,7 +18,7 @@ tree, the dated record in history.
 
 ### A - [instructions-load-by-scope](../../TODO/instructions-load-by-scope.md)
 
-- [ ] T1 | Move the metaphor record to docs/history.md
+- [x] T1 | Move the metaphor record to docs/history.md
 - [ ] T2 | Move the board-section record to docs/history.md
 - [ ] T3 | Scope the architecture notes to the backend source paths
 - [ ] T4 | Scope the editorial-role notes to the plugin prose paths
