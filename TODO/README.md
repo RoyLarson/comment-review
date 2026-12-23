@@ -88,7 +88,7 @@ Rules that keep it that shape:
 - **A ruling that is OWED is a task; a ruling already MADE is not.** *"Rule whether `b0` leaves
   the `b` series"* finishes the day Roy answers. *"The trade word is `leading`"* never finishes
   -- it is the Objective's, or a `note`'s. ! Boxing the second is what made
-  `leading-owns-the-space-between` read `0 of 10` with nine of them settled; see `CLAUDE.md`,
+  `leading-owns-the-space-between` read `0 of 10` with nine of them settled; see `docs/history.md`,
   *A box is a claim about whether work remains*.
 - **The checkboxes ARE the record -- no `## Response` section.** Tick with a date; the header's
   status summarizes the boxes.
