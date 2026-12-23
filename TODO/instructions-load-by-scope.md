@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 9 tasks closed
+Progress: 2 of 9 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-23 (guidance review 2026-12-23)
@@ -31,7 +31,8 @@ exact wording of every move before it is made.
 - [x] T1 | Roy approved wording; 54 of 56 removed lines found in history | 757b9f91e6e0d52aaf8fdc47c62e2c4150894ecf | Move
       the metaphor record to docs/history.md
         > 2026-12-23 Check: Roy approves wording; moved text found in history.md
-- [ ] T2 | Move the board-section record to docs/history.md
+- [x] T2 | Roy approved wording; 71 of 72 removed lines found in history | 36fcf16f1b5471b76899c6690fd1ce22fe6e509d | Move
+      the board-section record to docs/history.md
         > 2026-12-23 Check: Roy approves wording; moved text found in history.md
 - [ ] T3 | Scope the architecture notes to the backend source paths
         > 2026-12-23 Check: rule file loads on a read under src/comment_review/

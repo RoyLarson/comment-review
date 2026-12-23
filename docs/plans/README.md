@@ -50,7 +50,7 @@
 | [align-single-copy-checks](align-single-copy-checks.md) | closed | 1/1 | 2/2 |
 | [desk-boundaries-and-rules](desk-boundaries-and-rules.md) | closed | 2/2 | 2/2 |
 | [final-review-docs](final-review-docs.md) | closed | 9/9 | 1/1 |
-| [instructions-load-by-scope](instructions-load-by-scope.md) | in-progress | 1/9 | 0/0 |
+| [instructions-load-by-scope](instructions-load-by-scope.md) | in-progress | 2/9 | 0/0 |
 | [retire-chief-copy](retire-chief-copy.md) | closed | 2/2 | 2/2 |
 | [retire-unused-review-code](retire-unused-review-code.md) | closed | 1/1 | 2/2 |
 | [shared-refusal-formatter](shared-refusal-formatter.md) | closed | 1/1 | 1/1 |
