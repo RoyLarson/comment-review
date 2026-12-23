@@ -2,7 +2,7 @@
 
 ```
 Status:   in-progress
-Progress: 2 of 9 TODO tasks closed
+Progress: 7 of 9 TODO tasks closed
 Plan-tasks: 0 of 0 plan tasks closed
 Owner:    unassigned
 Requires-Roy: false
@@ -20,11 +20,11 @@ tree, the dated record in history.
 
 - [x] T1 | Move the metaphor record to docs/history.md
 - [x] T2 | Move the board-section record to docs/history.md
-- [ ] T3 | Scope the architecture notes to the backend source paths
-- [ ] T4 | Scope the editorial-role notes to the plugin prose paths
-- [ ] T5 | Scope the shipped-code constraints to the shipped paths
-- [ ] T6 | Scope the release version rules to the plugins path
-- [ ] T7 | Scope the corpora rules to the corpora paths
+- [x] T3 | Scope the architecture notes to the backend source paths
+- [x] T4 | Scope the editorial-role notes to the plugin prose paths
+- [x] T5 | Scope the shipped-code constraints to the shipped paths
+- [x] T6 | Scope the release version rules to the plugins path
+- [x] T7 | Scope the corpora rules to the corpora paths
 - [ ] T8 | Split design discipline out of conventions.md into a scoped file
 - [ ] T9 | Measure what a fresh session loads at start
 

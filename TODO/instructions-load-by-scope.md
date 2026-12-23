@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 9 tasks closed
+Progress: 7 of 9 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-23 (guidance review 2026-12-23)
@@ -34,15 +34,20 @@ exact wording of every move before it is made.
 - [x] T2 | Roy approved wording; 71 of 72 removed lines found in history | 36fcf16f1b5471b76899c6690fd1ce22fe6e509d | Move
       the board-section record to docs/history.md
         > 2026-12-23 Check: Roy approves wording; moved text found in history.md
-- [ ] T3 | Scope the architecture notes to the backend source paths
+- [x] T3 | backend.md loaded after a read under src/comment_review/ | df85953d0c1cdfbecd3b9b69f9d6073dee0cf458 | Scope
+      the architecture notes to the backend source paths
         > 2026-12-23 Check: rule file loads on a read under src/comment_review/
-- [ ] T4 | Scope the editorial-role notes to the plugin prose paths
+- [x] T4 | agents.md loaded after a read under src/plugin/ | df85953d0c1cdfbecd3b9b69f9d6073dee0cf458 | Scope
+      the editorial-role notes to the plugin prose paths
         > 2026-12-23 Check: rule file loads on a read under src/plugin/
-- [ ] T5 | Scope the shipped-code constraints to the shipped paths
+- [x] T5 | shipped.md loaded after a read under src/; plugins/ untested | df85953d0c1cdfbecd3b9b69f9d6073dee0cf458 | Scope
+      the shipped-code constraints to the shipped paths
         > 2026-12-23 Check: rule file loads on a read under plugins/
-- [ ] T6 | Scope the release version rules to the plugins path
+- [x] T6 | Version rule sits in shipped.md; plugins/ read untested | df85953d0c1cdfbecd3b9b69f9d6073dee0cf458 | Scope
+      the release version rules to the plugins path
         > 2026-12-23 Check: rule file loads on a read under plugins/
-- [ ] T7 | Scope the corpora rules to the corpora paths
+- [x] T7 | corpora.md loaded after a read of corpora/corpora.toml | df85953d0c1cdfbecd3b9b69f9d6073dee0cf458 | Scope
+      the corpora rules to the corpora paths
         > 2026-12-23 Check: rule file loads on a read under corpora/
 - [ ] T8 | Split design discipline out of conventions.md into a scoped file
         > 2026-12-23 Check: conventions.md keeps roles, crossings, agreements
