@@ -2,7 +2,7 @@
 
 ```
 Status:   closed
-Progress: 9 of 9 tasks closed
+Progress: 12 of 12 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-23 (guidance review 2026-12-23)
@@ -55,3 +55,7 @@ exact wording of every move before it is made.
 - [x] T9 | Files loaded at start total 479 lines, from 1014 | ed5a3adb1c2c7e0a563027da91d946ba707537f4 | Measure
       what a fresh session loads at start
         > 2026-12-23 Check: line count of files loaded at start, before and after
+- [x] T10 | FINISHED | f1fe965e | Add rule pointers for other harnesses
+- [x] T11 | FINISHED | f1fe965e | Remove wording that repeats a global rule
+- [x] T12 | FINISHED | f1fe965e | Remove retired emphasis marks from the lanes
+      and shipped rules

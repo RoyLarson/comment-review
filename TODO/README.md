@@ -560,4 +560,4 @@ the reason is inside the file.
 | [a-conflict-has-no-rendering](completed/a-conflict-has-no-rendering.md) | 5 finished, 1 superseded |
 | [compact-can-buy-lines-with-width](completed/compact-can-buy-lines-with-width.md) | 10 finished, 1 superseded |
 | [prove-unchanged-compares-raw-line-endings](completed/prove-unchanged-compares-raw-line-endings.md) | 1 finished, 1 superseded |
-| [instructions-load-by-scope](completed/instructions-load-by-scope.md) | 9 finished |
+| [instructions-load-by-scope](completed/instructions-load-by-scope.md) | 12 finished |
