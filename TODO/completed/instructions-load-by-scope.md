@@ -1,8 +1,8 @@
 # Instructions load by scope, not all at once
 
 ```
-Status:   open
-Progress: 7 of 9 tasks closed
+Status:   closed
+Progress: 9 of 9 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-23 (guidance review 2026-12-23)
@@ -49,7 +49,9 @@ exact wording of every move before it is made.
 - [x] T7 | corpora.md loaded after a read of corpora/corpora.toml | df85953d0c1cdfbecd3b9b69f9d6073dee0cf458 | Scope
       the corpora rules to the corpora paths
         > 2026-12-23 Check: rule file loads on a read under corpora/
-- [ ] T8 | Split design discipline out of conventions.md into a scoped file
+- [x] T8 | conventions.md is 146 lines: roles, crossings, agreements | ed5a3adb1c2c7e0a563027da91d946ba707537f4 | Split
+      design discipline out of conventions.md into a scoped file
         > 2026-12-23 Check: conventions.md keeps roles, crossings, agreements
-- [ ] T9 | Measure what a fresh session loads at start
+- [x] T9 | Files loaded at start total 479 lines, from 1014 | ed5a3adb1c2c7e0a563027da91d946ba707537f4 | Measure
+      what a fresh session loads at start
         > 2026-12-23 Check: line count of files loaded at start, before and after

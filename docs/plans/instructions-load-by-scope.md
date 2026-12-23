@@ -2,7 +2,7 @@
 
 ```
 Status:   in-progress
-Progress: 7 of 9 TODO tasks closed
+Progress: 9 of 9 TODO tasks closed
 Plan-tasks: 0 of 0 plan tasks closed
 Owner:    unassigned
 Requires-Roy: false
@@ -16,7 +16,7 @@ tree, the dated record in history.
 
 ## TODO tasks this plan closes
 
-### A - [instructions-load-by-scope](../../TODO/instructions-load-by-scope.md)
+### A - [instructions-load-by-scope](../../TODO/completed/instructions-load-by-scope.md)
 
 - [x] T1 | Move the metaphor record to docs/history.md
 - [x] T2 | Move the board-section record to docs/history.md
@@ -25,8 +25,8 @@ tree, the dated record in history.
 - [x] T5 | Scope the shipped-code constraints to the shipped paths
 - [x] T6 | Scope the release version rules to the plugins path
 - [x] T7 | Scope the corpora rules to the corpora paths
-- [ ] T8 | Split design discipline out of conventions.md into a scoped file
-- [ ] T9 | Measure what a fresh session loads at start
+- [x] T8 | Split design discipline out of conventions.md into a scoped file
+- [x] T9 | Measure what a fresh session loads at start
 
 ## Plan Tasks
 

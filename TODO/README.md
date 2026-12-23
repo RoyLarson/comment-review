@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (98)
+### open  (97)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -279,7 +279,6 @@ that changed a published name or rule:
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 0/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [out-of-scope-move-blocks-next-stage](out-of-scope-move-blocks-next-stage.md) | backend | -- | 0/2 | A move into an out-of-scope file blocks the next stage from opening |
-| [instructions-load-by-scope](instructions-load-by-scope.md) | systems | -- | 7/9 | Instructions load by scope, not all at once |
 
 ### in-progress  (10)
 
@@ -561,3 +560,4 @@ the reason is inside the file.
 | [a-conflict-has-no-rendering](completed/a-conflict-has-no-rendering.md) | 5 finished, 1 superseded |
 | [compact-can-buy-lines-with-width](completed/compact-can-buy-lines-with-width.md) | 10 finished, 1 superseded |
 | [prove-unchanged-compares-raw-line-endings](completed/prove-unchanged-compares-raw-line-endings.md) | 1 finished, 1 superseded |
+| [instructions-load-by-scope](completed/instructions-load-by-scope.md) | 9 finished |
