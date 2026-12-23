@@ -830,3 +830,170 @@ day: *"I don't know how many times i have to say this because you forget to writ
 MEASURED: a review correctly found that `drift` never affected an exit code, and the fix round it
 prompted GAVE it one (`ac8cbbd`) -- entrenching a check that should not exist. The finding was
 real and the repair pointed the wrong way, because nothing in the tree said this.
+
+## Historical excerpts relocated from conventions -- 2026-12-23
+
+These excerpts retain the wording removed from the operating conventions that
+the 2026-10-27 section above did not already hold. They are historical records,
+not current rules. Use conventions.md, lanes.md, and the scoped rule files for
+the active rules.
+
+## What every addition must answer -- necessity, and a purpose named BEFORE the code
+
+Roy, 2026-08-30: *"The constraint on any design is still -- Is this field necessary to
+make the system correct, is this change or addition to code serving an actual previously
+unidentified purpose. That is what the TODOS and PLANS are for as much as anything they
+are identifying the purpose of the pieces before they get implemented."*
+
+**Two questions, asked of every field, flag, function and module before it is written:**
+
+| | |
+| --- | --- |
+| **necessary** | is this needed to make the system CORRECT |
+| **purposeful** | does it serve an actual purpose that is not already served |
+
+**And the answer is written down before the code, not defended after it.** A `T` names
+the work and a `P` names the step, and both exist so a piece's purpose is on the record
+before anyone implements it. **A purpose first stated in a review is a justification, not
+a design** -- it is produced by looking at the code, so it can only ever agree with it.
+
+**It is the same standard this repo applies to prose, arriving from the other side.**
+`CLAUDE.md` refuses a sentence that cannot be falsified by reading the code; this refuses
+a piece of code that cannot be justified by naming what would otherwise be wrong.
+
+### A carryover starts costing when new design is built onto it, not when it exists
+
+**Three fields, one shape, two answers** -- all of them left over from a design the address
+system replaced:
+
+**A field a current design is being shaped around is a defect right now**, whatever its
+reader count says -- and it will be defended, because the design that grew on it is evidence
+for it. That is the same trap as *a purpose first stated in a review*, one level up: there,
+the code produces the justification; here, the leftover field produces the design that then
+justifies it.
+
+### Areas are isolated: an end or the middle reaches down, never across
+
+The packages fall into areas, and each area imports only what this table allows. Isolation
+keeps each area's concepts in one place, so work in one area does not have to learn another's
+rules. It is required, and `tests/test_areas.py` enforces it: an import across areas fails the
+gate unless it is on the gate's known list, and an entry on that list is a defect to remove,
+not a permission.
+
+| area | packages | may import |
+| --- | --- | --- |
+| machine | `machine` -- the checkout's I/O, nothing else | `exceptions` only |
+| leaf | `reading`, `differences`, `constants`, `exceptions` | other leaves only |
+| index | `concordance` | a leaf; flows read it |
+| read end | `binder` | a leaf |
+| middle | `desk` | a leaf |
+| write end | `docket`, `results` | a leaf |
+| flow | `flows` | anything; **the only area that imports `machine`** |
+| command line | `commands` | `flows` and the leaves: a command turns its arguments into a flow's inputs |
+
+`concordance` builds a cross-reference index once for the run; where that index lives, beside
+the binder or in a structure of its own, is still open.
+
+- **Down to a leaf is one definition with several readers; across is two areas that must
+  then agree**, and the rule ends up stated twice, with one copy going stale.
+- **A flow builds a container from its parts, or hands a container what it needs to build
+  itself.** No third module builds another area's container.
+- **A type is coupling too.** A function that needs another area's object does not import
+  its type: the reading side declares a `Protocol` of exactly what it reads, and `ty`
+  checks every caller against it. When `ty` reports a mismatch, the fix belongs on the
+  reader's side -- its `Protocol` states what it reads -- never an import of the other
+  area's type to make the check pass.
+
+-> [`decision-log.md`](decision-log.md), *Process*.
+
+### Follow the field to what finally consumes it. Counting readers is not that
+
+**Take each read, and ask what the last thing in the chain does with the value.** The test
+is mechanical and a stranger can run it. If every terminus reconstructs something the
+system already holds, the field is a copy.
+
+    lexer     held.declares = ordinal
+    attach    cues.documents(declares)
+    Cues      self.addressers[DECLARED].at(ordinal)
+    at        got = cue_for(self.series, step)
+    cue_for   return f"{series}{step}"          <-- the terminus: it rebuilds `a3`
+
+**And every test I substituted for it was local, which is why each one passed.**
+
+**One hop is the common fault in all three.** Each stops at the first thing that touches
+the field and reads the result as an answer about the field.
+
+-> [`decision-log.md`](decision-log.md), *Process*.
+
+## A task list is not split by a heading, ever.
+
+**Every task in a file lives under ONE `## Tasks`.** A second heading holding more tasks
+is not a formatting choice; it is a way to lose them.
+
+**And it costs twice, with the expensive half first.** A reader -- a session, an agent
+-- treats a heading as a boundary and starts at the one it can see, **so the group above
+is never worked.** That has happened. The cheap half is arithmetic: a counter that scopes
+to `## Tasks` reports fewer tasks than a counter that reads the document, and the
+finished work in the other section is exactly what falls in the gap.
+
+**The fix is never A BETTER COUNTER.** A heading that groups tasks is legible to a
+human and invisible to everything else. If a group needs explaining, the explanation is
+PROSE ABOVE the list or a dated note -- **the tasks stay in one block, in one order**.
+
+## Where a finding goes -- a task first, a file only when nothing holds it
+
+| the finding | where it goes |
+| --- | --- |
+| fits an open TODO's subject | **a task on that file** |
+| a general fix with no obvious file | **a per-MODULE TODO**, opened once and added to |
+| a design objective whose several dependencies each need their own tasks | **its own file** |
+
+**And the cost is paid by whoever works the module, not by whoever filed.** Four
+separate files each holding one `desk/collator.py` defect are four things to find, four
+Objectives saying the same thing about one module, and four closes.
+
+**The tell that A file is warranted is dependency, not size.** Tasks that must land
+**TOGETHER** -- because they block each other, or because none of them is finished until
+all of them are -- are a design objective and may have their own file. Tasks that merely
+share a module are a module TODO. **A single observation is never a file.**
+
+**TOGETHER, not merely in an order.** Roy, 2026-08-30, correcting this sentence's first
+wording. Almost any set of tasks has an order somebody would prefer, so *"they must land
+in an order"* is a test nearly everything passes -- and a test nearly everything passes
+is what put 34 single-observation files on this board. **What earns a file is that
+landing one without the others leaves the objective unmet.**
+
+**AND A file opened in error is SUPERSEDED, not deleted.** `CLAUDE.md`'s rule covers a
+filing mistake as much as work overtaken: move the tasks to their home, then
+`complete --superseded` with an outcome naming where they went.
+
+-> [`decision-log.md`](decision-log.md), *Process*.
+
+## Shipped prose states what the code does now
+
+**A quotation is not an exemption, and there is nothing to exempt.** Roy, 2026-08-23: *"It
+simply isn't necessary to know the history to understand the code. It is a bad habit to think
+it needs it."* A shipped file states what the code does now. A ruling quoted in the words it was
+made in is history, and history is in the git commits for whoever wants it.
+
+**A citation is the same prose one indirection along.** Pointing a comment at an entry that
+holds the old wording keeps the history in reach of the code, which is the thing the rule exists
+to stop. The comment states the rule and the reason it is that way; neither needs a date, an
+attribution or a link.
+
+**The cost of the alternative is the mechanism `README.md`'s *Why* records:** a dead term is a
+context anchor, and quotation marks do not stop a word reaching an LLM's attention. A human
+reads the marks and discounts the word, which is exactly the imprecision an agent does not
+share.
+
+**And `systems` owns the backlog as a board.** Roy, 2026-08-23: *"the systems lane can
+reassign the owner or split/merge any set of todos appropriately."* Any lane FILES a TODO in
+whatever lane owns the thing it found; `systems` decides where each one sits, splits one that
+holds two problems, and merges two that hold one.
+
+**Adding a task is any lane's.** Roy, 2026-08-23: *"adding a task can be done by any lane
+because that is a result of who found it creates it."*
+
+Roy, 2026-08-24, on a `backend` change that forces every command in `SKILL.md` to be spelled
+differently: *"This doesn't land in the other lane just like a vocabulary change doesn't land
+in the other lane. A one for one swap is allowed."*

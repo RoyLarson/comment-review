@@ -43,3 +43,19 @@ between releases.
 Any change under `plugins/` after a tag needs a new version, and a tag someone has measured
 against is never moved -- cut the next number instead. The plugin cache keys its directory on
 the `version` field, so a second tree installed under the same number overwrites the first.
+
+## Shipped prose states what the code does now
+
+A shipped file states what the code does now. A ruling quoted in the words it was made in is
+history, and history is in the git commits for whoever wants it. A quotation is not an
+exemption.
+
+**A citation is the same prose one indirection along.** Pointing a comment at an entry that
+holds the old wording keeps the history in reach of the code, which is the thing the rule exists
+to stop. The comment states the rule and the reason it is that way; neither needs a date, an
+attribution or a link.
+
+**The cost of the alternative is the mechanism `README.md`'s *Why* records:** a dead term is a
+context anchor, and quotation marks do not stop a word reaching an LLM's attention. A human
+reads the marks and discounts the word, which is exactly the imprecision an agent does not
+share.
