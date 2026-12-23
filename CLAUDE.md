@@ -116,6 +116,10 @@ uv run python scripts/render_page.py <paths...> [--show margin|prose|rows]
 Use installed `job-board` for board operations. Follow the global workflow and job-board procedure for board
 writes, including Roy's express-approval requirement for hand edits.
 
+In this repo a plan in `docs/plans/` is one release's scope and closes with it. It is not
+`docs/superpowers/plans/`, which is written for an engineer with no context: exact files, TDD
+steps, a commit per task.
+
 ### The suite
 
 A skip that needs symlinks runs only where they exist.
@@ -297,109 +301,6 @@ is a `.py` script written under the job's tmp dir and run with `uv run python`.
 - Grade a comment-review run from its diff, never from its own report -- self-reported
   confidence has been measured to not discriminate real from fabricated findings.
 - Changing the agent files or the skill's prose follows [`docs/limitations.md`](docs/limitations.md).
-
--> [docs/decision-log.md](docs/decision-log.md), *Process*.
-
-### THE TODOs are the job board. Plans are how we mark them off.
-
-Roy, 2026-08-19: *"the todos are the job board -- plans are how we mark them off."*
-
-| | `TODO/` | `docs/plans/` |
-| --- | --- | --- |
-| holds | every piece of work known to be wanted | one release's scope |
-| lifetime | indefinite. Progress as we see fit | one run. It closes |
-| answers | *what is there to do* | *what is this version doing about it* |
-
-And this is two trackers that can drift, knowingly. Roy: *"I know this is two ways of
-tracking work which can get them out of sync."* The rule that keeps them honest is one-directional
--- a plan cites TODOs; a TODO never cites a plan -- so a closed plan leaves the backlog intact
-and no TODO is left pointing at something that no longer exists.
-
-A plan carries checkboxes, the same as a TODO. Roy, 2026-08-19: *"Just because they are
-not todos doesn't mean they are freeform either."* The release gate is every box on the plan
-ticked -- *"we will get to the release readiness at the time when it is ready to be released"*,
-which sounds ontological and is not. It says readiness is COUNTABLE and verifiable by
-ANYONE, not self-defining:
-
-- nobody has to JUDGE whether a version is ready
-- nobody can DECIDE that it is
-- and anyone can check that it is -- including someone who did none of the work
-
-The third is what makes the first two hold. A box that only its author can verify is a
-judgement wearing a checkbox. Each box therefore NAMES the TODO it works, the TODO names the
-work, and the work is in the tree -- so a ticked box is re-derivable by a stranger, which is the
-same standard this repo applies to a comment: *if a sentence cannot be falsified by reading the
-code or re-running a command, it does not belong.*
-
-And this is what lets an agent stop asking "is it ready". Roy, 2026-08-19: *"even though
-I knew the scope of work I wanted and I thought you had the information on the scope of work, you
-didn't -- and so would ask, because you didn't have access to what done looked like."*
-
-That question is a SYMPTOM, not politeness. *"Should we release it now?"* and *"are you
-ready to release it?"* are what an agent asks when DONE exists only in someone's head. It cannot
-be answered from the tree, so it gets asked of the person -- repeatedly, and usually at the worst
-moment, because the agent has no way to tell whether the answer has changed since last time.
-The plan externalises DONE, so the state is read rather than requested.
-
-It does not remove the rulings, and must not. A ruling is asked because it is genuinely
-Roy's. Asking for a ruling is work; asking whether the work is finished is a missing
-artifact. An agent that cannot tell the two apart will either interrupt
-constantly or guess at a decision that was never its own.
-
-Prose in a plan is EVIDENCE for a box, never a second list of work. A section that restates
-what a box says is a place for the two to disagree.
-
-`docs/plans/` is NOT `docs/superpowers/plans/`. The second is written for an engineer with
-no context -- exact files, TDD steps, a commit per task. The first is a release scope. Roy:
-*"I don't want to conflate the rigorous one for the less rigorous one."*
-
--> [docs/decision-log.md](docs/decision-log.md), *Process*.
-
-#### A box is a claim about whether work remains
-
-A task states one thing to accomplish, with verification in a dated note.
-Deciding a required name or design is a task when that decision is still owed.
-A statement of an existing decision, measurement, or rationale belongs in the
-objective or a dated note, not in a new task.
-
-Follow the global job-board procedure for decision tasks: mark the task
-`[?]`, ask Roy for the decision, record its outcome, and close only the
-satisfied decision task against the commit containing that evidence.
-Implementation remains separate work and does not close when Roy decides.
-
-An unchecked box says the work is still to do, and something automated now reads it. Roy,
-2026-08-18: *"a check box not-marked is left as something todo, even if it was superseded and no
-longer necessary."* Measured the same day: five RESOLVED proposals held in a prose table with no
-boxes made `resync` generate a README row reading `0/9` on a file a third finished.
-
-A TODO is never deleted. Supersede it through job-board when its work is
-overtaken or was filed in error.
-
-A deleted box leaves no trace that it was ever there, or why it went. A superseded one
-keeps the error legible -- which is the same reason a superseded RULING is kept beside the one
-that replaced it rather than rewritten away.
-
-It applies to a task filed in error as much as to one overtaken by better work. Removing a
-mistake removes the record that it was made.
-
-| the task is | the box |
-| --- | --- |
-| done | `[x]` |
-| superseded -- overtaken, no longer necessary | `[-]` |
-| partly delivered | `[-]` on the original; the pieces filed as new tasks, the finished one `[x]` |
-| deferred -- waiting on a named event | `[ ]`; record the dependency in a note |
-| not started | `[ ]` |
-
-Deferred is not done. Roy, 2026-08-18: *"Deferred is not done - just waiting so its status
-is still correct."* Waiting on an event is work not started, which is what an unchecked box
-already says.
-
-Let job-board derive progress and decision flags from task marks. Do not set
-derived status by hand. Closing a decision task does not establish that the
-related implementation is finished.
-
-A superseded ARGUMENT is not a superseded task. Reasoning kept so an error stays legible
-carries no box at all; only work does.
 
 -> [docs/decision-log.md](docs/decision-log.md), *Process*.
 
