@@ -23,10 +23,14 @@ a replacement token here would be worse than leaving the broken one legible.
 import ast
 import io
 import re
+import sys
 import tokenize
 from pathlib import Path
 
 from conftest import ROOT
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_vocabulary as cv  # noqa: E402
 
 REPO = ROOT
 
@@ -179,7 +183,7 @@ def test_no_agent_facing_file_calls_the_per_role_container_a_sheet():
     ! MEASURED 2026-08-29: every `sheet` mention in `AGENT_FACING` today is
     `style sheet` (the declared stage-1.5 term) or one of its anaphoric
     continuations ("the sheet"); none is the per-role container, so no
-    rename was owed to any of these four files.
+    rename was owed to any of these six files.
     """
     assert sheet_as_role_container_offenders(AGENT_FACING) == []
 
@@ -219,3 +223,23 @@ def test_sheet_rename_gate_fires_on_retired_sense_in_newly_covered_python_root(
         "# role: the editorial role this edit copy is for\n", encoding="utf-8"
     )
     assert sheet_as_role_container_offenders((tmp_path,)) == []
+
+
+def test_check_vocabulary_derives_freeform_for_its_five_roles():
+    """`check_vocabulary.text_for` includes `freeform.md` for its 5 roles only."""
+    freeform_text = (cv.REFERENCES / "freeform.md").read_text(encoding="utf-8")
+    for role in (
+        "task-agent",
+        "ownership-context",
+        "block-context",
+        "function-context",
+        "module-context",
+    ):
+        role_text = cv.text_for(role)
+        assert role_text is not None
+        assert freeform_text in role_text, role
+    for role in ("compact", "review"):
+        role_text = cv.text_for(role)
+        assert role_text is not None
+        assert freeform_text not in role_text, role
+    assert cv.main() == 0

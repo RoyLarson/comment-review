@@ -117,7 +117,7 @@ undocumented = "A declaration with no docstring -- an `a` place with nothing in 
 # Every agent gets these.
 all = ["paragraph", "sentence", "clause", "finding", "move"]
 
-# The task agent reads SKILL.md, and write.md at stage 7b.
+# The task agent reads SKILL.md, freeform.md at stage 5, and write.md at stage 7b.
 "task-agent" = [
   "add",
   "address",
@@ -127,10 +127,12 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "binder",
   "cap",
   "clean",
+  "comment run",
   "compositor",
   "copy chief",
   "correct",
   "cue",
+  "declaration",
   "detached documentation",
   "dispositions",
   "docket",
@@ -155,6 +157,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "proof",
   "proofreader",
   "query",
+  "remit",
   "reviewer",
   "schedule",
   "series",
@@ -182,6 +185,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "annotation",
   "assignment",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -216,6 +220,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "trailing comment",
   "truthy",
   "undocumented",
+  "width",
   "manuscript",
 ]
 "block-context" = [
@@ -230,6 +235,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "anchor",
   "annotation",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -264,6 +270,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "trailing comment",
   "truthy",
   "undocumented",
+  "width",
   "manuscript",
 ]
 "function-context" = [
@@ -279,6 +286,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "annotation",
   "argument",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -313,6 +321,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "trailing comment",
   "truthy",
   "undocumented",
+  "width",
   "manuscript",
 ]
 "module-context" = [
@@ -329,6 +338,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "argument",
   "banner",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",

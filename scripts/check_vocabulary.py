@@ -94,6 +94,7 @@ RETIRED_HEADING = "## Retired"
 READS = re.compile(r"`([\w-]+\.md)`")
 
 BRIEF = ("brief", "reviewer-brief.md")
+FREEFORM = ("freeform sheet", "freeform.md")
 
 # The key every role's list is extended with. Not a role.
 EVERY_AGENT = "all"
@@ -101,10 +102,12 @@ EVERY_AGENT = "all"
 # The one role with no agent file.
 TASK_AGENT = "task-agent"
 
-# The task agent runs from SKILL.md and loads `write.md` at stage 7b; every other
-# reference it names is handed to another agent, so its text is those two.
+# The task agent runs from SKILL.md, rules on freeform findings from `freeform.md`
+# at stage 5, and loads `write.md` at stage 7b; every other reference it names is
+# handed to another agent, so its text is those three.
 TASK_AGENT_READS = (
     REFERENCES.parent / "SKILL.md",
+    REFERENCES / "freeform.md",
     REFERENCES / "write.md",
 )
 
@@ -119,8 +122,8 @@ def term_used(text: str, term: str) -> bool:
 def text_for(role: str) -> str | None:
     """Everything one role reads: its agent file and the references it names.
 
-    Those are each backticked `.md` the agent file names, the brief when the
-    agent file mentions one, and the reference named for its role.
+    Those are each backticked `.md` the agent file names, the brief or freeform
+    sheet when the agent file mentions one, and the reference named for its role.
     """
     if role == TASK_AGENT:
         return "\n".join(f.read_text(encoding="utf-8") for f in TASK_AGENT_READS)
@@ -131,6 +134,8 @@ def text_for(role: str) -> str | None:
     named = set(READS.findall(text))
     if BRIEF[0] in text.lower():
         named.add(BRIEF[1])
+    if FREEFORM[0] in text.lower():
+        named.add(FREEFORM[1])
     # A stage agent is handed the procedure named for its role -- `compact.md`
     # for `compact` -- and no longer names the file, because naming it is a path
     # into the installed plugin. Derived from the tree, never listed here.
