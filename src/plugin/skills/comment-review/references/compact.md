@@ -72,7 +72,7 @@ code has no single owner for. Ask the author, naming the owner you can see:
   --settles '<the answer that would settle it>' --reason '<the question>' --cite <path>:<line>
 ```
 
-A clause you find false is a finding for the author too; ask it the same way.
+A clause you find false is a question for the author too; ask it the same way.
 
 `check` then exits 5, which tells you your part is done; the task agent asks the author and
 hands you the answer. Withdraw the query with `mark --withdraw --address <address> --instruction

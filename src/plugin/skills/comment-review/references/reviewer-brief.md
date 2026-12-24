@@ -151,7 +151,7 @@ as they are, and sets the five fields that are yours:
 | --- | --- |
 | `instruction` | one of the seven; `null` until you rule |
 | `claim` | an object whose keys your instruction sets -- the table below. The key naming the existing sentence is checked against `raw_text` |
-| `reason` | what you derived from the sources, and why the claim is wrong -- one statement |
+| `reason` | what you derived from the sources, and why the claim is wrong -- one sentence |
 | `sources` | one `{ "cite": "file:line", "verbatim": "the text at it", "ran": "the command" }` per place you examined |
 | `change` | the paragraph as it reads with this one ruling applied, as raw text, with its indentation and comment markers as they sit on disk |
 
@@ -313,7 +313,7 @@ you examined and one of three shapes, keyed on who resolves it:
   fixes its subject, and say in `reason`, in your role file's own terms, what about that
   subject your remit leaves out.
 - `unable-to-determine` -- you looked and the evidence does not decide it.
-- `human-review-necessary` -- the statements or the code contradict each other and only the
+- `human-review-necessary` -- the sentences or the code contradict each other and only the
   author's intent decides it. The task agent asks the author and hands you the answer.
 
 ## Checking claims
@@ -345,7 +345,7 @@ Where the style sheet says the repo keeps code concerns outside its comments, `a
 only for the ruling that makes the paragraph true of the code; the copy chief reports the
 concern to the author.
 
-A TODO reads as one statement, next to the whole of its subject. A concern about one line goes
+A TODO reads as one sentence, next to the whole of its subject. A concern about one line goes
 in that line's margin. A concern that spans lines or subjects goes in the comment above them,
 where one reading covers all of it:
 

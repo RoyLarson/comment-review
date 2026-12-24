@@ -356,7 +356,7 @@ check yourself:
 "<python>" "<skill>/scripts/comment-review.py" check --edit-copy "<run-dir>/copies/<file>" --binder "<run-dir>/copies/binders/<file>" --repo "<stage-root>"
 ```
 
-Exit 0 means the copy is ready to fold. Exit 5 means its only findings are human questions,
+Exit 0 means the copy is ready to fold. Exit 5 means only human questions are pending,
 which stage 5 asks. Exit 2 is an input that will not read, and no mark can correct it; act on it
 as on `collate`'s exit 2, below. On exit 1, send the copy back to its own agent with the lines
 `check` printed; the agent corrects its own marks. When a copy still fails on its second
@@ -433,18 +433,32 @@ question = "<question>"
 answer = "<the human's answer>"
 ```
 
-A question reading `approve this <instruction> ... to the file's matter` is a mark that changes an
-`f` place, moves text out of one, or moves text into one. Each is asked on its own. Show the
-author the text at `<at>` (both ends for a move) and the mark's `change`, and ask whether it goes
-ahead. Where the author approves, the mark stands and the role keeps it. Where they refuse, the
-role withdraws it and marks the place again without that change.
+A question reading `approve this <instruction> ... [<12-hex>] to the file's matter: <reason>`
+asks for approval of a real mark (or turn rewrite) that changes an `f` place, moves text out of
+one, or moves text into one -- it is not a `query`. Ask each on its own, showing the text at
+`<at>` (both ends for a move) and the proposed `change`, and record an `[[answer]]` in
+`<run-dir>/human.toml` carrying the exact `question` string (including `[<12-hex>]`):
 
-For a page, `collate --human "<run-dir>/human.toml"` and `turn --human "<run-dir>/human.toml"`
-still exit `5` while any edit copy or turn answer retains a `human-review-necessary` `query`
-(printing `answered by the human <at>: <role> -- <answer>; <role> replaces this query with its
-mark or answer`). Send each asking role its `[[answer]]` section (or the collapsed `[[answer]]`
-at `<at>`) with its copy so it replaces its `query` with a mark, then re-run `collate` with the
-same inputs plus `--human "<run-dir>/human.toml"`. When multiple roles settle a collapsed code
+- **Approved** (an affirmative `answer` such as `"yes"` or `"approved"`): the copy already holds
+  a real mark (or the turn answers file already holds the rewriting answer), so do not send it
+  back to the role and do not run `mark --withdraw`. Re-run `collate` or `turn` with
+  `--human "<run-dir>/human.toml"` to accept it directly.
+- **Declined** (any non-affirmative `answer`): re-running `collate` or `turn` with `--human`
+  exits `1` refusing that change:
+  - for a copy (`collate --human`), send the copy back to its role to run
+    `mark --edit-copy "<copy>" --repo "<stage-root>" --withdraw --address <place> --instruction <instruction>`,
+    re-mark without changing the file's matter, and re-run `check`;
+  - for a turn (`turn --human`), send the turn batch back to its role to replace its rewriting
+    answer in `ANSWERS OUT` without changing the file's matter, re-run `check --answers`, and
+    re-run `turn` with `--human "<run-dir>/human.toml"`.
+
+For a `human-review-necessary` `query` on a page, `collate --human "<run-dir>/human.toml"` and
+`turn --human "<run-dir>/human.toml"` still exit `5` while any edit copy or turn answer retains
+that `query` (printing `answered by the human <at>: <role> -- <answer>; <role> replaces this
+query with its mark or answer`). Send each asking role its `[[answer]]` section (or the
+collapsed `[[answer]]` at `<at>`) with its copy so it withdraws its `query`, files the settled
+mark, and re-runs `check`, then re-run `collate` (or `turn`) with the same inputs plus
+`--human "<run-dir>/human.toml"`. When multiple roles settle a collapsed code
 concern at `<at>`, compose the resulting prose and any `TODO:` comment into one text as copy
 chief under **Ruling.** below. For a freeform comment, no edit copy holds a `query` mark, so
 compose the resulting prose and any `TODO:` comment directly into the freeform draft under
@@ -453,10 +467,15 @@ compose the resulting prose and any `TODO:` comment directly into the freeform d
 **Turns.** When `collate` writes a batch, run one turn even when you are told no number, so
 every role owed a say reads the text composed from the marks before you rule. A place or move
 put to `copy-chief` is in no batch; you rule on it below.
-Run more turns only when you are told a number above one. Each turn sends `<stage>_batch<t>.json`
-to one agent of every role it names, even a role that ran as several dispatches, with `PYTHON`
-(`<python>`), the proof and a path for its answers; checks each returned file with
-`check --answers "<file>" --sent "<batch>" --role <role> --repo "<stage-root>"`; and folds them
+Run more turns only when you are told a number above one. Each turn dispatches one agent per
+role named in `<stage>_batch<t>.json`, even a role that ran as several dispatches, with a full
+packet: `BRIEF` (absolute path of [`references/reviewer-brief.md`](references/reviewer-brief.md)),
+`VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading its role's
+`[roles]` keys plus `all`), `PYTHON` (`<python>`), `SKILL DIR` (`<skill>`), `REPO ROOT`
+(`<stage-root>`), `STYLE SHEET`, `FREEFORM DIR`, `BATCH` (`<run-dir>/<stage>_batch<t>.json`),
+`MASTER PROOF` (the latest proof path), and `ANSWERS OUT` (the path for its answers). Check each
+returned file with
+`check --answers "<file>" --sent "<batch>" --role <role> --repo "<stage-root>"`; and fold them
 with `turn --proof "<last proof>" --answers <role>="<file>" ... --proof-out "<run-dir>/<stage>_proof<t>.json" --batch-out "<run-dir>/<stage>_batch<t+1>.json"`.
 A second `--answers` for one role replaces the first. `turn` exits with the codes in the table
 above: on `1` each role corrects its answers file, and on `5` you run the same `turn` again with
@@ -501,7 +520,7 @@ an explicit ruling repairs it before stage 7a.
 **The style sheet.** Sweep every place whose text changed (`text != base`) -- decided role
 marks, turn outcomes, and your own rulings alike, not only your `recast`s -- against the style
 sheet: its dialect, review-round and history labels, the width stage 1 recorded, and its
-templates. Where any changed place breaks one, `recast` it into line with the sheet, keeping every
+templates. Where any changed place breaks one, `recast` it into line with the style sheet, keeping every
 claim it makes, and name the style-sheet entry in the `reason`. A decided place takes only a
 `recast`. Write these with your other rulings, and run `disposition` for them even when `collate`
 exited `0`.
@@ -586,13 +605,21 @@ Open it once `4c` has closed:
 "<python>" "<skill>/scripts/comment-review.py" stage open --jacket "<run-dir>/jacket.json" --stage 6 --repo .
 ```
 
-Each received binder and edit copy holds only the comment paragraphs over the
-cap. Dispatch `comment-review:comment-review-compact` with `PYTHON` (`<python>`), its edit copy
-and received binder, `references/compact.md` pasted whole, the style sheet, the
-cap, the helper script's path, `"<run-dir>/root6"` as the proof pages root and the repo root
-as the manuscript. Check the copy against its received binder, then run
-`collate --jacket "<run-dir>/jacket.json" --stage 6`, rule as in stage 5 and close the stage: no
-other role reads the condenser's changes, so each one is put to you.
+Each received binder and edit copy holds only the comment paragraphs over the cap. When
+`stage open` prints `0 places` across every seeded edit copy (because no `b` or `c` paragraph
+exceeds the cap after `4c` closed), do not dispatch `comment-review:comment-review-compact`:
+run `collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json"`
+directly on the empty seeded copy and close the stage with
+`stage close --jacket "<run-dir>/jacket.json" --stage 6 --proof "<run-dir>/6_proof0.json"`.
+
+Otherwise dispatch `comment-review:comment-review-compact` with `VOCABULARY`
+(`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].compact` plus
+`all`), `PYTHON` (`<python>`), its edit copy and received binder,
+[`references/compact.md`](references/compact.md) pasted whole, the style sheet, the cap, the
+helper script's path (`<skill>/scripts/comment-review.py`) and `<skill>`, `"<run-dir>/root6"` as
+the proof pages root, and the repo root as the manuscript. Check the copy against its received
+binder, then run `collate --jacket "<run-dir>/jacket.json" --stage 6`, rule as in stage 5 and
+close the stage: no other role reads the condenser's changes, so each one is put to you.
 
 ### Stage 7a -- set and present
 
@@ -663,7 +690,7 @@ Then give:
 
 - one command per page and per drafted freeform file, to read it beside the manuscript:
   `git diff --no-index "<path>" "<draft>"`
-- the count of places raised and places clean, and `N swept, M raised` per freeform file
+- the count of places raised and places marked `clean`, and `N swept, M raised` per freeform file
 - which places you ruled, and how
 - the longest paragraph that will remain
 - the scope source, the roles that ran, the language servers that answered, and CodeGraph availability
@@ -682,9 +709,11 @@ into the working tree and reports what the run changed.
 
 ### Stage 8 -- review
 
-Dispatch `comment-review:comment-review-review` with `PYTHON` (`<python>`), the pages and freeform files written at 7b,
-the style sheet, the absolute paths of `<skill>` and the repo root, and paste [`references/review.md`](references/review.md) into its prompt
-whole.
+Dispatch `comment-review:comment-review-review` with `VOCABULARY`
+(`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus
+`all`), `PYTHON` (`<python>`), the pages and freeform files written at 7b, the style sheet, the
+absolute paths of `<skill>` and the repo root, and paste
+[`references/review.md`](references/review.md) into its prompt whole.
 
 Bring its findings to the author, who chooses for each page and freeform file: done, a new comment-review round
 with the findings as its input, or an immediate fix. Start the round or make the fix only on
@@ -693,7 +722,7 @@ the author's answer.
 ## What to expect from the other agents
 
 **The four reviewers** each return their edit copy filled in place, one mark per paragraph
-they read, a clean `check` or exit 5, and for a freeform file the paths of their findings and
+they read, `check` exiting 0 or 5, and for a freeform file the paths of their findings and
 copies. A mark carries one of seven instructions:
 
 | instruction | the reviewer found | its payload |

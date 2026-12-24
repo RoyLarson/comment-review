@@ -110,4 +110,4 @@ cannot express.**
 ## Return
 
 Your edit copy, every slot ruled, with `check` exiting 0 or 5, and for a freeform file the paths
-the sheet names.
+the freeform reference names.
