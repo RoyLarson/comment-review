@@ -71,7 +71,7 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
 from comment_review.docket.docket import Docket
-from comment_review.flows import imprimatur, revise
+from comment_review.flows import imprimatur, proof_views, revise
 from comment_review.flows.distribute import IncompatibleBinder
 from comment_review.flows.fan_out import (
     OverlappingShards,
@@ -681,12 +681,13 @@ def _replay(
         with _setting(tree):
             _start(tree, run_dir)
             _verify_checkout_unchanged(repo, tree, run_dir)
-        written = _replayed(tree, run_dir, proofs, accepted)
+        written, views = _replayed(tree, run_dir, proofs, accepted)
         try:
             for rel in written:
                 (out / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(tree / rel, out / rel)
             imprimatur.save(out, written)
+            proof_views.save_replay(out, repo, views)
         except OSError as err:
             remove_tree(out, ignore_errors=True)
             raise _Refused([f"cannot write the drafts into {out}: {err}"]) from err
@@ -726,15 +727,17 @@ def _replayed(
     run_dir: Path,
     proofs: list[tuple[str, MasterProof]],
     accepted: dict[str, tuple[str, ...]] | None,
-) -> dict[str, set[str]]:
+) -> tuple[dict[str, set[str]], list[proof_views.StageView]]:
     """Set the manuscript and each stage's accepted places over `tree`.
 
     Returns:
-        Every page a proof set, repo-relative posix, sorted, -> the `a` places
-        (docstrings) and `f0` (approved interpreter-line changes) that any
-        stage's proof let change on it.
+        `(written, views)`: every page a proof set (repo-relative posix,
+        sorted) -> the `a` places (docstrings) and `f0` (approved
+        interpreter-line changes) that any stage's proof let change on it, and
+        the accepted stage views for comparison rendering.
     """
     written: dict[str, set[str]] = {}
+    views: list[proof_views.StageView] = []
     # The flattened page name -> each `<stage>:<address>` set there that the
     # author did not accept.
     declined: dict[str, list[str]] = {}
@@ -773,13 +776,21 @@ def _replayed(
             for schedule in docket.schedules:
                 cues = written.setdefault(schedule.path, set())
                 cues.update(documented.get(schedule.path, ()))
+            views.append(
+                proof_views.StageView(
+                    proof=proof,
+                    only=only,
+                    paths={flatten(s.path): s.path for s in docket.schedules},
+                    readings={s.path: s.reading for s in docket.schedules},
+                )
+            )
             if only is not None:
                 for place in proof.places:
                     if place.changed and place.address not in only:
                         declined.setdefault(cue_of(place.address).path, []).append(
                             f"{name}:{place.address}"
                         )
-    return dict(sorted(written.items()))
+    return dict(sorted(written.items())), views
 
 
 class Dispatched(NamedTuple):

@@ -41,10 +41,10 @@ from comment_review import exceptions
 from comment_review.commands import report
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.docket.docket import Docket
-from comment_review.flows import revise, transcribe
+from comment_review.flows import proof_views, revise, transcribe
 from comment_review.flows.stage import UnreadableInput, replay
 from comment_review.machine.json_object import object_of
-from comment_review.machine.repo import undraftable, write_raw
+from comment_review.machine.repo import remove_tree, undraftable, write_raw
 
 
 def main() -> int:
@@ -237,17 +237,21 @@ def main() -> int:
         print(f"CANNOT READ THE {noun}: {why} -- nothing written")
         return 2
 
+    transcription = None
     if args.from_docket:
         held, problems = Docket.deserialize(source, loaded)
     else:
         copy, problems = EditCopy.deserialize(source, loaded)
-        # The transcribe folds, so it can refuse. `docket_of` runs the Unit of
-        # Work over the copy's own places, so a mark whose row cannot read it
-        # against the page rolls the fold back and nothing is drafted. A
-        # console face prints the reasons rather than handing over a
+        # The transcribe folds, so it can refuse. `transcribe_copy` runs the
+        # Unit of Work over the copy's own places, so a mark whose row cannot
+        # read it against the page rolls the fold back and nothing is drafted.
+        # A console face prints the reasons rather than handing over a
         # traceback, the same way `AddressesMoved` is reported below.
         try:
-            held = transcribe.docket_of(copy, repo) if copy is not None else None
+            transcription = (
+                transcribe.transcribe_copy(copy, repo) if copy is not None else None
+            )
+            held = transcription.docket if transcription is not None else None
         # A page identity that will not admit is an input that cannot be read,
         # on stderr at 2 as every command reports one.
         except transcribe.CannotAdmit as unread:
@@ -306,6 +310,15 @@ def main() -> int:
         print(f"REFUSED at {stopped.step}: {where} -- {stopped.why}")
     if pulled.refusals:
         print(f"{len(pulled.refusals)} refusal(s) -- nothing drafted")
+        return 1
+    try:
+        if transcription is not None:
+            proof_views.save_copy(pulled.root, transcription)
+        else:
+            proof_views.save_docket(pulled.root, held, repo)
+    except OSError as err:
+        remove_tree(pulled.root, ignore_errors=True)
+        print(f"REFUSED: cannot write comparison views into {pulled.root}: {err}")
         return 1
     # !! LISTED FROM THE DOCKET'S OWN SCHEDULES, NOT FROM A `Drafted` LIST --
     # `pull` returns the assembled revise, not a per-page record of what it

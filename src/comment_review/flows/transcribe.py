@@ -51,6 +51,7 @@ would put a middle type in `docket/docket.py`, which imports only the leaves
 """
 
 from pathlib import Path
+from typing import NamedTuple
 
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
@@ -62,6 +63,7 @@ from comment_review.desk.proof.move import Move, Placement, is_open
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import DECIDED
 from comment_review.docket.docket import Alteration, Docket, Schedule
+from comment_review.flows.human import HumanQuery
 from comment_review.flows.on_the_page import PageCache, no_page, page_named
 from comment_review.flows.reading_context import admit_proof
 from comment_review.flows.verify import admit
@@ -238,27 +240,28 @@ def _schedules_of(
     return tuple(schedules)
 
 
-def docket_of(copy: EditCopy, repo: Path) -> Docket:
-    """One edit_copy, folded and transcribed into the docket the write chain reads.
+class CopyTranscription(NamedTuple):
+    """One edit copy transcribed into a docket with its fold and pending queries.
+
+    Attributes:
+        docket: the transcribed `Docket`, empty when only human queries stand.
+        pages: flattened page name -> `(real relative path, Page)`.
+        places: address -> folded `Place` with the copy's role text applied.
+        pending: unanswered human queries and unapproved matter changes.
+    """
+
+    docket: Docket
+    pages: dict[str, tuple[str, Page]]
+    places: dict[str, Place]
+    pending: tuple[HumanQuery, ...]
+
+
+def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
+    """Fold one `edit_copy` into its docket, keeping its places and open queries.
 
     Args:
         copy: a returned edit_copy, already through `EditCopy.deserialize`.
-        repo: the checkout whose pages the write end sets. Every base is read
-            from it, so what the fold measures a mark against is the page
-            rather than the mark's own account of it.
-
-    Returns:
-        A `Docket` -- one `Schedule` per page the fold decided a text on, each
-        naming that page's own path and sha and the copy's own role. An
-        alteration carries the anchor at its place -- the role's at a mark's own
-        address, the page's at a move's destination -- and its text, with an
-        emptied place written as the `None` the write end reads as a delete.
-
-        Each place carries the text the copy's role proposes there, whether
-        the fold decided it or carried it to the chief. A place the role
-        proposed no text for gets no alteration: a `clean` and a `query`
-        propose none. A page with no alteration gets no schedule, since an
-        empty one would tell the write end to set a page from nothing.
+        repo: the checkout whose pages the write end sets.
 
     Raises:
         CannotAdmit: a page identity the copy claims will not admit.
@@ -304,7 +307,48 @@ def docket_of(copy: EditCopy, repo: Path) -> Docket:
 
     shas = {name: page.sha for name, (_rel, page) in pages.items()}
     shas.update({flatten(sheet.path): sheet.sha for sheet in copy.sheets})
-    return Docket(schedules=_schedules_of(pages, decided, shas, copy.role))
+    pending = tuple(
+        [
+            *(query for query, answer in admission.asks if answer is None),
+            *admission.approvals,
+        ]
+    )
+    return CopyTranscription(
+        docket=Docket(schedules=_schedules_of(pages, decided, shas, copy.role)),
+        pages=pages,
+        places=fold.decided,
+        pending=pending,
+    )
+
+
+def docket_of(copy: EditCopy, repo: Path) -> Docket:
+    """One edit_copy, folded and transcribed into the docket the write chain reads.
+
+    Args:
+        copy: a returned edit_copy, already through `EditCopy.deserialize`.
+        repo: the checkout whose pages the write end sets. Every base is read
+            from it, so what the fold measures a mark against is the page
+            rather than the mark's own account of it.
+
+    Returns:
+        A `Docket` -- one `Schedule` per page the fold decided a text on, each
+        naming that page's own path and sha and the copy's own role. An
+        alteration carries the anchor at its place -- the role's at a mark's own
+        address, the page's at a move's destination -- and its text, with an
+        emptied place written as the `None` the write end reads as a delete.
+
+        Each place carries the text the copy's role proposes there, whether
+        the fold decided it or carried it to the chief. A place the role
+        proposed no text for gets no alteration: a `clean` and a `query`
+        propose none. A page with no alteration gets no schedule, since an
+        empty one would tell the write end to set a page from nothing.
+
+    Raises:
+        CannotAdmit: a page identity the copy claims will not admit.
+        CannotTranscribe: `flows.verify.admit` refuses the copy, or an edited
+            page is unreadable.
+    """
+    return transcribe_copy(copy, repo).docket
 
 
 def _open_moves(moves: list[Move]) -> list[str]:

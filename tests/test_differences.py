@@ -1,5 +1,6 @@
-"""`differences.unified` and `differences.compose`: a per-page diff and the
-applied composition. Nothing else.
+"""`differences.unified`, `differences.diff3` and `differences.compose`: a
+per-page diff, the base-plus-every-side merge, and the applied composition.
+Nothing else.
 
 ! `apply_unified` BELOW IS TEST-ONLY, not a shipped applier -- `differences.py`
 renders and nothing reverses it. It exists so this suite's own pass criterion
@@ -7,14 +8,19 @@ renders and nothing reverses it. It exists so this suite's own pass criterion
 applies to the original") is a CHECKED literal round trip rather than a read
 of the diff's text. It is local to this file because nothing else needs it --
 `tests/helpers.py`'s own header reserves that file for inputs, not assertions.
+
+! `parse_diff3` below is the same kind of test-only reverser, for `diff3`.
+It exists so the round trip (the output parses back into its base and sides)
+is a checked literal comparison rather than a read of the marker text.
 """
 
 import re
 from pathlib import Path
 
 import pytest
+from helpers import a_small_real_tree, binder_of
 
-from comment_review.differences import CannotCompose, compose, unified
+from comment_review.differences import CannotCompose, compose, diff3, unified
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -137,6 +143,247 @@ def test_unified_crlf_preserves_content_endings_and_marks_missing_final_newline(
         "\\ No newline at end of file\n",
     ]
     assert apply_unified(before, lines) == after
+
+
+# --------------------------------------------------------------------------
+# `diff3`
+
+
+def _three_line_row(repo: Path) -> str:
+    """A real paragraph's `raw_text`, three non-blank lines exactly -- found
+    by scanning `repo` (built by `a_small_real_tree`), not hand-picked, so
+    the fixture is real source.
+    """
+    binder = binder_of(repo)
+    for row in binder.paragraphs:
+        lines = row.raw_text.splitlines()
+        if len(lines) == 3 and all(line.strip() for line in lines):
+            return row.raw_text
+    raise AssertionError("no three-line row found in a_small_real_tree")
+
+
+def _edit_line(raw_text: str, index: int, marker: str) -> str:
+    """`raw_text` with `marker` appended to line `index`, before its newline.
+
+    A mechanical edit of real text -- nothing about the other lines moves,
+    so two calls on the same `raw_text` at different indices differ from
+    each other only where they were each told to.
+    """
+    lines = raw_text.splitlines(True)
+    line = lines[index]
+    if line.endswith("\n"):
+        lines[index] = line[:-1] + marker + "\n"
+    else:
+        lines[index] = line + marker
+    return "".join(lines)
+
+
+def _insert_line(raw_text: str, index: int, added: str) -> str:
+    """`raw_text` with `added` as a whole new line before line `index`.
+
+    A replace leaves the base line count alone, so `SequenceMatcher` never
+    emits an `insert` opcode for one. `add` is one of the seven instructions,
+    and it is prose that was not there.
+    """
+    lines = raw_text.splitlines(True)
+    lines.insert(index, added + "\n")
+    return "".join(lines)
+
+
+def parse_diff3(lines: list[str], roles: list[str]) -> tuple[str, dict[str, str]]:
+    """`diff3`'s own inverse, for `roles` it is known to carry.
+
+    Args:
+        lines: as `diff3()` returns them.
+        roles: every role name the render may carry a `======= <role>`
+            section for.
+
+    Returns:
+        `(base, sides)` -- `base` the whole base text `diff3` was given,
+        `sides` every named role's whole reconstructed text. A role absent
+        from a conflict block contributed nothing there, so that span comes
+        from `base` in its reconstruction.
+    """
+    base_out: list[str] = []
+    sides_out: dict[str, list[str]] = {role: [] for role in roles}
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line != "<<<<<<< conflict\n":
+            base_out.append(line)
+            for role in roles:
+                sides_out[role].append(line)
+            i += 1
+            continue
+        i += 1
+        assert lines[i] == "||||||| base\n"
+        i += 1
+        base_block: list[str] = []
+        while not (lines[i].startswith("=======") or lines[i] == ">>>>>>> end\n"):
+            base_block.append(lines[i])
+            i += 1
+        base_out.extend(base_block)
+        side_blocks: dict[str, list[str]] = {}
+        while lines[i].startswith("======= "):
+            role = lines[i][len("======= ") :].rstrip("\n")
+            i += 1
+            block: list[str] = []
+            while not (lines[i].startswith("=======") or lines[i] == ">>>>>>> end\n"):
+                block.append(lines[i])
+                i += 1
+            side_blocks[role] = block
+        assert lines[i] == ">>>>>>> end\n"
+        i += 1
+        for role in roles:
+            sides_out[role].extend(side_blocks.get(role, base_block))
+    sides = {role: "".join(block) for role, block in sides_out.items()}
+    return "".join(base_out), sides
+
+
+def test_diff3_round_trip_recovers_base_and_every_side(tmp_path):
+    repo = a_small_real_tree(tmp_path)
+    base = _three_line_row(repo)
+    side_a = _edit_line(base, 0, " -- EDITED BY block-context")
+    side_b = _edit_line(base, 2, " -- EDITED BY function-context")
+
+    roles = ["block-context", "function-context"]
+    rendered = diff3(base, {"block-context": side_a, "function-context": side_b})
+    parsed_base, parsed_sides = parse_diff3(rendered, roles)
+
+    assert parsed_base == base
+    assert parsed_sides == {"block-context": side_a, "function-context": side_b}
+
+
+def test_diff3_shows_disjoint_edits_the_two_sided_form_does_not(tmp_path):
+    # Two edits on different lines of one paragraph must render disjoint,
+    # and the same pair rendered two-sided (no base) must not.
+    repo = a_small_real_tree(tmp_path)
+    base = _three_line_row(repo)
+    side_a = _edit_line(base, 0, " -- EDITED BY block-context")
+    side_b = _edit_line(base, 2, " -- EDITED BY function-context")
+
+    rendered = diff3(base, {"block-context": side_a, "function-context": side_b})
+    # Two separate conflict blocks, one per edited line, with base's untouched
+    # middle line sitting as plain text between them.
+    assert rendered.count("<<<<<<< conflict\n") == 2
+    first_close = rendered.index(">>>>>>> end\n")
+    second_open = rendered.index("<<<<<<< conflict\n", first_close)
+    between = rendered[first_close + 1 : second_open]
+    assert between == [base.splitlines(True)[1]]
+
+    # The two-sided form: `side_a` diffed straight against `side_b`, no base.
+    # With one unchanged line between two one-line edits, `unified`'s default
+    # context (n=3) folds both into one hunk -- the two edits are no longer
+    # distinguishable as separate, disjoint changes.
+    two_sided = unified(side_a, side_b, "paragraph")
+    hunks = [line for line in two_sided if line.startswith("@@")]
+    assert len(hunks) == 1
+
+
+def test_diff3_renders_a_pure_insert_a_role_proposed(tmp_path):
+    """A role that adds a line must appear under its own `======= <role>` header.
+
+    Unlike `TestCompose.test_a_pure_insert_is_carried`, this checks the artifact
+    a human reads (`diff3`, N roles, every touching side rendered) rather than
+    the text `compose` produces.
+    """
+    repo = a_small_real_tree(tmp_path)
+    base = _three_line_row(repo)
+    side = _insert_line(base, 1, "# ADDED BY block-context")
+
+    rendered = diff3(base, {"block-context": side})
+    assert "# ADDED BY block-context\n" in rendered
+    parsed_base, parsed_sides = parse_diff3(rendered, ["block-context"])
+    assert parsed_base == base
+    assert parsed_sides == {"block-context": side}
+
+
+def test_diff3_pure_insert_leaves_base_section_empty(tmp_path):
+    """For a pure insert, `||||||| base` is immediately followed by `======= <role>`."""
+    repo = a_small_real_tree(tmp_path)
+    base = _three_line_row(repo)
+    side = _insert_line(base, 1, "# ADDED BY block-context")
+
+    rendered = diff3(base, {"block-context": side})
+    base_marker = rendered.index("||||||| base\n")
+    assert rendered[base_marker + 1] == "======= block-context\n"
+    parsed_base, parsed_sides = parse_diff3(rendered, ["block-context"])
+    assert parsed_base == base
+    assert parsed_sides == {"block-context": side}
+
+
+def test_diff3_keeps_an_insert_beside_another_role_s_edit(tmp_path):
+    """With a second role editing the same span, the inserting role's section
+    must still carry the inserted line rather than matching base."""
+    repo = a_small_real_tree(tmp_path)
+    base = _three_line_row(repo)
+    inserted = _insert_line(base, 1, "# ADDED BY block-context")
+    replaced = _edit_line(base, 1, " -- EDITED BY module-context")
+
+    roles = ["block-context", "module-context"]
+    rendered = diff3(base, {"block-context": inserted, "module-context": replaced})
+    parsed_base, parsed_sides = parse_diff3(rendered, roles)
+    assert parsed_base == base
+    assert parsed_sides == {"block-context": inserted, "module-context": replaced}
+    assert parsed_sides["block-context"] != base
+
+
+def test_diff3_keeps_every_side_when_several_roles_conflict_at_one_place(tmp_path):
+    # Three, then four, conflicting marks at one place render without losing any.
+    repo = a_small_real_tree(tmp_path)
+    base = _three_line_row(repo)
+    role_names = [
+        "block-context",
+        "function-context",
+        "module-context",
+        "ownership-context",
+    ]
+
+    for count in (3, 4):
+        roles = role_names[:count]
+        sides = {role: _edit_line(base, 0, f" -- EDITED BY {role}") for role in roles}
+
+        rendered = diff3(base, sides)
+        assert rendered.count("<<<<<<< conflict\n") == 1
+        seen = [
+            line[len("======= ") :].rstrip("\n")
+            for line in rendered
+            if line.startswith("======= ")
+        ]
+        assert seen == sorted(roles)
+
+        parsed_base, parsed_sides = parse_diff3(rendered, roles)
+        assert parsed_base == base
+        assert parsed_sides == sides
+
+
+@pytest.mark.parametrize("total", [199, 200])
+def test_diff3_autojunk_false_at_200_line_boundary(total):
+    import difflib
+
+    repeated = "# shared\n"
+    lines = [repeated for _ in range(total)]
+    mid = total // 2
+    other = mid + 20
+    base = "".join(lines)
+    right_lines = [*lines[:mid], "# MID\n", *lines[mid + 1 :]]
+    left_lines = [*lines[:other], "# LEFT\n", *lines[other:]]
+    right = "".join(right_lines)
+    left = "".join(left_lines)
+
+    auto = difflib.SequenceMatcher(None, lines, right_lines, autojunk=True)
+    assert any(
+        op[0] == "replace" and op[2] - op[1] == 100 for op in auto.get_opcodes()
+    ) == (total == 200)
+
+    rendered = diff3(base, {"left": left, "right": right})
+    # With autojunk=False, right splits into an insert at mid and a delete at
+    # the tail, keeping left's insert at other separate (3 conflict spans
+    # instead of collapsing into 1 at 200 lines).
+    assert rendered.count("<<<<<<< conflict\n") == 3
+    parsed_base, parsed_sides = parse_diff3(rendered, ["left", "right"])
+    assert parsed_base == base
+    assert parsed_sides == {"left": left, "right": right}
 
 
 # --------------------------------------------------------------------------
