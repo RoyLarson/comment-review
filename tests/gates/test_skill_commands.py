@@ -1,8 +1,8 @@
 """Every command an agent is told to run exists, and every flag it is given parses.
 
-! EXPECTATION FROM `__main__.py`'s COMMANDS and each command's own argparse --
-neither of which is the prose under test. `SKILL.md` and the three
-`references/*.md` files it dispatches from are read as PROSE, never imported,
+! EXPECTATION FROM `__main__.py`'s `COMMANDS` and each command's own argparse --
+neither of which is the prose under test. `SKILL.md` and all five
+`references/*.md` files it dispatches from are read as prose, never imported,
 so a rename in the code cannot make this gate pass by accident.
 
     uv run pytest -q tests/gates/test_skill_commands.py
@@ -22,18 +22,30 @@ from conftest import ROOT
 
 SKILL_DIR = ROOT / "src" / "plugin" / "skills" / "comment-review"
 
-#: Every file an agent reads that may name a command. Matches
-#: `docs/plans/0.2.4-the-mark-and-the-collator.md` T1.11's own list.
+#: Every skill and reference file an agent reads that may name a command.
 AGENT_FACING = (
     SKILL_DIR / "SKILL.md",
     SKILL_DIR / "references" / "write.md",
     SKILL_DIR / "references" / "review.md",
     SKILL_DIR / "references" / "reviewer-brief.md",
+    SKILL_DIR / "references" / "compact.md",
+    SKILL_DIR / "references" / "freeform.md",
 )
 
-#: `comment-review.py <name>` -- the name is the first token after the
-#: script, never a flag (a flag starts with `-`).
-INVOCATION = re.compile(r"comment-review\.py\s+(\S+)")
+#: Commands in `COMMANDS` that are developer/inspection tools or standalone
+#: copy seeders rather than stage-invoked commands in `AGENT_FACING`:
+#: - `compare` (tree-diff tool, renamed from `taken_in` by `Process: #395`)
+#:   and `compositor` (lossless composition diagnostic) are
+#:   developer/inspection commands (`Process: #349`).
+#: - `distribute` (`--shape` / `--seed`) is standalone copy/contract seeding
+#:   outside jacketed runs; every stage in `AGENT_FACING` seeds copies through
+#:   `stage open` (`Process: #402`, `#404`).
+DEV_ONLY = frozenset({"compare", "compositor", "distribute"})
+
+#: `comment-review.py <name>` or `python <script> <name>` (used in
+#: `compact.md`, where `<script>` stands for `<skill>/scripts/comment-review.py`)
+#: -- the name is the first token after the script, never a flag (starts with `-`).
+INVOCATION = re.compile(r"(?:comment-review\.py|python\s+<script>)\s+(\S+)")
 
 #: The bare lowercase word after the name, continuation lines joined in: the
 #: subcommand of a command that has subcommands.
@@ -41,6 +53,17 @@ WORD = re.compile(r"\s*([a-z][\w-]*)\b")
 
 #: A long flag anywhere after the name -- `--repo`, `--out`, and so on.
 FLAG = re.compile(r"--[\w-]+")
+
+#: Fenced code block, blanked to preserve 1-based line numbers before scanning
+#: for inline backtick command invocations.
+FENCED_BLOCK = re.compile(r"```.*?```", re.DOTALL)
+
+#: Unfenced inline backtick span `<cmd> <tail>` (allowing one wrapped line
+#: inside the span).
+INLINE_INVOCATION = re.compile(r"`([a-z_]+)\s+([^`\n]*(?:\n(?!\n)[^`\n]*)?)`")
+
+#: At least one long flag inside an inline backtick span (`--proof`, etc.).
+INLINE_FLAG = re.compile(r"--[a-z]")
 
 
 def _invocations(
@@ -52,11 +75,16 @@ def _invocations(
 
     ! A CONTINUATION LINE (ending `\\`) IS JOINED IN, so a flag on the second
     line of a two-line invocation -- `proof --repo . --from-docket D.json \\` then
-    `  --out DIR` -- is not missed.
+    `  --out DIR` -- is not missed. Also scans unfenced inline backtick spans
+    `` `<cmd> ... --<flag>...` `` whose command is in `COMMANDS`.
     """
+    from comment_review.__main__ import COMMANDS
+
     found: list[tuple[str, str | None, list[str], str, int]] = []
     for path in paths:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        raw = path.read_text(encoding="utf-8")
+        lines = raw.splitlines()
+        file_found: list[tuple[str, str | None, list[str], str, int]] = []
         i = 0
         while i < len(lines):
             match = INVOCATION.search(lines[i])
@@ -70,7 +98,7 @@ def _invocations(
                 i += 1
                 text += " " + lines[i]
             word = WORD.match(text.replace("\\", " "))
-            found.append(
+            file_found.append(
                 (
                     name,
                     word.group(1) if word else None,
@@ -80,6 +108,28 @@ def _invocations(
                 )
             )
             i += 1
+
+        unfenced = FENCED_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), raw)
+        for match in INLINE_INVOCATION.finditer(unfenced):
+            if INVOCATION.search(match.group(0)):
+                continue
+            name, tail = match.group(1), match.group(2)
+            if name not in COMMANDS or not INLINE_FLAG.search(tail):
+                continue
+            word = WORD.match(tail.replace("\\", " "))
+            line_no = unfenced[: match.start()].count("\n") + 1
+            file_found.append(
+                (
+                    name,
+                    word.group(1) if word else None,
+                    FLAG.findall(tail),
+                    path.name,
+                    line_no,
+                )
+            )
+
+        file_found.sort(key=lambda item: item[4])
+        found.extend(file_found)
     return found
 
 
@@ -237,4 +287,72 @@ def test_a_proof_without_the_jacket_is_refused(tmp_path):
     assert proof_without_the_jacket([prose]) == [
         (["--proof", "--repo", "--out"], "SKILL.md", 1),
         (["--copy", "--repo", "--out"], "SKILL.md", 2),
+    ]
+
+
+def test_agent_facing_covers_skill_and_every_reference():
+    """Every `references/*.md` beside `SKILL.md` is in `AGENT_FACING`."""
+    expected = {SKILL_DIR / "SKILL.md", *(SKILL_DIR / "references").glob("*.md")}
+    assert len(AGENT_FACING) == 6
+    assert set(AGENT_FACING) == expected
+
+
+def _unnamed_commands(
+    commands,
+    invocations,
+    dev_only=DEV_ONLY,
+) -> list[str]:
+    """Sorted commands in `commands` (outside `dev_only`) absent from `invocations`.
+
+    Asserts `set(dev_only) <= set(commands)` so a stale `DEV_ONLY` entry that
+    no longer exists in `COMMANDS` also fails the gate.
+    """
+    command_set = {str(c) for c in commands}
+    dev_set = {str(c) for c in dev_only}
+    assert dev_set <= command_set, (
+        f"stale dev_only entries not in commands: {sorted(dev_set - command_set)}"
+    )
+    named = {name for name, *_ in invocations}
+    return sorted((command_set - dev_set) - named)
+
+
+def test_dev_only_names_real_uninvoked_commands():
+    """Every `DEV_ONLY` entry is in `COMMANDS` and uninvoked in `AGENT_FACING`."""
+    from comment_review.__main__ import COMMANDS
+
+    invoked = {name for name, *_ in _invocations()}
+    assert DEV_ONLY <= set(COMMANDS)
+    assert DEV_ONLY.isdisjoint(invoked)
+
+
+def test_every_agent_facing_command_is_named_in_agent_facing_prose():
+    """Every non-dev command in `COMMANDS` is invoked in `AGENT_FACING`."""
+    from comment_review.__main__ import COMMANDS
+
+    unnamed = _unnamed_commands(COMMANDS, _invocations())
+    assert unnamed == [], f"agent-facing COMMANDS unnamed in AGENT_FACING: {unnamed}"
+
+
+def test_an_added_command_left_unnamed_is_refused():
+    """Adding a command to `COMMANDS` without naming it in `AGENT_FACING` fails."""
+    from comment_review.__main__ import COMMANDS
+
+    assert _unnamed_commands((*COMMANDS, "new_subcommand"), _invocations()) == [
+        "new_subcommand"
+    ]
+
+
+def test_inline_backtick_command_flags_are_checked(tmp_path):
+    """Inline backticked commands in prose have their flags checked too."""
+    prose = tmp_path / "SKILL.md"
+    prose.write_text(
+        "Fold answers with `turn --not-a-real-flag\n  --proof P.json`.\n",
+        encoding="utf-8",
+    )
+    found = _invocations([prose])
+    assert [(name, flags, line) for name, _w, flags, _p, line in found] == [
+        ("turn", ["--not-a-real-flag", "--proof"], 1)
+    ]
+    assert _unaccepted(found) == [
+        ("--not-a-real-flag", "turn", "SKILL.md", 1),
     ]

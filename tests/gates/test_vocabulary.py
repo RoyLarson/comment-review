@@ -32,13 +32,15 @@ REPO = ROOT
 
 _SKILL_DIR = ROOT / "src" / "plugin" / "skills" / "comment-review"
 
-#: Every file an agent reads that may name a container -- matches
-#: `test_skill_commands.py`'s own `AGENT_FACING`.
+#: Every skill and reference file an agent reads that may name a container --
+#: matches `test_skill_commands.py`'s own `AGENT_FACING`.
 AGENT_FACING = (
     _SKILL_DIR / "SKILL.md",
     _SKILL_DIR / "references" / "write.md",
     _SKILL_DIR / "references" / "review.md",
     _SKILL_DIR / "references" / "reviewer-brief.md",
+    _SKILL_DIR / "references" / "compact.md",
+    _SKILL_DIR / "references" / "freeform.md",
 )
 
 
@@ -78,8 +80,9 @@ _PAGE_WORD = re.compile(r"\bpages?\b", re.IGNORECASE)
 #: - `src/plugin`: every shipped `.md` agent, skill, and reference document.
 #: - `src/comment_review`: every shipped `.py` source module and `.toml` reference
 #:   file, where comments, docstrings, and diagnostics are authored.
+#: - `src/comment-review.py`: the shipped CLI launcher.
 #:
-#: `plugins/comment-review/` is deliberately OUT because `scripts/release.py`
+#: `plugins/comment-review/` is deliberately out because `scripts/release.py`
 #: builds it from `src/plugin/` and `src/comment_review/` at release time, so
 #: scanning `plugins/` would inspect a stale build between releases or report
 #: every `src/` offender twice. `docs/`, `tests/`, and `prototype/` are records,
@@ -87,6 +90,7 @@ _PAGE_WORD = re.compile(r"\bpages?\b", re.IGNORECASE)
 SHEET_GATE_ROOTS: tuple[Path, ...] = (
     REPO / "src" / "plugin",
     REPO / "src" / "comment_review",
+    REPO / "src" / "comment-review.py",
 )
 
 
