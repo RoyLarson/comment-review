@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (90)
+### open  (89)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -271,7 +271,6 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 5/6 | Close shipped gate coverage holes and plugin.json overclaim |
 
 ### in-progress  (10)
 
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [census-walks-and-flushes](completed/census-walks-and-flushes.md) | 4 finished, 4 superseded |
 | [command-entry-points](completed/command-entry-points.md) | 3 finished |
 | [sheet-rename-gate-cannot-see-the-source](completed/sheet-rename-gate-cannot-see-the-source.md) | 2 finished |
+| [deployable-gate-coverage](completed/deployable-gate-coverage.md) | 6 finished |

@@ -1,8 +1,8 @@
 # Close shipped gate coverage holes and plugin.json overclaim
 
 ```
-Status:   open
-Progress: 5 of 6 tasks closed
+Status:   closed
+Progress: 6 of 6 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-24 (deployability review 2026-12-24)
@@ -44,5 +44,6 @@ inaccurate `plugin.json` verification description:
 - [x] T5 | Assigned 5 missing freeform terms in vocabulary.toml; 0 drift | 248cedc4e78bc208d599b64717c1c7f9126057f2 | Assign
       the five missing freeform terms in vocabulary.toml
         > 2026-12-24 Check: check_vocabulary exits 0 with freeform.md enabled
-- [ ] T6 | State reader-backed vs freeform proof scope in plugin.json
+- [x] T6 | Removed prose all-caps and stated reader-backed vs freeform proof in plugin.json | 5c245ee87c0db1bad3fa7516085f72b13b84f6ea | State
+      reader-backed vs freeform proof scope in plugin.json
         > 2026-12-24 Check: plugin.json has no prose all-caps; validate exits 0

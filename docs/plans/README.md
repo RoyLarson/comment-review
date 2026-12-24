@@ -13,7 +13,7 @@
 | [0.2.4-comment-unwrap-rewrap](0.2.4-comment-unwrap-rewrap.md) | closed | 17/17 | 38/38 |
 | [0.2.4-deployable-agents](0.2.4-deployable-agents.md) | open | 0/41 | 0/6 |
 | [0.2.4-deployable-backend](0.2.4-deployable-backend.md) | closed | 60/60 | 10/10 |
-| [0.2.4-deployable-gates](0.2.4-deployable-gates.md) | in-progress | 10/11 | 3/4 |
+| [0.2.4-deployable-gates](0.2.4-deployable-gates.md) | in-progress | 11/11 | 4/4 |
 | [0.2.4-plugins-is-a-release-artifact](0.2.4-plugins-is-a-release-artifact.md) | closed | 6/6 | 7/7 |
 | [0.2.4-r2-human-questions-before-the-fold](0.2.4-r2-human-questions-before-the-fold.md) | closed | 29/29 | 32/32 |
 | [0.2.4-r3-composition-and-answer-resolution](0.2.4-r3-composition-and-answer-resolution.md) | closed | 16/16 | 68/68 |
