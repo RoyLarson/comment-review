@@ -272,11 +272,10 @@ that changed a published name or rule:
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 
-### in-progress  (9)
+### in-progress  (8)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
-| [stage-1-is-re-derived-every-run](stage-1-is-re-derived-every-run.md) | agents | -- | 19/20 | Stage 1 is re-derived every run, asks one question twice, and knows one structure source |
 | [corpora-are-all-python](corpora-are-all-python.md) | testing | -- | 10/11 | The corpora are nine Python projects, so every per-language rule is measured on Python and C alone |
 | [b-addresser-uninitialised](b-addresser-uninitialised.md) | backend | -- | 17/19 | The b addresser is never initialised at the module trigger, and computes its cue from line numbers |
 | [census-owns-addressing](census-owns-addressing.md) | backend | -- | 5/8 | The census owns addressing, and four modules share one subject between them |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [deployable-gate-coverage](completed/deployable-gate-coverage.md) | 6 finished |
 | [the-read-only-contract-is-enforced-by-nothing](completed/the-read-only-contract-is-enforced-by-nothing.md) | 6 finished, 5 superseded |
 | [role-rule-register](completed/role-rule-register.md) | 9 finished, 2 superseded |
+| [stage-1-is-re-derived-every-run](completed/stage-1-is-re-derived-every-run.md) | 14 finished, 6 superseded |

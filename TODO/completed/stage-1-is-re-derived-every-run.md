@@ -1,8 +1,8 @@
 # Stage 1 is re-derived every run, asks one question twice, and knows one structure source
 
 ```
-Status:   in-progress
-Progress: 19 of 20 tasks closed
+Status:   closed
+Progress: 20 of 20 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-17 (two full runs in one session, on two repos; stage 1 was established
@@ -184,9 +184,9 @@ ways -- a cap published since the last run, a `docs/` tree deleted since.
 - [x] T12 | measured_ref recorded in style sheet format in SKILL.md | 58f440b6 | T12
       -- Record in the sheet the ref it was measured at, so T11's rule is
       computable. Verify: the sheet format carries the ref.
-- [~] T13 | T13 -- Re-measure the stage-1 tool-call cost after the collapse.
-      Verify: a dated count in this file, taken from a run made after the
-      collapse landed.
+- [x] T13 | Measured 2026-12-24: 7 cold calls, 3-4 warm (.claude/comment-review) | e3fc3bec | T13
+      -- Re-measure the stage-1 tool-call cost after the collapse. Verify: a
+      dated count in this file, taken from a run made after the collapse landed.
         > 2026-12-24 2026-12-24: 25 pre-collapse -> 7 cold, 3-4 warm Stage-1 calls
 - [x] T14 | FINISHED | unknown | T14 -- RULED 2026-08-17, in the Objective:
       `.claude/comment-review/` in the repo under review, Roy's words. The
