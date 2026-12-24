@@ -34,6 +34,7 @@ Your packet gives you:
   in the mark it bears on.
 - `STYLE SHEET` -- this repo's documentation templates and conventions.
 - `LANGUAGE SERVERS` -- which languages answered the task agent's probe.
+- `CODEGRAPH` -- whether a CodeGraph tool and `.codegraph/` index answered the task agent's probe.
 - `FREEFORM DIR` -- your own directory for freeform work and every scratch file you write.
 - `FREEFORM SHEET` -- the path of `references/freeform.md`, given when your binder lists a
   freeform file.
@@ -53,9 +54,13 @@ Every command below runs `<skill>/scripts/comment-review.py` from the repo root.
 3. **Settle each claim by evidence.** Grep, read the definition and its callers, run the worked
    example. Where your tools include LSP and the packet says a server answered for that
    language, use `goToDefinition`, `findReferences`, `workspaceSymbol` and `hover`;
-   `findReferences` settles a claim like "the only caller". A server gives you facts; the
-   ruling is still yours. A claim you could settle neither by a server nor by grep takes a
-   `query` of shape `unable-to-determine`.
+   `findReferences` settles a claim like "the only caller". Where `CODEGRAPH` is available, you
+   may use CodeGraph (`codegraph_explore` or `codegraph explore`) to locate a `move`
+   destination or an `add` anchor -- still open and read the target code before filing -- and
+   treat any CodeGraph no-caller or zero-reference result as a lead that you confirm with `grep`
+   before filing, since type-annotation-only or dynamic references can read as having no caller
+   in the call graph. A tool gives you facts; the ruling is still yours. A claim you could
+   settle by none of these takes a `query` of shape `unable-to-determine`.
 4. **File the ruling with `mark`**, below.
 5. **Check the copy** before you return it.
 

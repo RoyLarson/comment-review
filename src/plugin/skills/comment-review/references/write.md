@@ -68,7 +68,8 @@ baseline passed, write nothing: bring the author the output and the pages it nam
 ## Step 3 -- write
 
 For each draft, keep the output of `git diff --no-index <path> <draft>` for the report, then
-copy the draft over its `<path>` in the working tree.
+copy the draft over its `<path>` in the working tree. Write the updated style sheet to
+`.claude/comment-review/style-sheet.md` (or `style` when given).
 
 ## Report
 

@@ -116,32 +116,69 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
    `.gitattributes` marks `linguist-generated`.
    In the proposal, state which scope you used, and list each file removed with the file it is
    generated from when the repo names one.
-3. **Cap and width.** Find what the repo publishes -- a contributing guide, `.editorconfig`, a
-   formatter config -- and how it counts. Record where you found each. When the repo cites a test that enforces the cap, confirm
-   the test exists, and report whether it does.
-4. **Style sheet.** Read `style` when given; otherwise start one. It records the width stage 1
-   found, the comment wrap observed in the tree -- the median and maximum column of its comment
-   lines, marked as measured, not published -- the repo's dialect, the capitalisation of domain terms, its citation form, where the
-   repo keeps code concerns -- in `TODO:` comments, or on a board or tracker its own
-   instructions name -- asking the author with `AskUserQuestion` when the repo does not say,
-   where the repo keeps removed history -- a changelog, a decision record, an ADR directory --
-   or that it has none, asked the same way, and one template for each documentation format the tree actually uses: module docstring,
-   function docstring and,
-   where the repo is consistent, comments. Write each template out with its slots, measured
-   from the docstrings in the tree.
-5. **Check and format commands.** Find how the repo proves its code compiles -- its CI config,
-   Makefile, `package.json` or `pyproject.toml` -- and record one command per language in scope,
-   for example `python -m compileall -q .`, `tsc --noEmit`, `cargo check`, `go build ./...`.
-   Stages 7a and 7b run it. Where the project has doctests, record the command that runs them,
-   for example `python -m pytest --doctest-modules`; stage 7b runs it. For each freeform language, record the repo's formatter as a command
-   that rewrites the files it is given, for example `prettier --write`, `gofmt -w`. Record `none`
-   where the repo has no such command.
+3. **Cap and width.** When step 4's persisted style sheet resolves `measured_ref` with no
+   change to the governing files below, reuse its recorded `cap`, `width`, counting rules, and
+   enforcing-test status rather than re-reading those files. Otherwise find what the repo
+   publishes -- a contributing guide, `.editorconfig`, a formatter config -- and how it counts.
+   Record where you found each. When the repo cites a test that enforces the cap, confirm the
+   test exists, and report whether it does.
+4. **Style sheet.** When `style` is given, read that path; otherwise read
+   `.claude/comment-review/style-sheet.md` when present, or start a new one. Stage 1 reads
+   only: write the updated style sheet to `.claude/comment-review/style-sheet.md` (or `style`)
+   only at stage 7b once the author accepts the run's output.
+
+   When reading an existing style sheet, check whether its `measured_ref` resolves in git
+   (`git cat-file -e <measured_ref>^{commit}`). When it resolves, inspect
+   `git diff --name-only <measured_ref>` plus uncommitted working-tree changes, and re-measure
+   only the repo facts whose governing files (contributing guide, `.editorconfig`, formatter or
+   continuous-integration configs, `pyproject.toml`, `package.json`, `Makefile`, `.codegraph/`,
+   doc directories, or representative docstrings) changed since `measured_ref`, updating
+   `measured_ref` to `HEAD`. When `measured_ref` is missing or unreachable in git, run full
+   stage-1 discovery.
+
+   The style sheet's repo facts (persisted across runs) record:
+   - `measured_ref` -- the git commit hash the repo facts were measured at;
+   - published `cap` and published `width`, how each counts, which work markers are exempt from
+     the cap, and whether a test enforcing the cap exists;
+   - observed comment wrap -- the median and maximum column of comment lines in the tree,
+     marked as measured, not published;
+   - the repo's dialect, capitalisation of domain terms, citation form, where the repo keeps
+     code concerns -- in `TODO:` comments, or on a board or tracker its instructions name,
+     asking with `AskUserQuestion` when unsaid -- where the repo keeps removed history -- a
+     `move` destination tree, changelog, decision record, or architecture decision record
+     directory, or that it has none, asked the same way -- and past author answers on detached
+     documentation;
+   - check, doctest, and freeform formatter commands per language (`none` where absent);
+   - whether a `.codegraph/` index directory exists in the checkout;
+   - one template for each documentation format the tree uses -- module docstring, function
+     docstring, and consistent comment forms -- written out with its slots, measured from the
+     tree.
+
+   Two facts are never recorded in the style sheet: language server state, because server
+   availability is a machine fact that varies across environments rather than a property of the
+   repo; and reviewer agent resolution (`comment-review:comment-review-*`), because plugin and
+   agent registration is a session fact that changes when plugins are loaded or updated
+   mid-session.
+5. **Check and format commands.** When step 4's persisted style sheet resolves `measured_ref`
+   with no change to the governing files below, reuse its recorded check, doctest, and
+   formatter commands rather than re-reading those files. Otherwise find how the repo proves its
+   code compiles -- its continuous-integration config, Makefile, `package.json` or
+   `pyproject.toml` -- and record one command per language in scope, for example
+   `python -m compileall -q .`, `tsc --noEmit`, `cargo check`, `go build ./...`. Stages 7a and
+   7b run it. Where the project has doctests, record the command that runs them, for example
+   `python -m pytest --doctest-modules`; stage 7b runs it. For each freeform language, record
+   the repo's formatter as a command that rewrites the files it is given, for example
+   `prettier --write`, `gofmt -w`. Record `none` where the repo has no such command.
 6. **Reviewers.** Confirm the agents `comment-review:comment-review-*` resolve. When they are
    unavailable, dispatch general-purpose agents in their place, giving each the absolute path
    of its role file from the installed plugin, and say so in the proposal.
-7. **Language servers.** Where you have an LSP tool, call `documentSymbol` once on one file of
-   each language in scope, and record which languages answered. Where you have no LSP tool,
-   record that no probe was possible.
+7. **Language servers and CodeGraph.** Where you have a language-server tool, call
+   `documentSymbol` once on one file of each language in scope, and record which languages
+   answered; where you have no language-server tool, record that no probe was possible. Probe
+   CodeGraph too: check whether a CodeGraph tool (`codegraph_explore` or the `codegraph`
+   command-line tool) is available in this session (a session fact, never persisted), and record
+   that beside whether a `.codegraph/` index directory exists in the repo (reusing step 4's
+   persisted repo fact when `.codegraph/` is unchanged).
 
 ### Stage 2 -- gather, and the topology
 
@@ -251,6 +288,7 @@ Each agent's prompt is its packet, every section filled --
    - `FILES UNDER REVIEW` and `REFERENCE ONLY`
    - `STYLE SHEET`, templates included
    - `LANGUAGE SERVERS` -- which languages answered at stage 1
+   - `CODEGRAPH` -- whether a CodeGraph tool and `.codegraph/` index are both available, or `UNAVAILABLE`
    - `FREEFORM DIR` -- absolute path of `<run-dir>/freeform/<stage>_<role>_<n>`, this agent's own
      directory
    - `FREEFORM SHEET` -- absolute path of [`references/freeform.md`](references/freeform.md), when
@@ -547,7 +585,7 @@ Then give:
 - the count of places raised and places clean, and `N swept, M raised` per freeform file
 - which places you ruled, and how
 - the longest paragraph that will remain
-- the scope source, the roles that ran, and the language servers that answered
+- the scope source, the roles that ran, the language servers that answered, and CodeGraph availability
 - for freeform files: the check baseline and result, the formatter, the hunks audited, and each
   language not verified
 - the updated style sheet, holding every decision this run made
