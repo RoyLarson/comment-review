@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (97)
+### open  (96)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -234,7 +234,7 @@ that changed a published name or rule:
 | [binder-defects](binder-defects.md) | backend | -- | 31/53 | Eighteen defects in binder.py, and `read` admits four shapes it exists to refuse |
 | [docket-defects](docket-defects.md) | backend | -- | 10/16 | Six defects in docket.py, and one discards an approved page at exit 0 |
 | [collate-command-defects](collate-command-defects.md) | backend | -- | 27/31 | Sixteen defects in `commands/collate.py`, measured by running it |
-| [differences-defects](differences-defects.md) | backend | -- | 7/17 | Ten defects in `results/differences.py`, none of them in its arithmetic |
+| [differences-defects](differences-defects.md) | backend | -- | 10/17 | Ten defects in `results/differences.py`, none of them in its arithmetic |
 | [local-annotation-false-positive](local-annotation-false-positive.md) | systems | -- | 0/1 | check_shipped_syntax reads a local variable annotation as a forward reference |
 | [stage-4b-is-undefined](stage-4b-is-undefined.md) | agents | -- | 11/12 | the 4a/4c split promises a resolved placement that nothing produces |
 | [citations-resolve-to-no-object](citations-resolve-to-no-object.md) | systems | -- | 0/1 | Find the four commit citations that resolve to no object |
@@ -253,7 +253,6 @@ that changed a published name or rule:
 | [lexical-code-identity](lexical-code-identity.md) | backend | -- | 20/26 | Use lexical code identity at both proof boundaries |
 | [empty-comment-gets-a-drop](empty-comment-gets-a-drop.md) | backend | -- | 0/1 | An empty comment gets a drop mark |
 | [paragraph-is-a-passage](paragraph-is-a-passage.md) | backend | -- | 0/9 | The addressed unit of prose is a passage, not a paragraph |
-| [one-line-ending-per-file](one-line-ending-per-file.md) | backend | -- | 3/9 | One line ending per file |
 | [edit-path-isolation](edit-path-isolation.md) | backend | -- | 2/7 | Isolate the edit path from comment reading |
 | [one-reader-builder](one-reader-builder.md) | backend | -- | 6/16 | One reader builder from each language's definition |
 | [freeform-run-findings](freeform-run-findings.md) | agents | -- | 22/26 | What the first live freeform run showed |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [multi-harness-instructions](completed/multi-harness-instructions.md) | 8 finished |
 | [out-of-scope-move-blocks-next-stage](completed/out-of-scope-move-blocks-next-stage.md) | 2 finished |
 | [2026-10-13-human-question-list](completed/2026-10-13-human-question-list.md) | 5 finished |
+| [one-line-ending-per-file](completed/one-line-ending-per-file.md) | 7 finished, 2 superseded |

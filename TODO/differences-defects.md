@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 7 of 17 tasks closed
+Progress: 10 of 17 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, a code review of `results/differences.py` that
@@ -96,12 +96,13 @@ containment. Each showed 0 behavioural differences over 104,088 cases.
       only base line numbers inside one paragraph; `flows/collate.py:192` holds
       `entry["address"]` and cannot attach it today because `_composition`
       returns `None`.
-- [ ] T5 | Update `unified` so its output is not corrupt when joined and the
-      last line has no trailing newline -- emit the missing-newline marker, or
-      stop promising the join in the docstring. Verify: a page whose last line
-      lacks a trailing newline prints two separate diff lines through
-      `commands/taken_in.py`, not `-three+THREE` on one line. DO NOT fix by
-      appending a newline -- that claims a newline the file does not have.
+- [x] T5 | differences.unified emits missing-newline marker so concatenated unterminated lines stay separate | 699b4e1f8479e4d0ce6e862cbab201d448c718b1 | Update
+      `unified` so its output is not corrupt when joined and the last line has
+      no trailing newline -- emit the missing-newline marker, or stop promising
+      the join in the docstring. Verify: a page whose last line lacks a trailing
+      newline prints two separate diff lines through `commands/taken_in.py`, not
+      `-three+THREE` on one line. DO NOT fix by appending a newline -- that
+      claims a newline the file does not have.
 - [-] T6 | SUPERSEDED by T13: results/differences.py moved to src/comment_review/differences.py | 22c3a0abcbc86509c74296319ce5b719a43338ca | Update
       both `difflib.SequenceMatcher` constructions in `results/differences.py`
       to state a choice about `autojunk`, which reshapes the opcodes every
@@ -130,13 +131,14 @@ containment. Each showed 0 behavioural differences over 104,088 cases.
       which reads two SEQUENCES OF LINES that this function splits at lines
       48-49. Verify: the sentence is literally true and still makes its point
       that no git process is involved.
-- [ ] T11 | Cover a zero-width merged span's line numbers in CannotCompose's
-      message
+- [x] T11 | Pinned zero-width CannotCompose base lines 2-2 span in tests/test_differences.py | 699b4e1f8479e4d0ce6e862cbab201d448c718b1 | Cover
+      a zero-width merged span's line numbers in CannotCompose's message
         > 2026-11-22 Check: two adds at one place name 'base lines 2-2' in a case
 - [ ] T12 | Carry CannotCompose's span into the CarriedForward event
       desk/evaluate/passes.py emits
         > 2026-11-22 Check: a refused composition's report names span, roles
-- [ ] T13 | State an autojunk choice at both SequenceMatcher calls in
+- [x] T13 | Documented autojunk=False at both SequenceMatcher calls and pinned 199/200-line boundary | 699b4e1f8479e4d0ce6e862cbab201d448c718b1 | State
+      an autojunk choice at both SequenceMatcher calls in
       comment_review/differences.py
         > 2026-11-22 Check: both pass autojunk=False, or carry the reason
 - [ ] T14 | Correct the comment_review/differences.py header, which gives
