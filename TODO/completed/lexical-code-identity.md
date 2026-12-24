@@ -1,8 +1,8 @@
 # Use lexical code identity at both proof boundaries
 
 ```
-Status:   open
-Progress: 20 of 26 tasks closed
+Status:   closed
+Progress: 26 of 26 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-10 (live-run)
@@ -61,9 +61,11 @@ Use lexical code identity at both proof boundaries.
       only code for a spanning delimiter at `stripped.py:129`
 - [x] T13 | A backslash continuation is held in the stripped comparison for shell, ruby, c and cpp; five edit pairs differ under bash -c; full suite 6354 passed. | a57c7015ed721c3fa4f08758c47da59f56f7c9c8 | Hold
       a backslash continuation in the stripped comparison, `stripped.py:108`
-- [ ] T14 | Prove a shebang-only file with no final newline
+- [x] T14 | Proved shebang-only files without final newline while rejecting CR addition | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Prove
+      a shebang-only file with no final newline
         > 2026-11-01 `.py`, `.rs`: refuses at prove, protected-source-changed
-- [ ] T15 | Name a changed interpreter line one way in both readers
+- [x] T15 | Unified changed interpreter-line diagnostics as protected-source-changed | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Name
+      a changed interpreter line one way in both readers
         > 2026-11-01 Python: code-changed. Rust: protected-source-changed
 - [x] T16 | prove_unchanged takes no --base and reads no git | 2990793e | Remove
       --base and the git read from prove_unchanged, per Process #104. Verify:
@@ -72,16 +74,20 @@ Use lexical code identity at both proof boundaries.
         > 2026-11-04 Prove against the machine/ sha; nothing need be committed
 - [x] T17 | The sibling line-ending lookup is gone | 2990793e | Remove the
       sibling line-ending lookup from prove_unchanged, per Process #104
-- [ ] T18 | Fix reading/python/preservation.py:266 erasing the newline of an
-      invisible line a backslash continuation joins
+- [x] T18 | Preserved line break of invisible line after explicit backslash continuation | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Fix
+      reading/python/preservation.py:266 erasing the newline of an invisible
+      line a backslash continuation joins
         > 2026-11-22 Check (M10): dropping a comment after a backslash proves FAIL
-- [ ] T19 | Split a docstring joined to its def header by a backslash from the
-      header's logical line at python/line_breaks.py:56
+- [x] T19 | Split docstring joined to declaration header by backslash continuation | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Split
+      a docstring joined to its def header by a backslash from the header's
+      logical line at python/line_breaks.py:56
         > 2026-11-22 Check (M12): dropping that docstring is refused, not PROVEN
-- [ ] T20 | Fix reading/rust/preservation.py:31's unattached-doc test, which
-      checks presence instead of count
+- [x] T20 | Compared Rust unattached-doc count rather than boolean presence | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Fix
+      reading/rust/preservation.py:31's unattached-doc test, which checks
+      presence instead of count
         > 2026-11-22 Check (M13): adding '/// dangling' before a closing brace is FAIL
-- [ ] T21 | Fix commands/prove_unchanged.py:39 counting one unproven path as 2
+- [x] T21 | Pinned 1 unproven count when a single path emits two failure lines | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Fix
+      commands/prove_unchanged.py:39 counting one unproven path as 2
         > 2026-11-22 Check (M40): one unproven path prints '1 unproven'
 - [x] T22 | Ruled #414: 7b must not be less strict than 7a | 52ca7d9bb89ade8f8f05e427420286480890f17d | Determine
       whether 7b prove_unchanged may omit the documented check 7a runs

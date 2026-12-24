@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 83 of 92 tasks closed
+Progress: 87 of 92 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-22 (code-review high round 3 and /simplify round 2, 2026-08-22 -- the
@@ -299,7 +299,8 @@ silently**, and 4 files in `corpora/` are in that state today.
       physical identity mismatch lines; verify Unicode separators inside text do
       not shift line numbers
         > 2026-10-11 Review: results/compositor.py identity counts U+2028 as a line
-- [ ] T58 | Refuse occupied draft targets before direct setter writes
+- [x] T58 | Refused pre-existing occupied or symlink draft targets before setter writes | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Refuse
+      occupied draft targets before direct setter writes
         > 2026-10-11 Review: proof_setter.py:483 overwrites then rollback unlinks
         > 2026-10-11 Check: existing target bytes survive later schedule refusal
 - [-] T59 | SUPERSEDED by one-line-ending-per-file T1 | 74a033c2 | Give one
@@ -331,8 +332,8 @@ silently**, and 4 files in `corpora/` are in that state today.
       the seven other mutants surviving final review 3
         > 2026-10-30 landed-text-only head-ignores-a-series foot-any-a code-between-le
         > 2026-10-30 matter-part-no-raw cut-part-no-raw shares-any
-- [ ] T69 | Admit an approved `f` alteration that changes the interpreter line
-      (#253)
+- [x] T69 | Admitted approved f0 interpreter-line changes through imprimatur and preserved | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Admit
+      an approved `f` alteration that changes the interpreter line (#253)
         > 2026-10-30 Waits on the raise: plan 0.2.4-an-f-correction-is-raised-alone
         > 2026-10-30 Check: `a0` above `#!` still refuses; approved `f0` drop proves
 - [x] T70 | Landed by written lines; 53 corpus accepts pull cleanly | 05c8a067 | Accept
@@ -369,8 +370,9 @@ silently**, and 4 files in `corpora/` are in that state today.
 - [ ] T85 | State _reread's two unstated skips in its docstring: _holds_prose,
       kept's blank lines
         > 2026-11-22 Check: the docstring names both skips
-- [ ] T86 | Run the re-parse guard at reading/python/records.py:351 even when
-      the interpreter cannot parse the before file
+- [x] T86 | Enforced lexical emptied-suite re-parse guard when before uses newer syntax | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Run
+      the re-parse guard at reading/python/records.py:351 even when the
+      interpreter cannot parse the before file
         > 2026-11-22 Check (M11): dropping a class's only docstring is refused on 3.11
 - [x] T87 | A comment added under a header keeps one blank | 673eecf7 | Stop
       results/compositor.py:266 drafting a second blank line when a comment is
@@ -379,7 +381,8 @@ silently**, and 4 files in `corpora/` are in that state today.
 - [x] T88 | Dropping f1 drops the blank run above it | 673eecf7 | Drop the blank
       run above back matter at results/compositor.py:244 when f1 is removed
         > 2026-11-22 Check (M23): dropping f1 drafts 'x = 1' with one final newline
-- [ ] T89 | Apply the --out guards to proof --to-docket at commands/proof.py:286
+- [x] T89 | Applied repo-overlap and pre-existing path/symlink guards to proof --to-docket | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Apply
+      the --out guards to proof --to-docket at commands/proof.py:286
         > 2026-11-22 Check (M31): --to-docket onto a page under review is refused
 - [x] T90 | A page set from an empty file ends with a line break | 673eecf7 | Make
       the compositor end the last line it sets in an empty file, updating the

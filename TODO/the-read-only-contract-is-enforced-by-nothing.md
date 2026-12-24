@@ -2,7 +2,7 @@
 
 ```
 Status:   in-progress
-Progress: 8 of 11 tasks closed
+Progress: 9 of 11 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-17 (the 0.2.0 builder run: the operating session noticed scratch
@@ -129,8 +129,8 @@ exists, and it bears on how far it can be relaxed -- see
 - [ ] T10 | Implement a gate that fails when a shipped agent file grants a tool
       outside Process #351's seven
         > 2026-11-22 Check: adding NotebookEdit to one role turns it red
-- [ ] T11 | Extend the sha check to every file the run gathered or handed as
-      reference
+- [x] T11 | Verified live-tree SHAs across gathered binder pages and full starting checkout | 25a1e50b8f0556f6b00c2f0a49f40789f6b1c995 | Extend
+      the sha check to every file the run gathered or handed as reference
         > 2026-11-22 Check: an edit to an unscheduled gathered file is refused
 ## Related
 
