@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 86 of 100 tasks closed
+Progress: 95 of 100 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-09-04 (Roy, 2026-09-04, superseding the-flow-lives-in-the-command T4)
@@ -328,16 +328,21 @@ The agents files name the new CLI and say how to use it.
 - [x] T87 | FINISHED -- each rule owner named by its path; all four exist | ef95e6d22e153904930ceaf1a74763dfff9d4f12 | Name
       each rule owner in limitations.md by its module path
         > 2026-11-22 Check: each named path exists under src/comment_review/
-- [ ] T88 | Replace the bare `python` in SKILL.md's commands
+- [x] T88 | Replaced bare python across SKILL.md, references, ownership-context | 9b35bd2a | Replace
+      the bare `python` in SKILL.md's commands
         > 2026-11-23 Other interpreter: every sheet refused, reading context differs
         > 2026-11-23 The 2026-11-23 run worked only with uv run
-- [ ] T89 | Filter deleted paths out of Stage 1 git diff commands in SKILL.md
+- [x] T89 | Added --diff-filter=d to Stage 1 git diff commands in SKILL.md | 9b35bd2a | Filter
+      deleted paths out of Stage 1 git diff commands in SKILL.md
         > 2026-12-24 Check: SKILL.md passes --diff-filter=d on Stage 1 git diff
-- [ ] T90 | Include untracked source files in Stage 1 default scope in SKILL.md
+- [x] T90 | Added git ls-files --others --exclude-standard to Stage 1 scope | 9b35bd2a | Include
+      untracked source files in Stage 1 default scope in SKILL.md
         > 2026-12-24 Check: SKILL.md lists git ls-files --others --exclude-standard
-- [ ] T91 | Filter unsupported extensions before Stage 2 gather in SKILL.md
+- [x] T91 | Filtered excluded directories and non-source suffixes before gather | 9b35bd2a | Filter
+      unsupported extensions before Stage 2 gather in SKILL.md
         > 2026-12-24 Check: SKILL.md drops excluded suffixes before first gather
-- [ ] T92 | Remove temporary stage worktrees on early stop in SKILL.md
+- [x] T92 | Mandated temporary worktree removal on every exit in SKILL.md, write.md | 9b35bd2a | Remove
+      temporary stage worktrees on early stop in SKILL.md
         > 2026-12-24 Check: SKILL.md, write.md remove root worktrees on every exit
 - [ ] T93 | Separate f-place approvals from query hand-backs in SKILL.md
         > 2026-12-24 Check: approved f-place copies skip query withdrawal
@@ -345,13 +350,17 @@ The agents files name the new CLI and say how to use it.
         > 2026-12-24 Check: Turn, Stage 6, Stage 8 dispatches include vocabulary
 - [ ] T95 | Update vocabulary.toml header comment, series f definition
         > 2026-12-24 Check: vocabulary.toml drops scripts/vocabulary.py, names f
-- [ ] T96 | Update shipped prose commands to quote resolved Python 3.11 paths
+- [x] T96 | Probed Python >= 3.11 and quoted paths across shipped prose and gate | 9b35bd2a | Update
+      shipped prose commands to quote resolved Python 3.11 paths
         > 2026-12-24 Check: SKILL.md probes Python >= 3.11; commands quote paths
-- [ ] T97 | Put run-dir on the repository drive in SKILL.md per Process #431
+- [x] T97 | Placed run-dir outside checkout on repository drive and filesystem | 9b35bd2a | Put
+      run-dir on the repository drive in SKILL.md per Process #431
         > 2026-12-24 Check: SKILL.md creates run-dir on the repository filesystem
-- [ ] T98 | Apply manuscript untracked files onto detached Stage 7 worktrees
+- [x] T98 | Used detached Stage 7 worktrees with manuscript overlay before checks | 9b35bd2a | Apply
+      manuscript untracked files onto detached Stage 7 worktrees
         > 2026-12-24 Check: SKILL.md, write.md use --detach plus manuscript overlay
 - [ ] T99 | Drop Stage 6 condenser dispatch when zero places exceed the cap
         > 2026-12-24 Check: SKILL.md closes Stage 6 with no agent on 0 places
-- [ ] T100 | Update sentinel arguments in SKILL.md, compact.md with quotes
+- [x] T100 | Quoted <module>, <eof>, @file, and drop sentinels in SKILL.md, compact.md | 9b35bd2a | Update
+      sentinel arguments in SKILL.md, compact.md with quotes
         > 2026-12-24 Check: <module>, <eof>, @file, drop flags are quoted
