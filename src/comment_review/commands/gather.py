@@ -140,8 +140,13 @@ def _passed_over(got: Gathering) -> None:
         print(line, file=sys.stderr)
     if got.unread:
         print("NOT CHECKED -- these are gaps, not passes:", file=sys.stderr)
-        for u in got.unread:
-            print(f"    {u}", file=sys.stderr)
+        _first_twenty(got.unread)
+    if got.no_harvester:
+        print(
+            f"NO HARVESTER -- {len(got.no_harvester)} file(s) have no name harvester:",
+            file=sys.stderr,
+        )
+        _first_twenty(got.no_harvester)
     if got.freeform:
         print(
             f"FREEFORM -- {len(got.freeform)} file(s) have no reader; the binder"

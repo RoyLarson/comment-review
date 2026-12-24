@@ -1,9 +1,7 @@
 """The `prove_unchanged` command: its argument parsing and its exit code.
 
-The work is `flows.prove_unchanged`; this is only the console face of it.
-
-!! A MODULE DOES ONE JOB AND HAS NO CLI; A FLOW CALLS MODULES;
-A COMMAND EXPOSES A FLOW. Ruled 2026-08-24 -- `decision-log.md Process: #12`.
+The work is `flows.prove_unchanged`; this module parses arguments and prints
+its report.
 """
 
 import argparse

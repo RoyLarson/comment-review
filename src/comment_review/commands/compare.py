@@ -59,14 +59,28 @@ def main(argv: list[str] | None = None) -> int:
 
     # With no paths, compare the pages the revise holds. A revise holds only
     # the pages its docket schedules, so no other page is the revise's to
-    # compare. A path given explicitly is read from both roots, and one the
-    # revise lacks is named on stderr, below.
-    rels = args.paths or _every_page(revise)
-
+    # compare. Explicit paths resolve against `--original`, and one outside
+    # `--original` or missing from the revise is named on stderr, below.
+    original_root = original.resolve()
     changed_addresses: list[str] = []
     # Report acquisition and page admission failures on stderr even when the
     # texts match. Exit stays 0: an unreadable page is not an unreadable root.
     skipped: list[str] = []
+    if args.paths:
+        rels: list[str] = []
+        for raw in args.paths:
+            p = Path(raw)
+            try:
+                rels.append(
+                    (p if p.is_absolute() else original_root / p)
+                    .resolve()
+                    .relative_to(original_root)
+                    .as_posix()
+                )
+            except ValueError:
+                skipped.append(f"{raw}: outside --original")
+    else:
+        rels = _every_page(revise)
     for rel in rels:
         context = context_for(original / rel)
         before_source = source_of(original / rel)

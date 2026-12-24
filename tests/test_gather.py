@@ -130,8 +130,19 @@ class TestGather:
         assert not hasattr(got, "binder")
 
 
-def test_a_bom_file_still_yields_its_names(tmp_path):
+def test_a_bom_file_produces_no_name_corpus_gap(tmp_path):
     (tmp_path / "m.py").write_bytes(b"\xef\xbb\xbfdef harvested():\n    pass\n")
-    names, unread = flow._name_corpus(tmp_path, None)
-    assert "harvested" in names
+    unread, unharvested = flow._name_corpus(tmp_path, None)
     assert not any("m.py" in row for row in unread)
+    assert unharvested == []
+
+
+def test_name_corpus_returns_relative_separated_gaps_without_symbol_set(tmp_path):
+    (tmp_path / "ok.py").write_text("def exported():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "bad.py").write_text("def broken(:\n", encoding="utf-8")
+    (tmp_path / "lib.rs").write_text("fn f() {}\n", encoding="utf-8")
+    tracked = {(tmp_path / name).resolve() for name in ("ok.py", "bad.py", "lib.rs")}
+    unread, unharvested = flow._name_corpus(tmp_path, tracked)
+    assert unread == ["bad.py (SyntaxError)"]
+    assert unharvested == ["lib.rs (no name harvester for rust)"]
+    assert not hasattr(flow, "names_in")

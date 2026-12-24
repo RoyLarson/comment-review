@@ -468,3 +468,45 @@ def test_mark_is_in_COMMANDS():
     from comment_review.__main__ import COMMANDS
 
     assert "mark" in COMMANDS
+
+
+def test_mark_without_repo_resolves_cite_from_copy_read_from(
+    tmp_path, monkeypatch, capsys
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "m.py").write_text(PAGE, encoding="utf-8")
+    binder = a_binder_over({"m.py@b1": BASE})
+    copy = seed(binder, "block-context")
+    copy["read_from"] = {"root": str(repo)}
+    copy_path = tmp_path / "copies" / "copy.json"
+    copy_path.parent.mkdir()
+    copy_path.write_text(json.dumps(copy), encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.chdir(outside)
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        command,
+        "--edit-copy",
+        str(copy_path),
+        "--address",
+        "m.py@b1",
+        "--instruction",
+        "patch",
+        "--from",
+        "# one\n# two\n# three",
+        "--to",
+        "# one and two",
+        "--reason",
+        "shorter",
+        "--cite",
+        "m.py:5",
+    )
+    assert code == command.OK, out
+    saved = json.loads(copy_path.read_text(encoding="utf-8"))
+    assert saved["sheets"][0]["marks"][0]["sources"] == [
+        {"cite": "m.py:5", "verbatim": "y = 2"}
+    ]

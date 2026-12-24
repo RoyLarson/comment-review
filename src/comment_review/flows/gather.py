@@ -30,6 +30,7 @@ the binder lists it as freeform, unopened, for the reviewers to read as it
 stands.
 """
 
+import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,11 +38,7 @@ from pathlib import Path
 from comment_review import exceptions
 from comment_review.binder.binder import Binder, bind
 from comment_review.binder.page import Page
-from comment_review.concordance.code_names import (
-    WALKED_TREE_ROW,
-    names_in,
-    no_harvester,
-)
+from comment_review.concordance.code_names import WALKED_TREE_ROW, no_harvester
 from comment_review.constants import without_mark
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
@@ -91,9 +88,10 @@ class Gathering:
     #: a file in scope that produced no page, a target that matched nothing, or a
     #: freeform file outside the repository, and why
     unreadable: list[str] = field(default_factory=list)
-    #: the name corpus's gap rows, from `_name_corpus`: files it could not
-    #: read or parse, files no harvester reads, and the walked-tree caveat
+    #: the name corpus's unreadable or unparseable files and the walked-tree caveat
     unread: list[str] = field(default_factory=list)
+    #: tracked files with no Python name harvester, repo-relative
+    no_harvester: list[str] = field(default_factory=list)
     #: what a read noted without refusing the file, one printable line per
     #: warning of the read, naming its file and line; the run proceeds and the
     #: command prints them
@@ -214,48 +212,43 @@ def _owner(warning: ReadDiagnostic) -> str:
 def _name_gaps(g: Gathering) -> None:
     """The rows naming every gap in the tree's name corpus."""
     rels = git_ls_files(g.repo)
-    _, g.unread = _name_corpus(g.repo, tracked_paths(g.repo, rels))
+    g.unread, g.no_harvester = _name_corpus(g.repo, tracked_paths(g.repo, rels))
 
 
-def _name_corpus(repo: Path, tracked: set[Path] | None) -> tuple[set[str], list[str]]:
-    """Every name the tree defines, and the rows naming every gap in it.
+def _name_corpus(repo: Path, tracked: set[Path] | None) -> tuple[list[str], list[str]]:
+    """Check Python files parse and collect repo-relative corpus gap rows.
 
-    A corpus built from raw text contains the comments being checked, so every
-    obituary resolves against itself and the check always passes; the names
-    come from each Python file's AST instead. A file that cannot be read or
-    parsed is a gap row, because a hole in the corpus turns every symbol
-    defined only there into a false obituary.
-
-    ! Tracked files only, when git can say which. A vendored, generated or
-    gitignored tree under the repo root otherwise donates its whole namespace,
-    so a symbol the repo defines nowhere resolves alive. That failure is silent
-    and one-sided: it can hide an obituary, and manufactures none.
+    Tracked files only, when git can say which. A vendored, generated or
+    gitignored tree under the repo root would otherwise skew the gap lists.
 
     Args:
-        repo: the root to harvest.
+        repo: the root to scan.
         tracked: absolute paths git reports as tracked, or None when git could
             not answer -- then the whole tree is walked and a gap row says so.
 
     Returns:
-        The defined names, and the gap rows: `NO_HARVESTER` rows are known
-        holes, the `WALKED_TREE` row is a caveat about the whole corpus, and
-        any other row is a file that could not be read or parsed.
+        `(unread, unharvested)`: `unread` holds `WALKED_TREE_ROW` when
+        `tracked` is None plus Python files that could not be read or parsed;
+        `unharvested` holds `no_harvester` rows for files with no Python
+        harvester. Every file path in both lists is repo-relative.
     """
-    names: set[str] = set()
+    root = repo.resolve()
     unread = [WALKED_TREE_ROW] if tracked is None else []
-    for path in walk_files(repo):
+    unharvested: list[str] = []
+    for path in walk_files(root):
         if tracked is not None and path.resolve() not in tracked:
             continue
-        gap = no_harvester(path)
+        rel = _repo_relative(path, root)
+        gap = no_harvester(Path(rel))
         if gap is not None:
-            unread.append(gap)
+            unharvested.append(gap)
             continue
         try:
             text = without_mark(path.read_text(encoding="utf-8"))
-            names |= names_in(path, text)
+            ast.parse(text)
         except exceptions.PARSE_ERRORS as e:
-            unread.append(f"{path.as_posix()} ({type(e).__name__})")
-    return names, unread
+            unread.append(f"{rel} ({type(e).__name__})")
+    return unread, unharvested
 
 
 def _bind(g: Gathering) -> None:

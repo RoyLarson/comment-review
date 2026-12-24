@@ -114,19 +114,17 @@ def scan_lines(text: str) -> list[str]:
 
 
 def utf8_console() -> None:
-    """Print UTF-8 with replacement, whatever the terminal's encoding is.
+    """Print UTF-8 with replacement on stdout and stderr regardless of locale.
 
-    !! IT DEFENDS AGAINST TEXT THIS TOOL DID NOT WRITE. Every entry point prints
-    prose read out of somebody's file, and a console encoding that lacks a
-    character in it raises `UnicodeEncodeError` mid-report -- so the run dies
-    holding findings it has already made. `errors="replace"` prints a
-    substitute; the report survives.
+    Entry points emit prose read from source files or file names that the
+    terminal encoding may not represent. Using `errors="replace"` avoids
+    raising `UnicodeEncodeError` mid-report and losing findings already made.
 
-    ! GUARDED BY `getattr`, because `sys.stdout` is not always a real stream. A
-    caller that redirects it -- `contextlib.redirect_stdout` to a `StringIO`, as
-    several `--out` paths and most of the tests do -- hands over an object with
-    no `reconfigure`, and asking for it directly would raise there instead.
+    Guarded with `getattr` because callers that redirect `sys.stdout` or
+    `sys.stderr` (such as `contextlib.redirect_stdout` with `io.StringIO`)
+    pass streams without a `reconfigure` method.
     """
-    reconfigure = getattr(sys.stdout, "reconfigure", None)
-    if callable(reconfigure):
-        reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")

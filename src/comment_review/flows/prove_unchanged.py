@@ -75,7 +75,7 @@ def run(
     messages: list[str] = []
     failures = freeform = 0
     for raw in paths:
-        target = raw.resolve()
+        target = (raw if raw.is_absolute() else repo / raw).resolve()
         try:
             rel = target.relative_to(repo).as_posix()
         except ValueError:

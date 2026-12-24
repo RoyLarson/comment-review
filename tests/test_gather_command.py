@@ -391,3 +391,88 @@ def test_a_freeform_file_outside_the_repo_stops_the_gather(
     assert code == 1, printed
     assert "x.js (outside the repository)" in printed
     assert "1 of 1 files handed in" in printed
+
+
+def test_name_corpus_gaps_are_relative_separated_and_bounded(
+    tmp_path, monkeypatch, capsys
+):
+    from helpers import git_in
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git_in(repo, "init", "-q")
+    (repo / "good.py").write_text(CONTROL, encoding="utf-8", newline="")
+    for i in range(26):
+        (repo / f"bad_{i:02d}.py").write_text(
+            "def broken(:\n", encoding="utf-8", newline=""
+        )
+        ext = ".rs" if i % 2 == 0 else ".js"
+        (repo / f"other_{i:02d}{ext}").write_text(
+            "// other\n", encoding="utf-8", newline=""
+        )
+    git_in(repo, "add", "-A")
+
+    out = tmp_path / "binder.json"
+    code, err = run_command(
+        monkeypatch,
+        capsys,
+        gather_command,
+        "--repo",
+        str(repo),
+        "--out",
+        str(out),
+        str(repo / "good.py"),
+        with_stderr=True,
+    )
+    assert code == 0, err
+    assert str(repo) not in err
+    assert repo.as_posix() not in err
+
+    not_checked_header = "NOT CHECKED -- these are gaps, not passes:"
+    no_harvester_header = "NO HARVESTER -- 26 file(s) have no name harvester:"
+    assert not_checked_header in err
+    assert no_harvester_header in err
+
+    not_checked_part, rest = err.split(not_checked_header, 1)[1].split(
+        no_harvester_header, 1
+    )
+    nc_rows = [
+        line for line in not_checked_part.splitlines() if line.startswith("    ")
+    ]
+    nh_rows = [line for line in rest.splitlines() if line.startswith("    ")]
+    assert len(nc_rows) == 21
+    assert nc_rows[-1] == "    ... and 6 more"
+    assert all("no name harvester for" not in row for row in nc_rows)
+    assert all(not row.strip().startswith("/") and ":/" not in row for row in nc_rows)
+    assert len(nh_rows) == 21
+    assert nh_rows[-1] == "    ... and 6 more"
+    assert all("SyntaxError" not in row for row in nh_rows)
+    assert all(not row.strip().startswith("/") and ":/" not in row for row in nh_rows)
+
+
+def test_gather_stderr_emits_utf8_for_non_ascii_target_under_cp1252(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from conftest import SRC
+
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "cp1252"
+    target = "caf\u00e9.py"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(SRC / "comment-review.py"),
+            "gather",
+            "--repo",
+            str(tmp_path),
+            target,
+        ],
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert target.encode("utf-8") in proc.stderr
+    assert b"UnicodeEncodeError" not in proc.stderr
