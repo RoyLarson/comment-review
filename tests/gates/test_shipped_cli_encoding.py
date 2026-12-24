@@ -12,7 +12,9 @@ have been visible.
 """
 
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
 from conftest import PKG, ROOT
 
@@ -38,7 +40,7 @@ GUARD = re.compile(
 )
 
 
-def shipped_clis():
+def shipped_clis(pkg: Path = PKG):
     """Every .py that runs as a program, in each directory that holds one.
 
     !! NOT just the shipped ones. This globbed `plugins/.../scripts/` alone, so
@@ -54,16 +56,29 @@ def shipped_clis():
     gate the sentence claimed covered them. Measured 2026-08-17: neither had
     the guard.
 
+    !! `PKG` is swept recursively (`rglob`) alongside the launcher
+    `src/comment-review.py`, because `src/comment_review/__main__.py` and any
+    nested module with a `__main__` guard live inside subdirectories of `PKG`.
+
     ! `tests/` is deliberately absent. Its files run as programs, but they
     write results through `unittest` to stderr, which this guard does not
     reconfigure -- including them would gate a stream nothing here protects.
     """
-    roots = (PKG, ROOT / "scripts", ROOT / "evals", ROOT / "evidence" / "ga")
+    candidates = [
+        ROOT / "src" / "comment-review.py",
+        *pkg.rglob("*.py"),
+        *(
+            p
+            for root in (ROOT / "scripts", ROOT / "evals", ROOT / "evidence" / "ga")
+            for p in root.glob("*.py")
+        ),
+    ]
     return sorted(
-        p
-        for root in roots
-        for p in root.glob("*.py")
-        if ENTRY.search(p.read_text(encoding="utf-8"))
+        {
+            p
+            for p in candidates
+            if p.is_file() and ENTRY.search(p.read_text(encoding="utf-8"))
+        }
     )
 
 
@@ -71,6 +86,21 @@ class TestEveryShippedCliGuardsItsOutput(unittest.TestCase):
     def test_there_are_clis_to_check(self):
         # A glob that matched nothing would make every test below vacuous.
         self.assertTrue(shipped_clis())
+
+    def test_launcher_and_package_entry_are_collected(self):
+        found = set(shipped_clis())
+        self.assertIn(ROOT / "src" / "comment-review.py", found)
+        self.assertIn(PKG / "__main__.py", found)
+
+    def test_nested_package_cli_is_collected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            nested = pkg / "nested" / "tool.py"
+            nested.parent.mkdir(parents=True)
+            nested.write_text(
+                'if __name__ == "__main__":\n    pass\n', encoding="utf-8"
+            )
+            self.assertIn(nested, shipped_clis(pkg=pkg))
 
     def test_each_one_reconfigures_stdout(self):
         for path in shipped_clis():

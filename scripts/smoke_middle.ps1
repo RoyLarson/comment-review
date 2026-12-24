@@ -2021,6 +2021,12 @@ $Stages = [ordered]@{
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_proof_imprimatur; write_proof_imprimatur(Path(sys.argv[1]))',
             $ProofExpectedDir
         )
+        # Beside the drafts, the `.diff` and `.diff3` comparison views `proof --jacket` writes.
+        Invoke-Checked -Stage 'proof views expected' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_proof_views; write_proof_views(Path(sys.argv[1]))',
+            $ProofExpectedDir
+        )
         Invoke-Checked -Stage 'proof diff' -CommandLine @(
             'git', '-c', 'core.autocrlf=false', '--no-pager', 'diff', '--no-index', '--',
             $ProofExpectedDir, $ProofDir

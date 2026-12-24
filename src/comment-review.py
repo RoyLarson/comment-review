@@ -15,6 +15,10 @@ from pathlib import Path
 
 
 def _run() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
     # Check the floor before importing `comment_review`, which uses 3.11+ stdlib.
     if sys.version_info < (3, 11):  # noqa: UP036
         sys.stderr.write(

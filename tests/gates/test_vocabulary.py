@@ -20,7 +20,11 @@ in `TODO/the-skill-names-commands-that-moved-to-prototype.md` -- and inventing
 a replacement token here would be worse than leaving the broken one legible.
 """
 
+import ast
+import io
 import re
+import tokenize
+from pathlib import Path
 
 from conftest import ROOT
 
@@ -65,6 +69,102 @@ def test_no_shipped_file_calls_the_field_a_verdict():
 _ROLE_NEAR_SHEET = re.compile(
     r"\bsheet\b.{0,40}\brole\b|\brole\b.{0,40}\bsheet\b", re.IGNORECASE
 )
+_SAFE_SHEET_CONTEXT = re.compile(
+    r"\b(?:style sheets?|freeform sheets?|role files?)\b", re.IGNORECASE
+)
+_PAGE_WORD = re.compile(r"\bpages?\b", re.IGNORECASE)
+
+#: Shipped source roots scanned for the retired per-role-container `sheet` sense:
+#: - `src/plugin`: every shipped `.md` agent, skill, and reference document.
+#: - `src/comment_review`: every shipped `.py` source module and `.toml` reference
+#:   file, where comments, docstrings, and diagnostics are authored.
+#:
+#: `plugins/comment-review/` is deliberately OUT because `scripts/release.py`
+#: builds it from `src/plugin/` and `src/comment_review/` at release time, so
+#: scanning `plugins/` would inspect a stale build between releases or report
+#: every `src/` offender twice. `docs/`, `tests/`, and `prototype/` are records,
+#: checks, and historical reference rather than shipped files.
+SHEET_GATE_ROOTS: tuple[Path, ...] = (
+    REPO / "src" / "plugin",
+    REPO / "src" / "comment_review",
+)
+
+
+def _python_prose_lines(text: str) -> list[tuple[int, str]]:
+    """Extract docstrings and `#` comments from Python, falling back to raw lines."""
+    try:
+        tree = ast.parse(text)
+        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (SyntaxError, tokenize.TokenError, IndentationError):
+        return list(enumerate(text.splitlines(), 1))
+
+    lines: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            if (
+                node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                stmt = node.body[0]
+                doc_text = node.body[0].value.value
+                for offset, doc_line in enumerate(doc_text.splitlines()):
+                    lines.append((stmt.lineno + offset, doc_line))
+    for tok in tokens:
+        if tok.type == tokenize.COMMENT:
+            lines.append((tok.start[0], tok.string))
+    lines.sort(key=lambda pair: pair[0])
+    return lines
+
+
+def _prose_lines_for(path: Path) -> list[tuple[int, str]]:
+    """Return prose `(line_number, text)` pairs for `.md`, `.py`, or `.toml`."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".py":
+        return _python_prose_lines(text)
+    if path.suffix == ".md":
+        out: list[tuple[int, str]] = []
+        fenced = False
+        for n, line in enumerate(text.splitlines(), 1):
+            if line.strip().startswith("```"):
+                fenced = not fenced
+                continue
+            if not fenced:
+                out.append((n, line))
+        return out
+    return list(enumerate(text.splitlines(), 1))
+
+
+def sheet_as_role_container_offenders(
+    roots: tuple[Path, ...] = SHEET_GATE_ROOTS,
+) -> list[str]:
+    """Return `<relpath>:<line>` where prose uses `sheet` as a per-role container."""
+    files: list[Path] = []
+    for root in roots:
+        if root.is_file():
+            files.append(root)
+        elif root.is_dir():
+            files.extend(
+                p
+                for p in root.rglob("*")
+                if p.suffix in {".md", ".py", ".toml"} and p.is_file()
+            )
+    offenders: list[str] = []
+    for path in sorted(set(files)):
+        try:
+            label = path.relative_to(REPO).as_posix()
+        except ValueError:
+            label = path.as_posix()
+        for n, line in _prose_lines_for(path):
+            if _PAGE_WORD.search(line):
+                continue
+            cleaned = _SAFE_SHEET_CONTEXT.sub("", line)
+            if _ROLE_NEAR_SHEET.search(cleaned):
+                offenders.append(f"{label}:{n}")
+    return offenders
 
 
 def test_no_agent_facing_file_calls_the_per_role_container_a_sheet():
@@ -77,12 +177,41 @@ def test_no_agent_facing_file_calls_the_per_role_container_a_sheet():
     continuations ("the sheet"); none is the per-role container, so no
     rename was owed to any of these four files.
     """
-    offenders = []
-    for path in AGENT_FACING:
-        text = path.read_text(encoding="utf-8")
-        for n, line in enumerate(text.splitlines(), 1):
-            if "style sheet" in line.lower() or "page" in line.lower():
-                continue
-            if _ROLE_NEAR_SHEET.search(line):
-                offenders.append(f"{path.name}:{n}")
-    assert offenders == [], offenders
+    assert sheet_as_role_container_offenders(AGENT_FACING) == []
+
+
+def test_no_shipped_file_calls_the_per_role_container_a_sheet():
+    """No shipped file under `SHEET_GATE_ROOTS` uses `sheet` as per-role container."""
+    assert sheet_as_role_container_offenders(SHEET_GATE_ROOTS) == []
+
+
+def test_sheet_rename_gate_fires_on_retired_sense_in_newly_covered_python_root(
+    tmp_path,
+):
+    """Widened `SHEET_GATE_ROOTS` flags retired `sheet` prose in `.py/.toml/.md`."""
+    py_file = tmp_path / "sample.py"
+    py_file.write_text(
+        "# role: the editorial role this sheet is for\n"
+        'def f():\n    """Hand a role a sheet to fill."""\n',
+        encoding="utf-8",
+    )
+    md_file = tmp_path / "note.md"
+    md_file.write_text("Hand a role a sheet to fill.\n", encoding="utf-8")
+    toml_file = tmp_path / "cfg.toml"
+    toml_file.write_text(
+        "# role: the editorial role this sheet is for\n", encoding="utf-8"
+    )
+
+    offenders = sheet_as_role_container_offenders((tmp_path,))
+    assert len(offenders) == 4, offenders
+
+    py_file.write_text(
+        "# role: the editorial role this edit copy is for\n"
+        'def f():\n    """Hand a role an edit copy to fill."""\n',
+        encoding="utf-8",
+    )
+    md_file.write_text("Hand a role an edit copy to fill.\n", encoding="utf-8")
+    toml_file.write_text(
+        "# role: the editorial role this edit copy is for\n", encoding="utf-8"
+    )
+    assert sheet_as_role_container_offenders((tmp_path,)) == []

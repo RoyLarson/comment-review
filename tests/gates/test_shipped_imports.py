@@ -54,9 +54,9 @@ def shipped_files():
     globbed a single directory, and files the docstring claimed were covered sat
     outside it for a release. ! Since 2026-08-24 the files sit in SEVEN
     directories rather than one, so the rglob is now load-bearing rather than
-    merely prudent.
+    merely prudent. Includes `src/comment-review.py`, the shipped launcher.
     """
-    return sorted(SHIPPED.rglob("*.py"))
+    return sorted([ROOT / "src" / "comment-review.py", *SHIPPED.rglob("*.py")])
 
 
 PACKAGE = "comment_review"
@@ -113,6 +113,9 @@ class TestEveryShippedFileImportsOnlyWhatTravelsWithIt(unittest.TestCase):
     def test_there_are_files_to_check(self):
         # A glob that matched nothing would make every test below vacuous.
         self.assertGreaterEqual(len(shipped_files()), 10)
+
+    def test_launcher_is_included(self):
+        self.assertIn(ROOT / "src" / "comment-review.py", shipped_files())
 
     def test_no_shipped_file_imports_a_third_party_module(self):
         for path in shipped_files():
@@ -183,3 +186,10 @@ class TestTheCheckItselfFires(unittest.TestCase):
         self.assertEqual(
             foreign_imports("import galley", self.SIBLINGS), [("galley", 1)]
         )
+
+    def test_a_third_party_import_in_the_launcher_is_reported(self):
+        launcher = ROOT / "src" / "comment-review.py"
+        text = launcher.read_text(encoding="utf-8") + "\nimport rope\n"
+        siblings = {p.stem for p in launcher.parent.glob("*.py")}
+        line = len(text.splitlines())
+        self.assertEqual(foreign_imports(text, siblings), [("rope", line)])

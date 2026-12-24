@@ -51,6 +51,7 @@ an agreed move, whose approval alone is refused, and
 have it spell them itself.
 """
 
+import difflib
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -2220,8 +2221,149 @@ ROLE_STORE_DRAFT = (
 ROLE_TALLY_DRAFT = TALLY_FIXTURE.replace("asked again", "asked for a key again")
 
 
+def _unified_view(entries: list[tuple[str, str, str]]) -> str:
+    """Render `(address, before, after)` entries as a `.diff` sidecar."""
+    out: list[str] = []
+    for address, before, after in entries:
+        in_hunk = False
+        for line in difflib.unified_diff(
+            before.splitlines(True),
+            after.splitlines(True),
+            fromfile=address,
+            tofile=address,
+            n=3,
+            lineterm="\n",
+        ):
+            if line.startswith("@@"):
+                in_hunk = True
+                out.append(line)
+            elif in_hunk and not line.endswith(("\n", "\r")):
+                out.append(line + "\n")
+                out.append("\\ No newline at end of file\n")
+            else:
+                out.append(line)
+    return "".join(out)
+
+
+def _diff3_entry(address: str, base: str, sides: dict[str, str], composed: str) -> str:
+    """Render one composed paragraph entry for a `.diff3` sidecar."""
+    base_lines = base.splitlines(True)
+    roles = sorted(sides)
+    sides_lines = {role: sides[role].splitlines(True) for role in roles}
+    opcodes = {
+        role: difflib.SequenceMatcher(
+            None, base_lines, sides_lines[role], autojunk=False
+        ).get_opcodes()
+        for role in roles
+    }
+    raw_spans = sorted(
+        (i1, i2)
+        for role in roles
+        for tag, i1, i2, _j1, _j2 in opcodes[role]
+        if tag != "equal"
+    )
+    spans: list[list[int]] = []
+    for start, end in raw_spans:
+        if spans and start <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], end)
+        else:
+            spans.append([start, end])
+
+    rendered: list[str] = []
+    at = 0
+    for start, end in spans:
+        rendered.extend(base_lines[at:start])
+        rendered.append("<<<<<<< conflict\n")
+        rendered.append("||||||| base\n")
+        rendered.extend(base_lines[start:end])
+        for role in roles:
+            touching = any(
+                tag != "equal"
+                and (start <= i1 <= end if i1 == i2 else i1 < end and i2 > start)
+                for tag, i1, i2, _j1, _j2 in opcodes[role]
+            )
+            if not touching:
+                continue
+            rendered.append(f"======= {role}\n")
+            for tag, i1, i2, j1, j2 in opcodes[role]:
+                if tag == "equal":
+                    if i2 <= start or i1 >= end:
+                        continue
+                    rendered.extend(base_lines[max(i1, start) : min(i2, end)])
+                elif (start <= i1 <= end) if i1 == i2 else (i1 < end and i2 > start):
+                    rendered.extend(sides_lines[role][j1:j2])
+        rendered.append(">>>>>>> end\n")
+        at = end
+    rendered.extend(base_lines[at:])
+    body = "".join(rendered)
+    if body and not body.endswith("\n"):
+        body += "\n"
+    tail = composed if not composed or composed.endswith("\n") else composed + "\n"
+    return f"=== {address} ===\n{body}composed:\n{tail}"
+
+
+_ROLE_FIB_DIFF = _unified_view(
+    [
+        ("fib.py@a2", "", '        """Count each call, then pass it through."""'),
+        (
+            "fib.py@a3",
+            '    """The nth Fibonacci number, counting from fib(0) = 0."""',
+            '    """The nth Fibonacci number, starting at fib(0) = 0."""',
+        ),
+        (
+            "fib.py@c1",
+            "  # every entry, memoised or not",
+            "  # every entry, computed or not",
+        ),
+        (
+            "fib.py@c3",
+            "",
+            "  # keeps wrapper's name and doc matching fn's own",
+        ),
+    ]
+)
+
+_ROLE_RATE_B1 = (
+    "    # Zero calls give a zero rate: nothing\n"
+    "    # was asked of the cache. The rate is\n"
+    "    # hits over total, never more than one."
+)
+
+_ROLE_RATE_DIFF = _unified_view(
+    [
+        (
+            "rate.py@b1",
+            "    # Zero calls give a zero rate: nothing\n"
+            "    # was asked of the cache. The rate is\n"
+            "    # hits over total, never above one.",
+            _ROLE_RATE_B1,
+        )
+    ]
+)
+
+_ROLE_STORE_DIFF = _unified_view(
+    [
+        (
+            "store.py@b9",
+            "    # The number of lookups the store has seen.",
+            "    # The count of lookups the store has seen.",
+        )
+    ]
+)
+
+_ROLE_TALLY_DIFF = _unified_view(
+    [
+        (
+            "tally.py@b3",
+            "    # The lookups that asked again.",
+            "    # The lookups that asked for a key again.",
+        )
+    ]
+)
+
+
 def write_role_draft(root: Path) -> tuple[Path, Path, Path, Path]:
-    """Write the four role drafts to `root`, as `write_expected` writes.
+    """Write the four role drafts and their `.diff` sidecars to `root`.
 
     Args:
         root: the directory to write into. Not created here -- the smoke
@@ -2232,12 +2374,20 @@ def write_role_draft(root: Path) -> tuple[Path, Path, Path, Path]:
     """
     fib = root / "fib.py"
     fib.write_text(ROLE_DRAFT, encoding="utf-8", newline="\n")
+    (root / "fib.py.diff").write_text(_ROLE_FIB_DIFF, encoding="utf-8", newline="\n")
     rate = root / "rate.py"
     rate.write_text(ROLE_RATE_DRAFT, encoding="utf-8", newline="\n")
+    (root / "rate.py.diff").write_text(_ROLE_RATE_DIFF, encoding="utf-8", newline="\n")
     store = root / "store.py"
     store.write_text(ROLE_STORE_DRAFT, encoding="utf-8", newline="\n")
+    (root / "store.py.diff").write_text(
+        _ROLE_STORE_DIFF, encoding="utf-8", newline="\n"
+    )
     tally = root / "tally.py"
     tally.write_text(ROLE_TALLY_DRAFT, encoding="utf-8", newline="\n")
+    (root / "tally.py.diff").write_text(
+        _ROLE_TALLY_DIFF, encoding="utf-8", newline="\n"
+    )
     return fib, rate, store, tally
 
 
@@ -2360,7 +2510,7 @@ COLLIDE_RATE_DRAFT = (
 
 
 def write_collide_draft(root: Path) -> tuple[Path, Path, Path, Path]:
-    """Write what the collide copy drafts, as `write_expected` writes.
+    """Write what the collide copy drafts, including `.diff` and `.diff3` views.
 
     Args:
         root: the directory to write into. Not created here -- the smoke
@@ -2369,19 +2519,34 @@ def write_collide_draft(root: Path) -> tuple[Path, Path, Path, Path]:
     Returns:
         The four paths written, `fib.py`'s first.
     """
-    fib = root / "fib.py"
-    fib.write_text(ROLE_DRAFT, encoding="utf-8", newline="\n")
-    rate = root / "rate.py"
+    fib, rate, store, tally = write_role_draft(root)
     rate.write_text(COLLIDE_RATE_DRAFT, encoding="utf-8", newline="\n")
-    store = root / "store.py"
-    store.write_text(ROLE_STORE_DRAFT, encoding="utf-8", newline="\n")
-    tally = root / "tally.py"
-    tally.write_text(ROLE_TALLY_DRAFT, encoding="utf-8", newline="\n")
+    composed = COLLIDE_SNIPPET + "\n" + _ROLE_RATE_B1
+    (root / "rate.py.diff").write_text(
+        _unified_view(
+            [
+                ("rate.py@b1", COLLIDE_RATE_BASE, composed),
+                ("rate.py@b5", COLLIDE_SNIPPET, ""),
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "rate.py.diff3").write_text(
+        _diff3_entry(
+            "rate.py@b1",
+            COLLIDE_RATE_BASE,
+            {"1:correct": _ROLE_RATE_B1, "2:move": COLLIDE_RATE_B1},
+            composed,
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     return fib, rate, store, tally
 
 
 def write_same_sentence_draft(root: Path) -> tuple[Path, Path, Path, Path]:
-    """Write what the same-sentence copy drafts, as `write_collide_draft` writes.
+    """Write what the same-sentence copy drafts, including `.diff` and `.diff3` views.
 
     Args:
         root: the directory to write into. Not created here -- the smoke
@@ -2390,13 +2555,34 @@ def write_same_sentence_draft(root: Path) -> tuple[Path, Path, Path, Path]:
     Returns:
         The four paths written, `fib.py`'s first.
     """
-    fib, rate, store, tally = write_collide_draft(root)
+    fib, rate, store, tally = write_role_draft(root)
     rate.write_text(COLLIDE_SAME_SENTENCE_DRAFT, encoding="utf-8", newline="\n")
+    composed = _ROLE_RATE_B1 + " " + COLLIDE_SNIPPET.strip().removeprefix("# ")
+    (root / "rate.py.diff").write_text(
+        _unified_view(
+            [
+                ("rate.py@b1", COLLIDE_RATE_BASE, composed),
+                ("rate.py@b5", COLLIDE_SNIPPET, ""),
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "rate.py.diff3").write_text(
+        _diff3_entry(
+            "rate.py@b1",
+            COLLIDE_RATE_BASE,
+            {"1:correct": _ROLE_RATE_B1, "2:move": COLLIDE_SAME_SENTENCE},
+            composed,
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     return fib, rate, store, tally
 
 
 def write_wrap_plant(run: Path, expected: Path) -> tuple[Path, Path]:
-    """Write `WRAP_DROP` for the smoke's `mark` call, and `WRAP_RATE_DRAFT`.
+    """Write `WRAP_DROP` for `mark`, `WRAP_RATE_DRAFT`, and its `.diff` view.
 
     Args:
         run: the run directory; the clause goes to `wrap-drop.txt` in it,
@@ -2411,6 +2597,21 @@ def write_wrap_plant(run: Path, expected: Path) -> tuple[Path, Path]:
     clause.write_text(WRAP_DROP, encoding="utf-8", newline="\n")
     rate = expected / "rate.py"
     rate.write_text(WRAP_RATE_DRAFT, encoding="utf-8", newline="\n")
+    (expected / "rate.py.diff").write_text(
+        _unified_view(
+            [
+                (
+                    "rate.py@b1",
+                    COLLIDE_RATE_BASE,
+                    "    # Zero calls give a zero rate: The\n"
+                    "    # rate is\n"
+                    "    # hits over total, never above one.",
+                )
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     return clause, rate
 
 
@@ -2916,6 +3117,309 @@ def write_proof_imprimatur(root: Path) -> Path:
     return path
 
 
+_PROOF_VIEWS: dict[str, str] = {
+    "fib.py.diff": _unified_view(
+        [
+            (
+                "fib.py@a0",
+                '"""Fibonacci, counted so the recursion can be seen."""',
+                '"""Fibonacci, counted so the recursion can be seen'
+                ' -- and why the count matters."""',
+            ),
+            (
+                "fib.py@a1",
+                '    """Count each call and pass it through."""',
+                str(LANDINGS["fib.py@a1"].text),
+            ),
+            ("fib.py@a2", "", str(LANDINGS["fib.py@a2"].text)),
+            ("fib.py@b0", "", str(LANDINGS["fib.py@b0"].text)),
+            (
+                "fib.py@b1",
+                "# Module state, written by the wrapper and read by the caller.",
+                "",
+            ),
+            ("fib.py@b8", "", str(LANDINGS["fib.py@b8"].text)),
+            (
+                "fib.py@b9",
+                "# The cache sits inside the decorator stack on purpose: logged sees\n"
+                "# every call, cache sees only the misses.",
+                str(LANDINGS["fib.py@b9"].text),
+            ),
+            (
+                "fib.py@b14",
+                "    # Two calls per level, which is what the counter measures.",
+                "",
+            ),
+            ("fib.py@b15", "", str(LANDINGS["fib.py@b15"].text)),
+            ("fib.py@b17", "", str(LANDINGS["fib.py@b17"].text)),
+            (
+                "fib.py@c1",
+                "  # every entry, memoised or not",
+                str(LANDINGS["fib.py@c1"].text),
+            ),
+            ("fib.py@c3", "", str(LANDINGS["fib.py@c3"].text)),
+            ("fib.py@c5", "", str(LANDINGS["fib.py@c5"].text)),
+            (
+                "fib.py@c6",
+                "  # the decorator's whole job",
+                str(LANDINGS["fib.py@c6"].text),
+            ),
+        ]
+    ),
+    "fib.py.diff3": "".join(
+        [
+            _diff3_entry(
+                "fib.py@a0",
+                '"""Fibonacci, counted so the recursion can be seen."""',
+                {
+                    role: str(LANDINGS["fib.py@a0"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["fib.py@a0"].text),
+            ),
+            _diff3_entry(
+                "fib.py@a1",
+                '    """Count each call and pass it through."""',
+                {
+                    role: str(LANDINGS["fib.py@a1"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["fib.py@a1"].text),
+            ),
+            _diff3_entry(
+                "fib.py@a2",
+                "",
+                {
+                    role: str(LANDINGS["fib.py@a2"].text)
+                    for role in (
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["fib.py@a2"].text),
+            ),
+            _diff3_entry(
+                "fib.py@b9",
+                "# The cache sits inside the decorator stack on purpose: logged sees\n"
+                "# every call, cache sees only the misses.",
+                {
+                    "1:correct": (
+                        "# The cache sits inside the decorator stack on purpose: "
+                        "logged watches\n"
+                        "# every call, cache sees only the misses."
+                    ),
+                    "2:correct": (
+                        "# The cache sits inside the decorator stack on purpose: "
+                        "logged tracks\n"
+                        "# every call, cache sees only the misses."
+                    ),
+                },
+                str(LANDINGS["fib.py@b9"].text),
+            ),
+            _diff3_entry(
+                "fib.py@b15",
+                "",
+                {
+                    role: str(LANDINGS["fib.py@b15"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["fib.py@b15"].text),
+            ),
+            _diff3_entry(
+                "fib.py@b17",
+                "",
+                {
+                    role: str(LANDINGS["fib.py@b17"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                    )
+                },
+                str(LANDINGS["fib.py@b17"].text),
+            ),
+            _diff3_entry(
+                "fib.py@c1",
+                "  # every entry, memoised or not",
+                {
+                    "1:correct": "  # every entry, cached or not",
+                    "2:correct": "  # every entry, computed or not",
+                },
+                str(LANDINGS["fib.py@c1"].text),
+            ),
+            _diff3_entry(
+                "fib.py@c5",
+                "",
+                {
+                    role: str(LANDINGS["fib.py@c5"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["fib.py@c5"].text),
+            ),
+        ]
+    ),
+    "rate.py.diff": _unified_view(
+        [
+            ("rate.py@b1", COLLIDE_RATE_BASE, str(LANDINGS["rate.py@b1"].text)),
+            ("rate.py@b5", COLLIDE_SNIPPET, ""),
+            (
+                "rate.py@c3",
+                "  # share of calls the cache answered",
+                str(LANDINGS["rate.py@c3"].text),
+            ),
+        ]
+    ),
+    "rate.py.diff3": _diff3_entry(
+        "rate.py@b1",
+        COLLIDE_RATE_BASE,
+        {
+            "block-context": str(LANDINGS["rate.py@b1"].text),
+            "function-context": str(LANDINGS["rate.py@b1"].text),
+        },
+        str(LANDINGS["rate.py@b1"].text),
+    ),
+    "store.py.diff": _unified_view(
+        [
+            (
+                "store.py@b1",
+                "    # Every lookup is recorded. Entries are never removed.",
+                str(LANDINGS["store.py@b1"].text),
+            ),
+            (
+                "store.py@b3",
+                "    # A miss is a lookup the store had no answer for.",
+                str(LANDINGS["store.py@b3"].text),
+            ),
+            (
+                "store.py@b7",
+                "    # True when the store has answered nothing at all.",
+                str(LANDINGS["store.py@b7"].text),
+            ),
+            ("store.py@b8", "", str(LANDINGS["store.py@b8"].text)),
+            ("store.py@b9", "    # The number of lookups the store has seen.", ""),
+            (
+                "store.py@b11",
+                "    # True when the key is in the log."
+                " Every lookup goes through this store.",
+                str(LANDINGS["store.py@b11"].text),
+            ),
+            ("store.py@b13", OVER_THE_CAP, CONDENSED),
+            (
+                "store.py@c5",
+                "  # two places, as the report wants",
+                str(LANDINGS["store.py@c5"].text),
+            ),
+        ]
+    ),
+    "store.py.diff3": "".join(
+        [
+            _diff3_entry(
+                "store.py@b7",
+                "    # True when the store has answered nothing at all.",
+                {
+                    role: str(LANDINGS["store.py@b7"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["store.py@b7"].text),
+            ),
+            _diff3_entry(
+                "store.py@b8",
+                "",
+                {
+                    role: str(LANDINGS["store.py@b8"].text)
+                    for role in (
+                        "block-context",
+                        "function-context",
+                        "module-context",
+                        "ownership-context",
+                    )
+                },
+                str(LANDINGS["store.py@b8"].text),
+            ),
+            _diff3_entry(
+                "store.py@b9",
+                "    # The number of lookups the store has seen.",
+                {
+                    "1:move": "",
+                    "2:correct": "    # The count of lookups the store has seen.",
+                },
+                "",
+            ),
+        ]
+    ),
+    "tally.py.diff": _unified_view(
+        [
+            (
+                "tally.py@b1",
+                "    # Each key is counted once."
+                " A repeat asks for a key already counted.",
+                str(LANDINGS["tally.py@b1"].text),
+            ),
+            (
+                "tally.py@b3",
+                "    # The lookups that asked again.",
+                str(LANDINGS["tally.py@b3"].text),
+            ),
+        ]
+    ),
+    "tally.py.diff3": _diff3_entry(
+        "tally.py@b3",
+        "    # The lookups that asked again.",
+        {
+            "1:correct": "    # The lookups that asked for a key again.",
+            "2:move": (
+                "    # The lookups that asked again.\n"
+                "    # A repeat asks for a key already counted."
+            ),
+        },
+        str(LANDINGS["tally.py@b3"].text),
+    ),
+}
+
+
+def write_proof_views(root: Path) -> list[Path]:
+    """Write the `.diff` and `.diff3` comparison views beside `proof`'s drafts.
+
+    Args:
+        root: the directory to write into. Not created here.
+
+    Returns:
+        The paths written.
+    """
+    written: list[Path] = []
+    for name, body in _PROOF_VIEWS.items():
+        path = root / name
+        path.write_text(body, encoding="utf-8", newline="\n")
+        written.append(path)
+    return written
+
+
 def write_compacted_expected(root: Path) -> Path:
     """Write `COMPACTED_EXPECTED` to `root / "store.py"`, as `write_expected` writes.
 
@@ -2939,8 +3443,9 @@ def write_partial_expected(root: Path) -> Path:
 
     One page and no other: a revise holds only the pages its docket
     schedules, and a partial approval over two places of `store.py`
-    schedules that page alone. `PARTIAL_IMPRIMATUR` is written beside it,
-    as `proof` writes its record beside its drafts.
+    schedules that page alone. `PARTIAL_IMPRIMATUR` and the `.diff`/`.diff3`
+    comparison views are written beside it, as `proof` writes its sidecars
+    beside its drafts.
 
     Args:
         root: the directory to write into. Not created here -- the smoke
@@ -2953,6 +3458,42 @@ def write_partial_expected(root: Path) -> Path:
     path.write_text(PARTIAL_EXPECTED, encoding="utf-8", newline="\n")
     (root / "imprimatur.json").write_text(
         PARTIAL_IMPRIMATUR, encoding="utf-8", newline="\n"
+    )
+    (root / "store.py.diff").write_text(
+        _unified_view(
+            [
+                (
+                    "store.py@b7",
+                    "    # True when the store has answered nothing at all.",
+                    str(LANDINGS["store.py@b7"].text),
+                ),
+                (
+                    "store.py@c5",
+                    "  # two places, as the report wants",
+                    str(LANDINGS["store.py@c5"].text),
+                ),
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    (root / "store.py.diff3").write_text(
+        _diff3_entry(
+            "store.py@b7",
+            "    # True when the store has answered nothing at all.",
+            {
+                role: str(LANDINGS["store.py@b7"].text)
+                for role in (
+                    "block-context",
+                    "function-context",
+                    "module-context",
+                    "ownership-context",
+                )
+            },
+            str(LANDINGS["store.py@b7"].text),
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
     return path
 
