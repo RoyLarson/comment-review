@@ -7813,3 +7813,54 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   **What it settles.** [`the-roles-are-named-for-what-they-read`](../TODO/the-roles-are-named-for-what-they-read.md)
   and the stage-4 remit-overlap cleanup stay separate from [`git-operations-in-the-middle`](../TODO/git-operations-in-the-middle.md),
   so movement from agent naming and remit changes is measured apart from replacing the middle.
+
+- **#429.** **`differences.diff3` is restored and `proof` renders `DiffMark` and `diff3`
+  comparison views** (Roy, 2026-11-26, recorded on [`a-reviewer-proof-shows-no-comparison`](../TODO/a-reviewer-proof-shows-no-comparison.md)
+  T1 after an 82-page four-role run where uncompared marks let a post-quote syntax error,
+  doubled words, and drop-boundary spacing reach the turn and copy chief):
+
+  *"bring back the DiffMark and diff3 as part of setting the proof, for comparison, and they
+  must be able to be set."*
+
+  **What it settles.** Reverses #418. `differences.diff3` is restored, `proof` renders both
+  the `DiffMark` view of each changed paragraph and the `diff3` view of each composed paragraph
+  (marking open human queries as pending rather than refusing `--copy`), and reviewers set and
+  read the proof after `check` passes.
+
+- **#430.** **A persisted `.claude/comment-review/` style sheet records its measured git ref,
+  and Stage 1 re-measures only repo facts touched since that ref** (Roy, 2026-12-24, on
+  [`stage-1-is-re-derived-every-run`](../TODO/stage-1-is-re-derived-every-run.md) T19; offered
+  (a) recording the measured git commit ref and re-measuring only repo facts whose governing
+  files changed in `git diff <recorded-ref>` plus working-tree changes, falling back to full
+  Stage-1 discovery if `<recorded-ref>` is unreachable, or (b) existence-only re-checks):
+
+  *"1A"*
+
+  **What it settles.** The persisted style sheet records its measured commit ref (T12), and
+  Stage 1 re-measures only repo-scoped facts whose governing files changed since that ref,
+  re-running full discovery when the recorded ref cannot be resolved.
+
+- **#431.** **Stage 1 places `<run-dir>` on the checkout's own drive/filesystem** (Roy,
+  2026-12-24, on cross-drive Windows runs where `%TEMP%` on `C:` and a checkout on `D:` trip
+  `flows/jacket.py` `stored_path`; offered (a) creating `<run-dir>` in a sibling temporary
+  directory on the checkout's own filesystem/drive, or (b) storing absolute paths in
+  `jacket.json` across drives):
+
+  *"2A"*
+
+  **What it settles.** `SKILL.md` creates `<run-dir>` outside the checkout on the checkout's
+  own drive/filesystem, keeping `jacket.json`'s relative-path portability invariant intact.
+
+- **#432.** **Stage 7 validation keeps `git worktree add --detach` with manuscript overlay and
+  guaranteed cleanup, superseding `agents-files-name-the-new-cli` T49** (Roy, 2026-12-24, on
+  whether to replace `write.md`'s validation worktree with a copy of only gathered files per
+  T49 or keep temporary detached worktrees with untracked-file overlay and exit cleanup;
+  offered (a) detached worktree + `<run-dir>/manuscript/` overlay + cleanup on every exit, or
+  (b) gathered-files-only copy):
+
+  *"3A"*
+
+  **What it settles.** `SKILL.md` and `write.md` keep `git worktree add --detach` so full-repo
+  checks and doctests run against a complete tree, overlay `<run-dir>/manuscript/` so untracked
+  files are present, and remove temporary worktrees on every exit path;
+  `agents-files-name-the-new-cli` T49 is superseded.

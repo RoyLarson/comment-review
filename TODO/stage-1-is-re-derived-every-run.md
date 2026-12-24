@@ -199,5 +199,6 @@ ways -- a cap published since the last run, a `docs/` tree deleted since.
       grep confirms before filing
         > 2026-11-22 Check: the brief requires a grep behind a CodeGraph no-caller
 - [?] T19 | Decide what stage 1 does when a persisted answer no longer holds
+        > 2026-12-24 Outcome: re-measure facts touched since sheet ref (Process #430)
 - [ ] T20 | Update SKILL.md stage 1 to state what a run does with a stale
       persisted answer, as T19 decides
