@@ -23,6 +23,7 @@ def compare_preservation(
     after: PythonRead | ReadFailure,
     *,
     allowed_documentation_owners: Collection[int | None] = (),
+    allow_interpreter_change: bool = False,
 ) -> PreservationResult:
     """Compare acquired reads without interpreting or reacquiring their code.
 
@@ -52,6 +53,16 @@ def compare_preservation(
     if constants.mark_of(before.source.text) != constants.mark_of(after.source.text):
         return _changed(
             "protected-source-changed", "The byte-order mark or its presence changed"
+        )
+    if not allow_interpreter_change and _shebangs(before) != _shebangs(after):
+        return _changed(
+            "protected-source-changed",
+            "Protected interpreter line text, ending, or presence changed",
+        )
+    if _encodings(before) != _encodings(after):
+        return _changed(
+            "protected-source-changed",
+            "Protected encoding cookie text or presence changed",
         )
     if any(
         owner is not None
@@ -100,7 +111,11 @@ def compare_preservation(
         return _changed(
             "declaration-changed", "Retained declaration source context changed"
         )
-    if _protection(before, was, removed) != _protection(after, now, now_removed):
+    if _protection(
+        before, was, removed, allow_interpreter_change=allow_interpreter_change
+    ) != _protection(
+        after, now, now_removed, allow_interpreter_change=allow_interpreter_change
+    ):
         return _changed(
             "protected-source-changed",
             "Protected source text or its retained attachment changed",
@@ -211,6 +226,10 @@ def _project(
         elif region.kind in (RegionKind.LITERAL, RegionKind.DIRECTIVE):
             exact[start:end] = [True] * (end - start)
     for protected in read.protected:
+        # Shebangs are compared directly by `_shebangs` so changes report
+        # `protected-source-changed`, and an approved `f0` edit may alter them.
+        if protected.kind == "shebang":
+            continue
         start, end = protected.span.start, protected.span.end
         keep[start:end] = [True] * (end - start)
         exact[start:end] = [True] * (end - start)
@@ -250,6 +269,8 @@ def _project(
             cursor -= 1
             keep[cursor] = False
     newlines: dict[int, int] = {}
+    continued = False
+    trailing_continued = False
     for start, end, following in _physical_lines(text):
         cursor = end
         while (
@@ -264,9 +285,22 @@ def _project(
             for offset in range(start, end)
         )
         if not visible and not any(exact[end:following]):
-            keep[start:following] = [False] * (following - start)
+            if continued:
+                # A line joined by an earlier backslash ends that logical line,
+                # so its line break must remain even when its comment is dropped.
+                keep[start:end] = [False] * (end - start)
+                if end == following:
+                    trailing_continued = True
+            else:
+                keep[start:following] = [False] * (following - start)
         if end < following and not any(exact[end:following]):
             newlines[end] = following
+        continued = (
+            end > start
+            and text[end - 1] == "\\"
+            and keep[end - 1]
+            and not exact[end - 1]
+        )
     units: list[tuple[str, str]] = []
     offsets: list[int] = []
     normalized_end = -1
@@ -282,14 +316,45 @@ def _project(
         else:
             units.append(("source", character))
     offsets.append(len(units))
-    if units and units[-1][0] == "line":
+    if units and units[-1][0] == "line" and not trailing_continued:
         units.pop()
         offsets = [min(offset, len(units)) for offset in offsets]
     return _Projection(tuple(units), tuple(offsets))
 
 
+def _shebang_ending(text: str, end: int) -> str:
+    """Line ending after a shebang, treating EOF and bare LF as equivalent."""
+    ending = constants.line_ending_at(text, end)
+    return "" if ending == "\n" else ending
+
+
+def _shebangs(read: PythonRead) -> tuple[tuple[str, str], ...]:
+    """Each shebang's text and CR-sensitive line ending."""
+    return tuple(
+        (
+            read.source.slice(item.span),
+            _shebang_ending(read.source.text, item.span.end),
+        )
+        for item in read.protected
+        if item.kind == "shebang"
+    )
+
+
+def _encodings(read: PythonRead) -> tuple[str, ...]:
+    """Each encoding cookie's exact text."""
+    return tuple(
+        read.source.slice(item.span)
+        for item in read.protected
+        if item.kind == "encoding"
+    )
+
+
 def _protection(
-    read: PythonRead, projection: _Projection, removed: frozenset[int] = frozenset()
+    read: PythonRead,
+    projection: _Projection,
+    removed: frozenset[int] = frozenset(),
+    *,
+    allow_interpreter_change: bool = False,
 ) -> tuple:
     envelopes: _Projection | None = None
 
@@ -335,8 +400,7 @@ def _protection(
         (
             item.kind,
             read.source.slice(item.span),
-            # The interpreter name includes the shebang's line ending.
-            constants.line_ending_at(read.source.text, item.span.end)
+            _shebang_ending(read.source.text, item.span.end)
             if item.kind == "shebang"
             else "",
             context(item.span),
@@ -344,6 +408,7 @@ def _protection(
             documentation_context(item.span, item.attachment),
         )
         for item in read.protected
+        if not (allow_interpreter_change and item.kind == "shebang")
     )
 
 

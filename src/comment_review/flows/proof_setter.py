@@ -58,7 +58,7 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.source import source_from_text, source_of
 from comment_review.machine.repo import can_escape, undraftable
-from comment_review.reading.addresser import MODULE, address_for, cue_of
+from comment_review.reading.addresser import COVERS, MODULE, address_for, cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 from comment_review.reading.language import documents_in_literals
@@ -124,8 +124,8 @@ class Refusal(NamedTuple):
 class Drafted(NamedTuple):
     """One page set into a temporary file, and the bytes it was reviewed at.
 
-    `documented` is the cues of the `a` places an approved alteration set,
-    whose docstrings the proof let appear or disappear.
+    `documented` is the cues of the `a` places (and `f0`, when an approved
+    alteration touched the front matter) whose changes the proof admitted.
     """
 
     path: str
@@ -461,7 +461,8 @@ def _one(
     # command already kept `rel` under its output directory this way, and this
     # was mirrored from it before that command was emptied --
     # `docs/history.md`.
-    target = (into / rel).resolve()
+    raw_target = into / rel
+    target = raw_target.resolve()
     # !! REFUSE ANYTHING THAT WOULD LAND OUTSIDE `into`, BEFORE ANY WRITE, for
     # the reason given at the read guard above: a resolved target is the only
     # thing that can say where the path actually went. The outcome it stands
@@ -474,6 +475,13 @@ def _one(
     if drafted_targets is not None and _already_drafted(target, drafted_targets):
         return None, Refusal(
             "draft", rel, "this target was already drafted in this run"
+        )
+    if raw_target.is_symlink() or target.exists() or target.is_symlink():
+        shown = raw_target if raw_target.is_symlink() else target
+        return None, Refusal(
+            "draft",
+            rel,
+            f"{shown} already exists -- refuses to overwrite an occupied draft target",
         )
     # !! WHAT THE WRITE IS ABOUT TO MAKE, RECORDED BEFORE IT MAKES IT.
     # `machine.repo.write_raw` mkdirs with `parents=True`, so this is the last
@@ -529,7 +537,9 @@ def _one(
     if drafted_targets is not None:
         drafted_targets.add(target)
     cues = (cue_of(was.address).cue for was, _ in approved)
-    documented = tuple(sorted(c for c in cues if Series.of(c) is Series.DECLARED))
+    documented = tuple(
+        sorted(c for c in cues if Series.of(c) is Series.DECLARED or c == f"{COVERS}0")
+    )
     return Drafted(rel, target, page.sha, documented), None
 
 
@@ -813,15 +823,24 @@ def _prove(
         "be set aside",
     )
     documented: list[tuple[int | None, int | None]] = []
+    allow_interpreter_change = False
     for was, now in approved:
-        if Series.of(cue_of(was.address).cue) is not Series.DECLARED:
+        cue = cue_of(was.address).cue
+        if cue == f"{COVERS}0":
+            allow_interpreter_change = True
+            continue
+        if Series.of(cue) is not Series.DECLARED:
             continue
         before_line = _documented_line(page_before, was)
         after_line = _documented_line(page_after, now)
         if before_line is None or after_line is None:
             return unidentified
         documented.append((before_line[0], after_line[0]))
-    result = page_before.read.preserved(page_after.read, documented=documented)
+    result = page_before.read.preserved(
+        page_after.read,
+        documented=documented,
+        allow_interpreter_change=allow_interpreter_change,
+    )
     if result.unchanged:
         return None
     if result.unprovable:

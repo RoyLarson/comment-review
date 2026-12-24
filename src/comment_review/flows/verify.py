@@ -55,7 +55,10 @@ from comment_review.flows.on_the_page import (
     printed_name,
 )
 from comment_review.flows.places import bases_and_anchors, places_of
+from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
+from comment_review.flows.source import source_of
+from comment_review.machine.repo import can_escape
 from comment_review.reading.addresser import (
     address_for,
     cue_of,
@@ -172,6 +175,8 @@ def admit(
             problems += _coverage_problems([copy], binder, row)
             if problem := _gathered_tree_problem(copy, binder):
                 problems.append(problem)
+    if binder is not None:
+        problems += _gathered_sha_problems(binder, root)
     if stage is not None:
         problems += _dealt_problems(copies, stage)
     problems += _admitted_problems(copies, row)
@@ -261,6 +266,44 @@ def _without_queries(copy: EditCopy) -> EditCopy:
             for sheet in copy.sheets
         ),
     )
+
+
+def _gathered_sha_problems(binder: Binder, root: Path) -> list[Problem]:
+    """Refuse any gathered page in `root` whose bytes changed since gather."""
+    root_resolved = root.resolve()
+    problems: list[Problem] = []
+    for page in binder.pages:
+        if can_escape(page.path):
+            problems.append(
+                Problem("", page.path, "gathered page path escapes the repository")
+            )
+            continue
+        target = (root_resolved / page.path).resolve()
+        if not target.is_relative_to(root_resolved):
+            problems.append(
+                Problem("", page.path, "gathered page resolves outside the repository")
+            )
+            continue
+        held = source_of(target)
+        if isinstance(held, ReadFailure):
+            problems.append(
+                Problem(
+                    "",
+                    page.path,
+                    "cannot verify gathered page: "
+                    f"{format_failure(held, path=page.path)}",
+                )
+            )
+        elif held.sha != page.sha:
+            problems.append(
+                Problem(
+                    "",
+                    page.path,
+                    "the file has changed since it was gathered -- gathered at"
+                    f" {page.sha}, reads now as {held.sha}",
+                )
+            )
+    return problems
 
 
 def _gathered_tree_problem(copy: EditCopy, binder: Binder) -> Problem | None:

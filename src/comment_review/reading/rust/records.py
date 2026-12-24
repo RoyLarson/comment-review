@@ -335,6 +335,7 @@ class RustRead:
         after: Self,
         *,
         documented: Collection[tuple[int | None, int | None]] | None = None,
+        allow_interpreter_change: bool = False,
     ) -> PreservationResult:
         """Whether `after` holds this read's code unchanged.
 
@@ -356,7 +357,9 @@ class RustRead:
                     ),
                 ),
             )
-        return compare_preservation(self, after)
+        return compare_preservation(
+            self, after, allow_interpreter_change=allow_interpreter_change
+        )
 
     def is_prose(self, region: SourceRegion) -> bool:
         """Whether the region is a comment inside a section, so prose, not code."""

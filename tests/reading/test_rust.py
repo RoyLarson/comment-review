@@ -2613,3 +2613,29 @@ def test_an_unattached_span_outside_the_source_is_refused():
 
     with pytest.raises(ValueError, match="unattached span must lie inside source"):
         records.RustRead(source(), (DIRECTIVE,), (), outside)
+
+
+def test_rust_preservation_refuses_second_unattached_doc_before_brace():
+    before = unattached_read("fn f() {\n}\n/// pre-existing\n")
+    after = unattached_read("fn f() {\n    /// dangling\n}\n/// pre-existing\n")
+
+    assert len(before.unattached) == 1
+    assert len(after.unattached) == 2
+    result = before.preserved(after)
+    assert not result.unchanged
+    assert [d.code for d in result.diagnostics] == ["doc-without-item"]
+
+
+def test_rust_preservation_allows_interpreter_change_only_when_permitted():
+    before = unattached_read("#!/usr/bin/env rust-script\nfn f() {}\n")
+    dropped = unattached_read("fn f() {}\n")
+
+    refused = before.preserved(dropped)
+    assert not refused.unchanged
+    assert [d.code for d in refused.diagnostics] == ["protected-source-changed"]
+    assert before.preserved(dropped, allow_interpreter_change=True).unchanged
+
+    bom_before = unattached_read("\ufeff#!/usr/bin/env rust-script\nfn f() {}\n")
+    bom_result = bom_before.preserved(dropped, allow_interpreter_change=True)
+    assert not bom_result.unchanged
+    assert [d.code for d in bom_result.diagnostics] == ["protected-source-changed"]

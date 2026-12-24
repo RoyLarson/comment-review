@@ -1244,3 +1244,162 @@ def test_prove_refuses_altered_line_endings_instead_of_defaulting_to_lf(
     refusal = _prove("m.py", "x = 1  # old\n", after, target)
     assert isinstance(refusal, Refusal)
     assert expected_code in refusal.why
+
+
+def test_one_unproven_path_prints_one_unproven(tmp_path, monkeypatch, capsys):
+    from comment_review.commands import prove_unchanged as command
+
+    repo, target = proof_repository(tmp_path, "x = 1\n", ".py")
+    draft_of(repo, target).write_bytes(b"x = 2\n")
+    code, out = run_command(
+        monkeypatch, capsys, command, *prove_args(repo), str(target)
+    )
+    assert code == 1, out
+    assert "executable code DIFFERS" in out
+    assert "1 unproven. WRITE's claim does NOT hold." in out
+
+
+@pytest.mark.parametrize(
+    ("suffix", "body"),
+    [
+        (".py", "x = 1\n"),
+        (".rs", "fn f() {}\n"),
+    ],
+    ids=["py", "rs"],
+)
+def test_prove_unchanged_admits_f0_shebang_drop_only_with_imprimatur(
+    tmp_path, monkeypatch, capsys, suffix, body
+):
+    from comment_review.commands import prove_unchanged as command
+
+    repo, target = proof_repository(tmp_path, "#!/bin/sh\n" + body, suffix)
+    draft_of(repo, target).write_bytes(body.encode("utf-8"))
+    rel = target.relative_to(repo).as_posix()
+
+    code, out = run_command(
+        monkeypatch, capsys, command, *prove_args(repo), str(target)
+    )
+    assert code == 1, out
+    assert "protected-source-changed" in out
+
+    imprimatur = tmp_path / "imprimatur.json"
+    imprimatur.write_text(json.dumps({rel: ["f0"]}), encoding="utf-8", newline="")
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        command,
+        *prove_args(repo),
+        "--imprimatur",
+        str(imprimatur),
+        str(target),
+    )
+    assert code == 0, out
+    assert f"PROVEN    {rel}" in out
+
+
+def test_to_docket_guards_refuse_repo_overlap_and_existing_targets(
+    tmp_path, monkeypatch, capsys
+):
+    repo, binder, _page = _tree(tmp_path)
+    copy, _address = a_copy_on_disk(tmp_path, binder)
+    page_path = repo / "m.py"
+    page_bytes = page_path.read_bytes()
+    existing_file = tmp_path / "existing.json"
+    existing_file.write_bytes(b"keep me")
+    existing_dir = tmp_path / "existing_dir"
+    existing_dir.mkdir()
+    parent_file = tmp_path / "parent_file"
+    parent_file.write_bytes(b"not a dir")
+
+    cases = [
+        (page_path, "already exists"),
+        (repo, "already exists"),
+        (repo / "docket.json", "overlaps"),
+        (existing_file, "already exists"),
+        (existing_dir, "already exists"),
+        (parent_file / "docket.json", "not a directory"),
+    ]
+    for target, expected in cases:
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            proof_command,
+            "--copy",
+            str(copy),
+            "--repo",
+            str(repo),
+            "--to-docket",
+            str(target),
+        )
+        assert code == 2, (target, out)
+        assert "REFUSED: --to-docket" in out, out
+        assert expected in out, out
+
+    assert page_path.read_bytes() == page_bytes
+    assert existing_file.read_bytes() == b"keep me"
+    assert not (repo / "docket.json").exists()
+
+
+def test_to_docket_refuses_dangling_symlink_target_and_parent(
+    tmp_path, monkeypatch, capsys
+):
+    repo, binder, _page = _tree(tmp_path)
+    copy, _address = a_copy_on_disk(tmp_path, binder)
+    missing = tmp_path / "missing-target.json"
+    dangling = tmp_path / "dangling.json"
+    dangling_parent = tmp_path / "dangling-dir"
+    nested = dangling_parent / "docket.json"
+
+    try:
+        dangling.symlink_to(missing)
+        dangling_parent.symlink_to(tmp_path / "missing-dir")
+    except OSError:
+        real_resolve = Path.resolve
+        real_is_symlink = Path.is_symlink
+
+        def fake_resolve(self, strict=False):
+            if self == dangling:
+                return missing
+            if self == dangling_parent:
+                return tmp_path / "missing-dir"
+            if self == nested:
+                return tmp_path / "missing-dir" / "docket.json"
+            return real_resolve(self, strict=strict)
+
+        def fake_is_symlink(self):
+            if self in (dangling, dangling_parent):
+                return True
+            return real_is_symlink(self)
+
+        monkeypatch.setattr(Path, "resolve", fake_resolve)
+        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy),
+        "--repo",
+        str(repo),
+        "--to-docket",
+        str(dangling),
+    )
+    assert code == 2, out
+    assert "REFUSED: --to-docket" in out and "already exists" in out
+    assert not missing.exists()
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy),
+        "--repo",
+        str(repo),
+        "--to-docket",
+        str(nested),
+    )
+    assert code == 2, out
+    assert "REFUSED: --to-docket" in out and "not a directory" in out
+    assert not (tmp_path / "missing-dir").exists()

@@ -29,12 +29,14 @@ def main() -> int:
         help="the `--out` `proof` wrote, holding each draft at its repo path",
     )
     ap.add_argument("--repo", default=".", help="repo root, holding the originals")
-    # Optional, and its absence approves no docstring: a page without it may
-    # still change a docstring's text, never whether one is there.
+    # Optional, and its absence approves no docstring presence or interpreter-line
+    # change: a page without it may still change a docstring's text, never
+    # whether one or the interpreter line is there.
     ap.add_argument(
         "--imprimatur",
-        help="the imprimatur.json `proof` wrote beside the drafts -- the"
-        " docstrings each page was approved to add or remove",
+        help="the imprimatur.json `proof` wrote beside the drafts -- the `a`"
+        " places (docstrings) and `f0` (approved interpreter-line changes) each"
+        " page was approved to alter",
     )
     args = ap.parse_args()
 

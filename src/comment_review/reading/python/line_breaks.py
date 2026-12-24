@@ -54,10 +54,11 @@ def broken_lines(
             if line.span.start <= statement.start < line.span.end
         )
         indent = _leading(text, line.span.start)
-        if expression.declaration is not None and _after_code(text, statement.start):
+        if expression.declaration is not None:
             header = structure.declarations[expression.declaration].header
-            indent += _step(text, structure.lines)
-            edits.append((header.end, statement.start, newline + indent))
+            if line.span.start <= header.start and header.end <= statement.start:
+                indent += _step(text, structure.lines)
+                edits.append((header.end, statement.start, newline + indent))
         following = [
             scan.tokens[index]
             for index in line.tokens
@@ -90,12 +91,6 @@ def _leading(text: str, start: int) -> str:
     while end < len(text) and text[end] in _BLANK:
         end += 1
     return text[start:end]
-
-
-def _after_code(text: str, position: int) -> bool:
-    """Whether source text precedes `position` on its physical line."""
-    line_start = max(text.rfind("\n", 0, position), text.rfind("\r", 0, position)) + 1
-    return bool(text[line_start:position].strip(_BLANK + constants.BYTE_ORDER_MARK))
 
 
 def _step(text: str, lines: tuple[LogicalLine, ...]) -> str:

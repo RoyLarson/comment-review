@@ -1310,11 +1310,6 @@ class TestEveryVerdictThePlacesCanEXPRESSGetsThroughTheChain:
         "c1: holds [''], was given []")` -- the galley, the compositor and the
         draft on disk all correct, and the draft then discarded."""
         drafted, refused = self._run(tmp_path, {f"m.py@{where}": None})
-        if where == "f0":
-            assert drafted == []
-            assert refused and refused[0].step == "prove"
-            assert "code-changed" in refused[0].why
-            return
         assert refused == []
         assert len(drafted) == 1
         again = build(drafted[0].draft.read_text(encoding="utf-8"))
@@ -1738,14 +1733,18 @@ def test_the_interpreter_line_is_protected(before, after):
 
 @pytest.mark.parametrize(
     ("before", "after"),
-    [("#!/bin/sh\n# a\n", "#!/bin/rm\n# a\n"), ("# a\n", "#!/bin/rm\n# a\n")],
-    ids=["changed", "added"],
+    [
+        ("#!/bin/sh\n# a\n", "#!/bin/rm\n# a\n"),
+        ("#!/bin/sh\n# a\n", "# a\n"),
+        ("# a\n", "#!/bin/rm\n# a\n"),
+    ],
+    ids=["changed", "removed", "added"],
 )
-def test_python_reads_a_changed_interpreter_line_as_changed_code(before, after):
+def test_python_reads_a_changed_interpreter_line_as_protected_source(before, after):
     refused = proof_setter._prove("m.py", before, after, Path("m.py"))
     assert refused is not None
     assert refused.step == "prove"
-    assert "code-changed" in refused.why
+    assert "protected-source-changed" in refused.why
 
 
 class TestAnInterpreterLineTheRowNames:
@@ -1770,11 +1769,14 @@ class TestAnInterpreterLineTheRowNames:
         written = drafted[0].draft.read_text(encoding="utf-8")
         assert written == f"{self.SHEBANG}\n{gap}{self.COMMENT}\n{self.CODE}\n"
 
-    def test_an_add_at_f0_stands_above_it_and_is_refused(self, tmp_path):
+    def test_an_approved_f0_edit_changing_the_interpreter_line_proves(self, tmp_path):
         text = f"{self.SHEBANG}\n{self.CODE}\n"
         drafted, refused = _chain(tmp_path, self.NAME, text, {"f0": self.COMMENT})
-        assert drafted == []
-        assert "protected-source-changed" in refused[0].why
+        assert refused == []
+        assert drafted[0].draft.read_text(encoding="utf-8") == (
+            f"{self.COMMENT}\n{self.CODE}\n"
+        )
+        assert "f0" in drafted[0].documented
 
 
 @pytest.mark.parametrize(
@@ -1785,11 +1787,139 @@ class TestAnInterpreterLineTheRowNames:
     ],
     ids=["py", "rs"],
 )
-def test_dropping_the_matter_cannot_take_the_interpreter_line(tmp_path, name, code):
+def test_an_approved_f0_drop_taking_the_interpreter_line_proves(tmp_path, name, code):
     text = f"#!/bin/sh\n{code}\n"
     drafted, refused = _chain(tmp_path, name, text, {"f0": None})
+    assert refused == []
+    assert "#!/bin/sh" not in drafted[0].draft.read_text(encoding="utf-8")
+    assert "f0" in drafted[0].documented
+
+
+@pytest.mark.parametrize(
+    ("name", "shebang", "prose"),
+    [
+        ("m.py", "#!/usr/bin/env python3", '"""Doc."""'),
+        ("m.rs", "#!/usr/bin/env rust-script", "//! Doc."),
+    ],
+    ids=["py", "rs"],
+)
+def test_shebang_only_file_without_final_newline_proves_with_added_prose(
+    tmp_path, name, shebang, prose
+):
+    drafted, refused = _chain(tmp_path, name, shebang, {"a0": prose})
+    assert refused == []
+    assert drafted[0].draft.read_text(encoding="utf-8") == f"{shebang}\n{prose}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'def f(): \\\n    "Doc."\n',
+        'def f(): \\\n    "Doc."\nx = 1\n',
+    ],
+    ids=["only-statement", "before-next-top-level"],
+)
+def test_dropping_docstring_joined_to_def_header_by_backslash_is_refused(
+    tmp_path, text
+):
+    drafted, refused = _chain(tmp_path, "m.py", text, {"a1": None})
+    assert drafted == []
+    assert refused[0].step == "prove"
+    assert "draft-does-not-parse" in refused[0].why
+
+
+def test_dropping_only_class_docstring_on_312_syntax_is_refused(tmp_path):
+    text = 'type Point = tuple[int, int]\n\nclass Box[T]:\n    """Doc."""\n'
+    drafted, refused = _chain(tmp_path, "m.py", text, {"a1": None})
+    assert drafted == []
+    assert refused[0].step == "prove"
+    assert "draft-does-not-parse" in refused[0].why
+
+
+def test_occupied_draft_target_survives_later_schedule_refusal(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    into = tmp_path / "out"
+    into.mkdir()
+    (repo / "a.py").write_text(SAMPLE, encoding="utf-8", newline="")
+    (repo / "b.py").write_text(SAMPLE, encoding="utf-8", newline="")
+    existing = into / "a.py"
+    original_bytes = b"# pre-existing draft bytes\n"
+    existing.write_bytes(original_bytes)
+
+    binder = bind(
+        [build(SAMPLE, "a.py"), build(SAMPLE, "b.py")],
+        read_from={"root": str(repo)},
+    )
+    alterations = {
+        address(binder, "a.py"): "# REPLACED",
+        address(binder, "b.py"): "# REPLACED",
+    }
+    docket = docket_from(alterations, binder)
+    draft_calls: list[Path] = []
+    real_draft = proof_setter.compositor.draft
+
+    def record_draft(page, target):
+        draft_calls.append(target)
+        return real_draft(page, target)
+
+    monkeypatch.setattr(proof_setter.compositor, "draft", record_draft)
+    drafted, refused = proof_setter.run(docket, repo, into)
     assert drafted == []
     assert refused
+    assert refused[0].step == "draft"
+    assert refused[0].path == "a.py"
+    assert "already exists" in refused[0].why
+    assert draft_calls == []
+    assert existing.read_bytes() == original_bytes
+
+
+def test_occupied_draft_target_refuses_dangling_symlink(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    into = (tmp_path / "out").resolve()
+    into.mkdir()
+    (repo / "a.py").write_text(SAMPLE, encoding="utf-8", newline="")
+    raw_target = into / "a.py"
+    missing_inside = into / "missing.py"
+
+    try:
+        raw_target.symlink_to(missing_inside)
+    except OSError:
+        real_resolve = Path.resolve
+        real_is_symlink = Path.is_symlink
+
+        def fake_resolve(self, strict=False):
+            if self == raw_target:
+                return missing_inside
+            return real_resolve(self, strict=strict)
+
+        def fake_is_symlink(self):
+            if self == raw_target:
+                return True
+            return real_is_symlink(self)
+
+        monkeypatch.setattr(Path, "resolve", fake_resolve)
+        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+
+    binder = bind([build(SAMPLE, "a.py")], read_from={"root": str(repo)})
+    docket = docket_from({address(binder, "a.py"): "# REPLACED"}, binder)
+    draft_calls: list[Path] = []
+    real_draft = proof_setter.compositor.draft
+
+    def record_draft(page, target):
+        draft_calls.append(target)
+        return real_draft(page, target)
+
+    monkeypatch.setattr(proof_setter.compositor, "draft", record_draft)
+    drafted, refused = proof_setter.run(docket, repo, into)
+    assert drafted == []
+    assert refused
+    assert refused[0].step == "draft"
+    assert refused[0].path == "a.py"
+    assert "already exists" in refused[0].why
+    assert draft_calls == []
+    assert not missing_inside.exists()
 
 
 ONLY_A_DOCSTRING = 'class E(Exception):\n    """x"""\n\n\ndef f():\n    return 1\n'

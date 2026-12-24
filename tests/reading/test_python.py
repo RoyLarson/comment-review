@@ -3733,3 +3733,113 @@ def test_a_head_edit_on_a_marked_page_sets_and_proves(text, places):
     assert reset(page, places) == []
 
     assert page.read.preserved(build(set_page(page), "a.py").read).unchanged
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("#!/usr/bin/env python3\nx = 1\n", "#!/usr/bin/env python3.11\nx = 1\n"),
+        ("#!/usr/bin/env python3\nx = 1\n", "x = 1\n"),
+        ("x = 1\n", "#!/usr/bin/env python3\nx = 1\n"),
+        (
+            "#!/usr/bin/env python3\nx = 1\n",
+            '"""Doc."""\n#!/usr/bin/env python3\nx = 1\n',
+        ),
+    ],
+    ids=["changed", "removed", "added", "demoted"],
+)
+def test_python_preservation_names_changed_interpreter_line_protected(before, after):
+    from conftest import build
+
+    result = build(before, "a.py").read.preserved(build(after, "a.py").read)
+    assert not result.unchanged
+    assert [d.code for d in result.diagnostics] == ["protected-source-changed"]
+
+
+def test_python_preservation_keeps_code_changed_on_type_ignore_line():
+    from conftest import build
+
+    result = build("x = 1  # type: ignore\n", "a.py").read.preserved(
+        build("x = 2  # type: ignore\n", "a.py").read
+    )
+    assert not result.unchanged
+    assert [d.code for d in result.diagnostics] == ["code-changed"]
+
+
+def test_python_preservation_allows_interpreter_change_only_when_permitted():
+    from conftest import build
+
+    before = build("#!/usr/bin/env python3\nx = 1\n", "a.py").read
+    dropped = build("x = 1\n", "a.py").read
+    refused = before.preserved(dropped)
+    assert not refused.unchanged
+    assert [d.code for d in refused.diagnostics] == ["protected-source-changed"]
+    assert before.preserved(dropped, allow_interpreter_change=True).unchanged
+
+    enc_before = build(
+        "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nx = 1\n", "a.py"
+    ).read
+    enc_dropped = build("x = 1\n", "a.py").read
+    enc_result = enc_before.preserved(enc_dropped, allow_interpreter_change=True)
+    assert not enc_result.unchanged
+    assert [d.code for d in enc_result.diagnostics] == ["protected-source-changed"]
+
+
+def test_python_preservation_refuses_dropping_comment_after_continuation(
+    python_definition,
+):
+    from conftest import build
+
+    from comment_review.reading.python import read_python
+    from comment_review.reading.python.preservation import compare_preservation
+
+    before = build("x = a \\\n# comment\n+ b\n", "a.py").read
+    after = build("x = a \\\n+ b\n", "a.py").read
+    result = before.preserved(after)
+    assert not result.unchanged
+    assert [d.code for d in result.diagnostics] == ["code-changed"]
+
+    dropped = read_python("x = a \\\n", python_definition)
+    assert isinstance(dropped, ReadFailure)
+    for raw in ("x = a \\\n# comment\n", "x = a \\\n# comment"):
+        read_before = build(raw, "a.py").read
+        eof_result = compare_preservation(read_before, dropped)
+        assert not eof_result.unchanged
+        assert [d.code for d in eof_result.diagnostics] == ["incomplete-continuation"]
+
+
+def test_python_preservation_allows_editing_comment_after_continuation():
+    from conftest import build
+
+    before = build("x = a \\\n# old\n+ b\n", "a.py").read
+    after = build("x = a \\\n# new\n+ b\n", "a.py").read
+    assert before.preserved(after).unchanged
+
+
+def test_broken_lines_splits_docstring_joined_by_backslash(python_definition):
+    from comment_review.reading.python import read_python
+
+    read = read_python('def f(): \\\n    "Doc."\n', python_definition)
+    assert not isinstance(read, ReadFailure)
+    assert read.source.text == 'def f():\n    "Doc."\n'
+
+
+def test_python_preservation_refuses_empty_body_on_312_syntax_under_311():
+    from conftest import build
+
+    before = build(
+        'type Point = tuple[int, int]\n\nclass Box[T]:\n    """Doc."""\n', "a.py"
+    ).read
+    after = build("type Point = tuple[int, int]\n\nclass Box[T]:\n", "a.py").read
+    result = before.preserved(after)
+    assert not result.unchanged
+    assert [d.code for d in result.diagnostics] == ["draft-does-not-parse"]
+
+    kept_body_before = build(
+        'type Point = tuple[int, int]\n\nclass Box[T]:\n    """Doc."""\n    x: T\n',
+        "a.py",
+    ).read
+    kept_body_after = build(
+        "type Point = tuple[int, int]\n\nclass Box[T]:\n    x: T\n", "a.py"
+    ).read
+    assert kept_body_before.preserved(kept_body_after).unchanged

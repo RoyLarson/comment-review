@@ -1061,3 +1061,126 @@ def test_a_reopen_whose_root_stays_is_refused_and_the_entry_kept(
 
     code, printed = _reopen(tmp_path, monkeypatch, capsys, "4c")
     assert code == 0, printed
+
+
+@pytest.mark.parametrize(
+    "kind", ["unscheduled-reference", "deleted-reference", "new-file"]
+)
+def test_replay_refuses_when_checkout_changed_since_run_started(
+    tmp_path, monkeypatch, capsys, kind
+):
+    _corrected_twice(tmp_path, monkeypatch, capsys)
+    repo = tmp_path / "repo"
+    if kind == "unscheduled-reference":
+        target = repo / "n.py"
+        target.write_text(
+            target.read_text(encoding="utf-8") + "\n# drift\n",
+            encoding="utf-8",
+            newline="",
+        )
+        expected = "n.py"
+    elif kind == "deleted-reference":
+        (repo / "gone.py").unlink()
+        expected = "gone.py"
+    else:
+        (repo / "extra.py").write_text("x = 1\n", encoding="utf-8", newline="")
+        expected = "extra.py"
+    code, printed = _set_run(tmp_path, monkeypatch, capsys)
+    assert code == 1, printed
+    assert expected in printed
+    assert "since the run started" in printed
+    assert not (tmp_path / "drafts").exists()
+
+
+def test_open_next_stage_refuses_when_checkout_changed_since_run_started(
+    tmp_path, monkeypatch, capsys
+):
+    _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
+    target = tmp_path / "repo" / "n.py"
+    target.write_text(
+        target.read_text(encoding="utf-8") + "\n# drift\n",
+        encoding="utf-8",
+        newline="",
+    )
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 1, printed
+    assert "n.py" in printed
+    assert "since the run started" in printed
+
+
+def test_replay_ignores_run_dir_placed_inside_checkout(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    (repo / "n.py").write_text("v0 = 0\nv1 = 1\n", encoding="utf-8", newline="\n")
+    _git(repo, "init")
+    _git(repo, "add", ".")
+    _commit(repo)
+    run_dir = repo / "run"
+    run_dir.mkdir()
+    jacket_file = run_dir / JACKET_FILE
+    save_jacket(
+        jacket_file,
+        Jacket(_git(repo, "rev-parse", "HEAD"), ("m.py",), FOUR_A_ALONE),
+    )
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        stage_command,
+        "open",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--repo",
+        str(repo),
+    )
+    assert code == 0, printed
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    copy_path = resolved_path(jacket.stages["4a"].dispatched[0], jacket_file)
+    filled = _overlaid(
+        json.loads(copy_path.read_text(encoding="utf-8")), CORRECTED["block-context"]
+    )
+    copy_path.write_text(json.dumps(filled), encoding="utf-8")
+    proof_out = run_dir / "proof0.json"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(proof_out),
+        with_stderr=True,
+    )
+    assert code == report.REREADS, printed
+    taken_in_as_filed(run_dir, monkeypatch, capsys)
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        stage_command,
+        "close",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof",
+        str(run_dir / "final.json"),
+        with_stderr=True,
+    )
+    assert code == 0, printed
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--jacket",
+        str(jacket_file),
+        "--repo",
+        str(repo),
+        "--out",
+        str(tmp_path / "drafts"),
+        with_stderr=True,
+    )
+    assert code == 0, printed

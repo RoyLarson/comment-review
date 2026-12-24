@@ -103,6 +103,9 @@ from comment_review.flows.transcribe import (
 )
 from comment_review.machine.digests import sha256_hex
 from comment_review.machine.repo import (
+    EXCLUDED_DIRS,
+    git_ls_files,
+    git_untracked,
     git_worktree_add,
     git_worktree_remove,
     remove_tree,
@@ -217,14 +220,14 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
         for earlier, proof in closed.items()
         if proof is not None
     ]
-    run_dir = jacket_file.parent
+    run_dir = jacket_file.parent.resolve()
     if not (run_dir / MANUSCRIPT).exists():
         _, problems = snapshot_manuscript(repo, jacket.scope, run_dir, jacket.ref)
         if problems:
             raise _Refused(problems)
     if not chain:
         return _gather_and_seed(jacket_file, jacket, stage, repo, [])
-    root = run_dir / f"root{name}"
+    root = (run_dir / f"root{name}").resolve()
     if root.exists() or root.is_symlink():
         raise _Refused(
             [f"{root} already exists -- a leftover root is removed, never reused"]
@@ -233,7 +236,7 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if why:
         raise _Refused([why])
     try:
-        written = _build(root, run_dir, proofs)
+        written = _build(root, run_dir, proofs, repo)
         return _gather_and_seed(jacket_file, jacket, stage, root.resolve(), written)
     except BaseException:
         # An unrecorded root would be a leftover the next `stage open` refuses.
@@ -258,7 +261,9 @@ def _closed_proof(jacket_file: Path, name: str, closed: Closed) -> MasterProof:
     return proof
 
 
-def _build(root: Path, run_dir: Path, proofs: list[MasterProof]) -> list[str]:
+def _build(
+    root: Path, run_dir: Path, proofs: list[MasterProof], repo: Path
+) -> list[str]:
     """Set the manuscript, each proof and the freeform drafts over `root`.
 
     Returns:
@@ -267,6 +272,7 @@ def _build(root: Path, run_dir: Path, proofs: list[MasterProof]) -> list[str]:
     written: set[str] = set()
     with _setting(root):
         _start(root, run_dir)
+        _verify_checkout_unchanged(repo, root, run_dir)
         for proof in proofs:
             docket = docket_of_proof(proof, root)
             refusals, _ = _set(docket, root, run_dir)
@@ -298,6 +304,71 @@ def _start(root: Path, run_dir: Path) -> None:
     _overlay(run_dir / MANUSCRIPT, root)
     for rel in deleted:
         (root / rel).unlink(missing_ok=True)
+
+
+def _checkout_files(root: Path, *, exclude: Path | None = None) -> set[str] | None:
+    """Tracked and unignored untracked paths under `root`, excluding `exclude`."""
+    tracked = git_ls_files(root)
+    untracked = git_untracked(root)
+    if tracked is None or untracked is None:
+        return None
+    rels = set(tracked)
+    rels.update(
+        rel for rel in untracked if not EXCLUDED_DIRS.intersection(Path(rel).parts)
+    )
+    if exclude is not None:
+        rels = {
+            rel for rel in rels if not (root / rel).resolve().is_relative_to(exclude)
+        }
+    return rels
+
+
+def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
+    """Refuse when any file in `repo` differs from the run's starting `tree`."""
+    repo_resolved = repo.resolve()
+    tree_resolved = tree.resolve()
+    run_resolved = run_dir.resolve()
+    exclude = run_resolved if run_resolved.is_relative_to(repo_resolved) else None
+    expected = _checkout_files(tree_resolved)
+    actual = _checkout_files(repo_resolved, exclude=exclude)
+    if expected is None or actual is None:
+        raise _Refused(
+            [f"git could not list files in {repo_resolved} or {tree_resolved}"]
+        )
+    manuscript = run_resolved / MANUSCRIPT
+    if manuscript.is_dir():
+        expected.update(
+            path.relative_to(manuscript).as_posix() for path in walk_files(manuscript)
+        )
+    if exclude is not None:
+        expected = {
+            rel
+            for rel in expected
+            if not (repo_resolved / rel).resolve().is_relative_to(exclude)
+        }
+    problems: list[str] = []
+    for rel in sorted(expected | actual):
+        was_path = tree_resolved / rel
+        now_path = repo_resolved / rel
+        was_file = was_path.is_file()
+        now_file = now_path.is_file()
+        if not was_file and not now_file:
+            continue
+        if was_file and not now_file:
+            problems.append(f"{rel}: deleted since the run started")
+        elif now_file and not was_file:
+            problems.append(f"{rel}: added since the run started")
+        else:
+            was_bytes = was_path.read_bytes()
+            now_bytes = now_path.read_bytes()
+            if was_bytes != now_bytes:
+                problems.append(
+                    f"{rel}: changed since the run started -- started at"
+                    f" {sha256_hex(was_bytes)[:16]}, reads now as"
+                    f" {sha256_hex(now_bytes)[:16]}"
+                )
+    if problems:
+        raise _Refused(problems)
 
 
 def _set(
@@ -531,7 +602,8 @@ def replay(
         jacket_file: the run's `jacket.json`.
         repo: the checkout the run reviews.
         out: where the drafts are written, one per page a proof set, at its
-            repo path, beside the `imprimatur` record of the docstrings each
+            repo path, beside the `imprimatur` record of the `a` places
+            (docstrings) and `f0` (approved interpreter-line changes) each
             page's proof let change. Must not exist yet.
         only: the places the author accepted, each `<stage>:<address>`; None
             accepts every place.
@@ -599,13 +671,16 @@ def _replay(
         raise UnreadableInput(problems)
     proofs = _all_closed(jacket_file, jacket)
     accepted = _accepted(only, [name for name, _ in proofs])
-    run_dir = jacket_file.parent
+    run_dir = jacket_file.parent.resolve()
     scratch = Path(tempfile.mkdtemp(prefix="replay-", dir=run_dir))
-    tree = scratch / "tree"
+    tree = (scratch / "tree").resolve()
     try:
         why = git_worktree_add(repo, tree, jacket.ref)
         if why:
             raise _Refused([why])
+        with _setting(tree):
+            _start(tree, run_dir)
+            _verify_checkout_unchanged(repo, tree, run_dir)
         written = _replayed(tree, run_dir, proofs, accepted)
         try:
             for rel in written:
@@ -656,7 +731,8 @@ def _replayed(
 
     Returns:
         Every page a proof set, repo-relative posix, sorted, -> the `a` places
-        whose docstrings any stage's proof let change on it.
+        (docstrings) and `f0` (approved interpreter-line changes) that any
+        stage's proof let change on it.
     """
     written: dict[str, set[str]] = {}
     # The flattened page name -> each `<stage>:<address>` set there that the
@@ -675,7 +751,6 @@ def _replayed(
         )
 
     with _setting(tree):
-        _start(tree, run_dir)
         for name, proof in proofs:
             only = None if accepted is None else accepted[name]
             try:

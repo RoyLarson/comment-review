@@ -12,8 +12,9 @@ console face of them.
 tree and sets every stage's closed proof over it in topology order. `--only`
 is the author's partial approval, each accepted place named as
 `<stage>:<address>`, and nothing set anywhere else. `--out` then holds one
-draft per page a proof set, and `imprimatur.json`, the docstrings each page's
-proof let appear or disappear, which `prove_unchanged --imprimatur` reads.
+draft per page a proof set, and `imprimatur.json`, the `a` places (docstrings)
+and `f0` (approved interpreter-line changes) each page's proof admitted, which
+`prove_unchanged --imprimatur` reads.
 
 `--copy` takes a role's own edit_copy, for that role's own draft.
 
@@ -141,6 +142,7 @@ def main() -> int:
     # the stop path, which is what makes "nothing reads it" a fact the code
     # states rather than a comment a reader has to trust.
     out = None
+    docket_out = None
     if not args.to_docket:
         if not args.out:
             print("REFUSED: --out is required unless --to-docket stops the run")
@@ -175,6 +177,28 @@ def main() -> int:
                 " into a directory that does not exist yet -- nothing written"
             )
             return 2
+    else:
+        raw_docket_out = Path(args.to_docket)
+        docket_out = raw_docket_out.resolve()
+        if (
+            raw_docket_out.is_symlink()
+            or docket_out.exists()
+            or docket_out.is_symlink()
+        ):
+            shown = raw_docket_out if raw_docket_out.is_symlink() else docket_out
+            print(f"REFUSED: --to-docket {shown} already exists -- nothing written")
+            return 2
+        why = undraftable(docket_out, repo)
+        if why:
+            print(f"REFUSED: --to-docket {why} -- nothing written")
+            return 2
+        for ancestor in (*raw_docket_out.parents, *docket_out.parents):
+            if (ancestor.is_symlink() or ancestor.exists()) and not ancestor.is_dir():
+                print(
+                    f"REFUSED: --to-docket {ancestor} is not a directory"
+                    " -- nothing written"
+                )
+                return 2
     if args.jacket:
         assert out is not None
         try:
@@ -248,8 +272,9 @@ def main() -> int:
     # where it is a real path -- which is why the two are written as one
     # question asked twice rather than four independent flag tests.
     if out is None:
+        assert docket_out is not None
         try:
-            write_raw(Path(args.to_docket), json.dumps(held.serialize(), indent=2))
+            write_raw(docket_out, json.dumps(held.serialize(), indent=2))
         except exceptions.READ_ERRORS as e:
             print(f"CANNOT WRITE ({type(e).__name__}) -- nothing written")
             return 2

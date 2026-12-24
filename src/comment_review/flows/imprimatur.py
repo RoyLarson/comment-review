@@ -1,10 +1,10 @@
-"""The imprimatur: the docstrings `proof` was approved to change, per page.
+"""The imprimatur: the approved `a` and `f0` places `proof` set, per page.
 
 `proof --jacket` writes it beside its drafts and `prove_unchanged` reads it, so
-stage 7b lets the same docstrings appear or disappear that stage 7a's proof
-let, and no others. It maps each drafted page's repo path to the cues of the
-`a` places an accepted alteration set there. A page it does not name may
-change none.
+stage 7b lets the same docstrings (`a` places) appear or disappear, and the same
+interpreter-line changes (`f0`), that stage 7a's proof let, and no others. It
+maps each drafted page's repo path to the cues of those places an accepted
+alteration set there. A page it does not name may change none.
 
 A cue names the same declaration on every reading of a page whose code is
 unchanged, so one cue holds at the pre-edit ref, at every stage and in the
@@ -36,7 +36,7 @@ def load(path: Path) -> tuple[dict[str, frozenset[str]] | None, list[str]]:
         text = path.read_text(encoding="utf-8")
     except exceptions.READ_ERRORS as err:
         return None, [f"{path}: cannot read ({type(err).__name__})"]
-    loaded, why = object_of(text, "record of approved docstrings")
+    loaded, why = object_of(text, "record of approved places")
     if why:
         return None, [f"{path}: {why}"]
     bad = [

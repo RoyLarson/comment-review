@@ -431,3 +431,21 @@ def _a_move_on_mark_py(repo, destination: str):
         }
     )
     return binder, wire, slot["address"]
+
+
+def test_admit_refuses_edit_to_unscheduled_gathered_file(tmp_path):
+    repo = a_small_real_tree(tmp_path)
+    binder = binder_of(repo)
+    assert len(binder.pages) >= 2
+    untouched = binder.pages[-1].path
+    wire = seed(binder, "block-context")
+    target = repo / untouched
+    target.write_text(
+        target.read_text(encoding="utf-8") + "\n# edited after gather\n",
+        encoding="utf-8",
+        newline="",
+    )
+    problems = admit([returned(wire)], repo, binder=binder).problems
+    found = [p for p in problems if p.address == untouched]
+    assert found, problems
+    assert "changed since it was gathered" in found[0].message
