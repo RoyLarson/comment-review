@@ -4,7 +4,7 @@ You are the proofreader. The author has accepted the run's changes and they are 
 the working tree. You read each finished page end to end, as a reader meets it, and report
 whether it is done -- catching anything the author and the run let through together.
 
-**You are handed** the pages and freeform files written at stage 7b and the style sheet. The code
+**You are handed** `PYTHON` (`<python>`), the pages and freeform files written at stage 7b, and the style sheet. The code
 beside or below each comment is on the page with it. A freeform file is read as a page, from the
 working tree, with no binder.
 
@@ -32,7 +32,7 @@ A freeform file has no address, so name a place in it by `path:line`. For a page
 `addresses resolve`; it reads the written file:
 
 ```bash
-python <skill>/scripts/comment-review.py addresses resolve <address> --repo .
+"<python>" "<skill>/scripts/comment-review.py" addresses resolve <address> --repo .
 ```
 
 The file was read again after the edit, so text can stand at a different address than it did

@@ -42,10 +42,12 @@ AGENT_FACING = (
 #:   `stage open` (`Process: #402`, `#404`).
 DEV_ONLY = frozenset({"compare", "compositor", "distribute"})
 
-#: `comment-review.py <name>` or `python <script> <name>` (used in
-#: `compact.md`, where `<script>` stands for `<skill>/scripts/comment-review.py`)
-#: -- the name is the first token after the script, never a flag (starts with `-`).
-INVOCATION = re.compile(r"(?:comment-review\.py|python\s+<script>)\s+(\S+)")
+#: `comment-review.py <name>` or `python <script> <name>` (quoted or unquoted;
+#: `<script>` stands for `<skill>/scripts/comment-review.py` in `compact.md`) --
+#: the name is the first token after the script, never a flag (starts with `-`).
+INVOCATION = re.compile(
+    r'(?:comment-review\.py"?|(?:"<python>"|python)\s+"?<script>"?)\s+(\S+)'
+)
 
 #: The bare lowercase word after the name, continuation lines joined in: the
 #: subcommand of a command that has subcommands.
@@ -355,4 +357,23 @@ def test_inline_backtick_command_flags_are_checked(tmp_path):
     ]
     assert _unaccepted(found) == [
         ("--not-a-real-flag", "turn", "SKILL.md", 1),
+    ]
+
+
+def test_quoted_python_and_script_invocations_are_checked(tmp_path):
+    """Quoted `"<python>"` and script paths have their commands and flags checked."""
+    prose = tmp_path / "prose.md"
+    prose.write_text(
+        '"<python>" "<skill>/scripts/comment-review.py" addresses \\\n'
+        '  find --repo "<R>" --file "<p>" --line 1 --series f\n'
+        '"<python>" "<script>" mark --edit-copy "<copy>" --not-a-real-flag\n',
+        encoding="utf-8",
+    )
+    found = _invocations([prose])
+    assert [(name, word, flags, line) for name, word, flags, _p, line in found] == [
+        ("addresses", "find", ["--repo", "--file", "--line", "--series"], 1),
+        ("mark", None, ["--edit-copy", "--not-a-real-flag"], 3),
+    ]
+    assert _unaccepted(found) == [
+        ("--not-a-real-flag", "mark", "prose.md", 3),
     ]

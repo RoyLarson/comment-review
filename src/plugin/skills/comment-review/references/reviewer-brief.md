@@ -19,6 +19,7 @@ You file every mark yourself, in your one copy, with the `mark` command.
 
 Your packet gives you:
 
+- `PYTHON` -- the resolved Python 3.11 or newer executable path, written `<python>` in the commands below.
 - `BRIEF` -- this file.
 - `VOCABULARY` -- the vocabulary file. Read the `[definitions]` entries whose keys are listed
   under your role in `[roles]`, plus the `all` list.
@@ -42,7 +43,7 @@ Your packet gives you:
 Read the binder and the copy from their paths. When your edit copy is missing from the packet,
 say so and stop.
 
-Every command below runs `<skill>/scripts/comment-review.py` from the repo root.
+Every command below runs `"<python>"` and `"<skill>/scripts/comment-review.py"` from the repo root.
 
 ## How you work
 
@@ -67,7 +68,7 @@ Every command below runs `<skill>/scripts/comment-review.py` from the repo root.
 To read a paragraph as your marks would leave it, pull your own draft:
 
 ```bash
-python <skill>/scripts/comment-review.py proof --copy <EDIT COPY> --repo <REPO ROOT> --out <a new directory>
+"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<REPO ROOT>" --out "<a new directory>"
 ```
 
 It sets each page your marks change into that directory, which is yours to read and discard.
@@ -108,7 +109,7 @@ Each series is counted by its own addresser, so ask for an address by the line o
 belongs to:
 
 ```bash
-python <skill>/scripts/comment-review.py addresses find --repo <REPO ROOT> --file <path> --line LINE --series a|b|c|f
+"<python>" "<skill>/scripts/comment-review.py" addresses find --repo "<REPO ROOT>" --file "<path>" --line LINE --series a|b|c|f
 ```
 
 It prints one line per place: its address and its anchor. Your binder holds only the places
@@ -167,7 +168,7 @@ as they are, and sets the five fields that are yours:
 One invocation per ruling:
 
 ```bash
-python <skill>/scripts/comment-review.py mark --edit-copy <EDIT COPY> --repo <REPO ROOT> \
+"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<REPO ROOT>" \
   --address <the slot's address> --instruction correct \
   --false 'the clause as it stands' --true 'the clause as it should read' \
   --reason 'what you derived, and why the claim is wrong' \
@@ -291,7 +292,7 @@ snippet that leaves, appearing in the origin exactly once, and `--raw-text` is t
 paragraph as it will read:
 
 ```bash
-python <skill>/scripts/comment-review.py mark --edit-copy <EDIT COPY> --repo <REPO ROOT> \
+"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<REPO ROOT>" \
   --address <the origin> --instruction move --from <the origin> --to <the destination> \
   --change '@<FREEFORM DIR>/snippet.txt' --raw-text '@<FREEFORM DIR>/destination.txt' \
   --reason 'why it belongs there' --cite path:line
@@ -424,7 +425,7 @@ are refused, and the slot comes back to you.
 Check your copy from the repo root:
 
 ```bash
-python <skill>/scripts/comment-review.py check --edit-copy <EDIT COPY> --binder <BINDER> --repo <REPO ROOT>
+"<python>" "<skill>/scripts/comment-review.py" check --edit-copy "<EDIT COPY>" --binder "<BINDER>" --repo "<REPO ROOT>"
 ```
 
 It names every slot still `null`, every mark that will not read, every `claim` quoting a
@@ -438,7 +439,7 @@ and mark nothing more.
 For a batch's answers:
 
 ```bash
-python <skill>/scripts/comment-review.py check --answers <ANSWERS> --sent <BATCH> --role <your role> --repo <REPO ROOT>
+"<python>" "<skill>/scripts/comment-review.py" check --answers "<ANSWERS>" --sent "<BATCH>" --role <your role> --repo "<REPO ROOT>"
 ```
 
 `check --edit-copy` and `check --answers` read their cites against `REPO ROOT`, as `mark` does.

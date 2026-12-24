@@ -22,10 +22,15 @@ placement, length -- and every change to what a sentence claims carries the line
 that settles it.
 
 A helper program does the mechanical work. `<skill>` is the directory holding this file;
-take it from the absolute path you were given. Every command runs through
-`<skill>/scripts/comment-review.py`, and `--help` after a command's name gives its flags.
-Give each run its own `<run-dir>` outside the checkout, since `proof` refuses an `--out` inside
-the repo, and write every file with the command's output flag.
+take it from the absolute path you were given. `<python>` is the resolved path of the Python
+3.11 or newer executable chosen once at stage 1, so every stage and every dispatched agent runs
+the same interpreter. Every command runs through `"<python>"` and
+`"<skill>/scripts/comment-review.py"`, and `--help` after a command's name gives its flags.
+Give each run its own `<run-dir>` outside the checkout on the checkout's own drive and
+filesystem -- for example, a unique temporary directory beside the checkout's parent directory
+rather than a system temporary directory on another drive -- since `proof` refuses an `--out`
+inside the repo and relative paths in `<run-dir>/jacket.json` share an anchor with the
+repository. Write every file with the command's output flag.
 `<run-dir>/jacket.json` is the jacket, the run's record; only the commands write it.
 `<stage-root>` is the stage's tree, the root `stage open` prints: the repo root for stage `4a`,
 and `<run-dir>/root<stage>` for each later stage, holding the manuscript with every earlier
@@ -106,12 +111,24 @@ The author rules once, on the text that will actually be written.
 
 Work from the git repository at the repo root, and pass `--repo` to every command that takes it.
 
+- **Run setup.** Before running any helper command, probe once for a Python 3.11 or newer
+  executable by checking `uv run python`, `python3`, `python`, and `py -3` with
+  `sys.version_info >= (3, 11)`. Record its resolved executable path as `<python>` (so bare
+  `python` never resolves to an older version or the Windows Store stub), and stop the run
+  immediately if none is 3.11 or newer. Pass `PYTHON` (`<python>`) in every dispatched agent's
+  packet so every stage runs the same interpreter. Create `<run-dir>` outside the checkout on the
+  checkout's own drive and filesystem (for example, a unique sibling temporary directory next to
+  the checkout's parent directory rather than a system temporary directory on another drive).
+
 1. **Pre-edit ref.** Record the commit `git stash create` prints, or `HEAD` when it prints
    nothing, as it does when no tracked file has an uncommitted change. Stage 2's topology and
    stage 7a's freeform check build from it.
 2. **Scope.** Use `target` when given. Otherwise take `git merge-base HEAD <upstream>` and list
-   `git diff --name-only <base>..HEAD`, plus `git diff --name-only HEAD` for uncommitted work.
-   When there is no upstream, scope from `git diff --name-only HEAD`.
+   `git diff --name-only --diff-filter=d <base>..HEAD`, plus
+   `git diff --name-only --diff-filter=d HEAD` for uncommitted tracked work and
+   `git ls-files --others --exclude-standard` for unignored untracked files (excluding deleted
+   paths while keeping new untracked files). When there is no upstream, scope from
+   `git diff --name-only --diff-filter=d HEAD` plus `git ls-files --others --exclude-standard`.
    Remove every programmatically generated file or document, including any file
    `.gitattributes` marks `linguist-generated`.
    In the proposal, state which scope you used, and list each file removed with the file it is
@@ -182,8 +199,15 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
 
 ### Stage 2 -- gather, and the topology
 
+Before the first `gather` call over default-scope file paths, drop paths inside excluded
+directories (such as `.venv` or `node_modules`) and non-source or excluded suffixes that
+`gather` refuses when named explicitly (such as lockfiles, images, binaries, `.json`, `.toml`,
+`.yaml`, `.yml`, `.md` prose docs, and `.txt`), and report any dropped scope paths as passed
+over. If no path remains after filtering, stop the run and tell the author the scope holds
+nothing to review.
+
 ```bash
-python <skill>/scripts/comment-review.py gather --repo . --out <run-dir>/binder.json <paths...>
+"<python>" "<skill>/scripts/comment-review.py" gather --repo . --out "<run-dir>/binder.json" <paths...>
 ```
 
 The gather reads the files a reader claims; `gather --languages` lists those languages. It lists
@@ -213,7 +237,7 @@ its dispatches hold near-equal places. `--ref` is the pre-edit ref, and the path
 you gathered; the jacket records both as the run's.
 
 ```bash
-python <skill>/scripts/comment-review.py topology --build --binder <run-dir>/binder.json --run <run-dir> \
+"<python>" "<skill>/scripts/comment-review.py" topology --build --binder "<run-dir>/binder.json" --run "<run-dir>" \
   --repo . --ref <pre-edit ref> \
   --stage 4a=ownership-context/<n> \
   --stage 4c=block-context/<n>,function-context/<n>,module-context/<n> \
@@ -232,18 +256,18 @@ prints one misfit per line; change the `--stage` value and build again. Once a s
 the jacket's topology is fixed.
 
 The binder holds only the places that hold prose. To look up any place, ask `addresses`,
-which reads the file; each series is counted separately, and `--line <module>` or `<eof>` names
-the places no line does, at the head and the foot of the file:
+which reads the file; each series is counted separately, and `--line '<module>'` or `'<eof>'`
+names the places no line does, at the head and the foot of the file:
 
 ```bash
-python <skill>/scripts/comment-review.py addresses find --repo <stage-root> --file <path> --line <n>|<module>|<eof> --series a|b|c|f
-python <skill>/scripts/comment-review.py addresses resolve <address> --repo <stage-root>
+"<python>" "<skill>/scripts/comment-review.py" addresses find --repo "<stage-root>" --file "<path>" --line <n>|'<module>'|'<eof>' --series a|b|c|f
+"<python>" "<skill>/scripts/comment-review.py" addresses resolve <address> --repo "<stage-root>"
 ```
 
 ### Stage 3 -- find references
 
 ```bash
-python <skill>/scripts/comment-review.py referrers --repo . <paths under review...>
+"<python>" "<skill>/scripts/comment-review.py" referrers --repo . <paths under review...>
 ```
 
 It prints every tracked file that names a file under review. From these, together with the
@@ -257,7 +281,7 @@ it: this builds the stage's tree, gathers it into `<run-dir>/binder<stage>.json`
 edit copy and one received binder per dispatch:
 
 ```bash
-python <skill>/scripts/comment-review.py stage open --jacket <run-dir>/jacket.json --stage <stage> --repo .
+"<python>" "<skill>/scripts/comment-review.py" stage open --jacket "<run-dir>/jacket.json" --stage <stage> --repo .
 ```
 
 It refuses a stage whose stage before has not closed. It prints the stage's root, which is
@@ -277,6 +301,7 @@ All four roles run on every review, `ownership-context` at `4a` and the other th
 Each agent's prompt is its packet, every section filled --
 `UNAVAILABLE` is a complete answer. The agent reads each file the packet names from its path:
 
+   - `PYTHON` -- absolute path of `<python>`, the Python 3.11 or newer executable resolved at stage 1
    - `BRIEF` -- absolute path of [`references/reviewer-brief.md`](references/reviewer-brief.md)
    - `VOCABULARY` -- absolute path of `<skill>/scripts/comment_review/references/vocabulary.toml`;
      the role reads the `[definitions]` entries whose keys are listed under it in `[roles]`, plus
@@ -295,7 +320,7 @@ Each agent's prompt is its packet, every section filled --
      the received binder lists a freeform file
 
 An agent whose received binder lists no page takes a shorter packet: `FREEFORM SHEET` in place of
-`BRIEF`, then `VOCABULARY`, `SKILL DIR`, `REPO ROOT`, `BINDER`, `EDIT COPY`, `FILES UNDER
+`BRIEF`, then `PYTHON`, `VOCABULARY`, `SKILL DIR`, `REPO ROOT`, `BINDER`, `EDIT COPY`, `FILES UNDER
 REVIEW`, `REFERENCE ONLY`, `STYLE SHEET` and `FREEFORM DIR`. Its edit copy holds no place and
 returns as seeded; `collate` still reads it.
 
@@ -305,7 +330,7 @@ relaunched as a new instance with the same packet. When an agent returns, run th
 check yourself:
 
 ```bash
-python <skill>/scripts/comment-review.py check --edit-copy <run-dir>/copies/<file> --binder <run-dir>/copies/binders/<file> --repo <stage-root>
+"<python>" "<skill>/scripts/comment-review.py" check --edit-copy "<run-dir>/copies/<file>" --binder "<run-dir>/copies/binders/<file>" --repo "<stage-root>"
 ```
 
 Exit 0 means the copy is ready to fold. Exit 5 means its only findings are human questions,
@@ -322,16 +347,19 @@ Roles in one stage work blind to each other. Stage `4c` starts from what `4a` le
 has closed `4a`, `stage open --stage 4c` builds `<run-dir>/root4c` from the manuscript with
 `4a`'s decided changes and the files in `<run-dir>/freeform/draft/` set over it.
 
-After stage 7b, remove each `<run-dir>/root<stage>` with `git worktree remove --force
-<run-dir>/root<stage>`.
+On every exit from the run -- normal completion after stage 7b, an early stop (nothing to
+review, repeated `check` failure, or unverified refusal), or the author declining all changes
+at stage 7a or 7b -- remove every temporary worktree the run created
+(`"<run-dir>/root<stage>"`, `"<run-dir>/freeform-build"`, `"<run-dir>/build"`) with
+`git worktree remove --force "<worktree>"`.
 
 ### Stage 5 -- collate, and rule as copy chief
 
 The jacket names the open stage's binder, its root and every copy it dispatched:
 
 ```bash
-python <skill>/scripts/comment-review.py collate --jacket <run-dir>/jacket.json --stage <stage> \
-  --proof-out <run-dir>/<stage>_proof0.json --batch-out <run-dir>/<stage>_batch1.json
+"<python>" "<skill>/scripts/comment-review.py" collate --jacket "<run-dir>/jacket.json" --stage <stage> \
+  --proof-out "<run-dir>/<stage>_proof0.json" --batch-out "<run-dir>/<stage>_batch1.json"
 ```
 
 Act on the exit code first:
@@ -388,10 +416,10 @@ mark. Then re-run `collate` with the same inputs plus `--human <run-dir>/human.t
 every role owed a say reads the text composed from the marks before you rule. A place or move
 put to `copy-chief` is in no batch; you rule on it below.
 Run more turns only when you are told a number above one. Each turn sends `<stage>_batch<t>.json`
-to one agent of every role it names, even a role that ran as several dispatches, with the proof
-and a path for its answers; checks each returned file with `check --answers <file> --sent
-<batch> --role <role> --repo <stage-root>`; and folds them with `turn --proof <last proof> --answers <role>=<file>
-... --proof-out <run-dir>/<stage>_proof<t>.json --batch-out <run-dir>/<stage>_batch<t+1>.json`.
+to one agent of every role it names, even a role that ran as several dispatches, with `PYTHON`
+(`<python>`), the proof and a path for its answers; checks each returned file with
+`check --answers "<file>" --sent "<batch>" --role <role> --repo "<stage-root>"`; and folds them
+with `turn --proof "<last proof>" --answers <role>="<file>" ... --proof-out "<run-dir>/<stage>_proof<t>.json" --batch-out "<run-dir>/<stage>_batch<t+1>.json"`.
 A second `--answers` for one role replaces the first. `turn` exits with the codes in the table
 above: on `1` each role corrects its answers file, and on `5` you run the same `turn` again with
 `--human`. The turns end when a turn writes no batch or the count is reached.
@@ -434,8 +462,8 @@ Write the rulings to `<run-dir>/dispositions.json` as a list of entries in the s
 `to` the destination), then close the proof:
 
 ```bash
-python <skill>/scripts/comment-review.py disposition --proof <last proof written> \
-  --dispositions <run-dir>/dispositions.json --proof-out <run-dir>/<stage>_final.json
+"<python>" "<skill>/scripts/comment-review.py" disposition --proof "<last proof written>" \
+  --dispositions "<run-dir>/dispositions.json" --proof-out "<run-dir>/<stage>_final.json"
 ```
 
 A `recast` of an `f` place asks the author first: `disposition` exits `5` and prints the
@@ -460,7 +488,7 @@ stands whole, so rule the move's text there or a further change to it.
 against the file it copied:
 
 ```bash
-git diff --no-index -U0 <base> <FREEFORM DIR>/<path>
+git diff --no-index -U0 "<base>" "<FREEFORM DIR>/<path>"
 ```
 
 `<base>` is the file at `<stage-root>/<path>`. The command exits
@@ -493,7 +521,7 @@ carries on.
 **Closing the stage.** Record the closed proof as the stage's:
 
 ```bash
-python <skill>/scripts/comment-review.py stage close --jacket <run-dir>/jacket.json --stage <stage> --proof <closed-proof>
+"<python>" "<skill>/scripts/comment-review.py" stage close --jacket "<run-dir>/jacket.json" --stage <stage> --proof "<closed-proof>"
 ```
 
 It refuses a proof that has not closed, that is another stage's, or that did not fold every copy
@@ -506,21 +534,21 @@ Stage 6 runs as a third stage over every page in scope, when stage 2 gave the to
 Open it once `4c` has closed:
 
 ```bash
-python <skill>/scripts/comment-review.py stage open --jacket <run-dir>/jacket.json --stage 6 --repo .
+"<python>" "<skill>/scripts/comment-review.py" stage open --jacket "<run-dir>/jacket.json" --stage 6 --repo .
 ```
 
 Each received binder and edit copy holds only the comment paragraphs over the
-cap. Dispatch `comment-review:comment-review-compact` with its edit copy and
-received binder, `references/compact.md` pasted whole, the style sheet, the
-cap, the helper script's path, `<run-dir>/root6` as the proof pages root and the repo root
-as the manuscript. Check the copy against its received binder, then run `collate --jacket
-<run-dir>/jacket.json --stage 6`, rule as in stage 5 and close the stage: no other role
-reads the condenser's changes, so each one is put to you.
+cap. Dispatch `comment-review:comment-review-compact` with `PYTHON` (`<python>`), its edit copy
+and received binder, `references/compact.md` pasted whole, the style sheet, the
+cap, the helper script's path, `"<run-dir>/root6"` as the proof pages root and the repo root
+as the manuscript. Check the copy against its received binder, then run
+`collate --jacket "<run-dir>/jacket.json" --stage 6`, rule as in stage 5 and close the stage: no
+other role reads the condenser's changes, so each one is put to you.
 
 ### Stage 7a -- set and present
 
 ```bash
-python <skill>/scripts/comment-review.py proof --jacket <run-dir>/jacket.json --repo . --out <run-dir>/proof
+"<python>" "<skill>/scripts/comment-review.py" proof --jacket "<run-dir>/jacket.json" --repo . --out "<run-dir>/proof"
 ```
 
 It refuses until every stage has closed. It sets every stage's closed proof over the manuscript,
@@ -536,23 +564,27 @@ it.
 
 **Freeform files.** Check the drafts stage 5 wrote, in this order:
 
-1. `git worktree add <run-dir>/freeform-build <pre-edit ref>`, run the stage 1 check command there,
-   and keep its result as the baseline.
-2. Copy each draft over its `<path>` in the worktree, run the formatter on those paths, and run the
-   check command again.
+1. Run `git worktree add --detach "<run-dir>/freeform-build" <pre-edit ref>`, overlay every
+   file under `"<run-dir>/manuscript/"` onto `"<run-dir>/freeform-build"`, and delete any path
+   listed in `"<run-dir>/manuscript-deleted.json"` when present, so untracked and uncommitted
+   manuscript files are in place. Then run the stage 1 check command in
+   `"<run-dir>/freeform-build"` and keep its result as the baseline.
+2. Copy each draft over its `<path>` in `"<run-dir>/freeform-build"`, run the formatter on those
+   paths, and run the check command again.
 3. Copy the formatted files back over the drafts.
 
 The check passes when the second run passes everything the baseline passed. When it fails
 something the baseline passed, hold the run at this stage: edit the draft until it passes, and run
 steps 2 and 3 again. When the failure comes from code no finding touched, bring the author the output
 and the files it names. A language with no formatter or no check command, one whose command cannot run in the
-worktree, or one whose baseline passes nothing is reported as not verified. Once the check passes
-or is reported, remove the worktree with `git worktree remove --force <run-dir>/freeform-build`.
+worktree, or one whose baseline passes nothing is reported as not verified. On every exit from
+this check -- pass, report, or early stop -- remove the worktree with
+`git worktree remove --force "<run-dir>/freeform-build"`.
 
 Then audit each draft:
 
 ```bash
-git diff --no-index -U0 <path> <run-dir>/freeform/draft/<path>
+git diff --no-index -U0 "<path>" "<run-dir>/freeform/draft/<path>"
 ```
 
 Every changed line belongs to a decided finding, and every decided finding has its change. Any
@@ -564,8 +596,8 @@ file nor in the file an agreed `move` sent it to. Name the jacket and the `proof
 add `<run-dir>/freeform/draft` when stage 5 wrote freeform drafts:
 
 ```bash
-python <skill>/scripts/comment-review.py lost --repo . --jacket <run-dir>/jacket.json \
-  <run-dir>/proof [<run-dir>/freeform/draft]
+"<python>" "<skill>/scripts/comment-review.py" lost --repo . --jacket "<run-dir>/jacket.json" \
+  "<run-dir>/proof" ["<run-dir>/freeform/draft"]
 ```
 
 Present the list with the proposal, so the author can give a sentence a home before accepting.
@@ -581,7 +613,7 @@ Show each freeform draft whole. When the author asks why a change was made, answ
 Then give:
 
 - one command per page and per drafted freeform file, to read it beside the manuscript:
-  `git diff --no-index <path> <draft>`
+  `git diff --no-index "<path>" "<draft>"`
 - the count of places raised and places clean, and `N swept, M raised` per freeform file
 - which places you ruled, and how
 - the longest paragraph that will remain
@@ -601,7 +633,7 @@ into the working tree and reports what the run changed.
 
 ### Stage 8 -- review
 
-Dispatch `comment-review:comment-review-review` with the pages and freeform files written at 7b,
+Dispatch `comment-review:comment-review-review` with `PYTHON` (`<python>`), the pages and freeform files written at 7b,
 the style sheet, the absolute paths of `<skill>` and the repo root, and paste [`references/review.md`](references/review.md) into its prompt
 whole.
 

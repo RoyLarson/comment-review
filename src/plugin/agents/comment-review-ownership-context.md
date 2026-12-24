@@ -85,7 +85,7 @@ x = 1
 Your copy carries no `f` slot, so check both places yourself, on every file:
 
 ```bash
-python <skill>/scripts/comment-review.py addresses find --repo <REPO ROOT> --file <path> --line '<module>' --series f
+"<python>" "<skill>/scripts/comment-review.py" addresses find --repo "<REPO ROOT>" --file "<path>" --line '<module>' --series f
 ```
 
 `'<module>'` names the front matter and `'<eof>'` the back matter, the places no line number
