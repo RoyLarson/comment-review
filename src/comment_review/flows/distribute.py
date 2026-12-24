@@ -44,7 +44,7 @@ from comment_review.binder.addresses import handed
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import RedactedPage
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import BlankMark, DropMark, Instruction
+from comment_review.desk.proof.mark import BlankMark, DropMark
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.stages import Stage, deals
 from comment_review.exceptions import Refused
@@ -182,7 +182,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
 def _seeded_slot(paragraph: Paragraph, stage: Stage | None) -> dict:
     """A blank slot, or a seeded `drop` for an empty comment or docstring."""
     admits_drop = (
-        stage is None or not stage.admits or str(Instruction.DROP) in stage.admits
+        stage is None or not stage.admits or str(DropMark.instruction) in stage.admits
     )
     if (
         admits_drop

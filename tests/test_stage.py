@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from conftest import run_command
 from helpers import (
     BASE,
@@ -27,7 +28,13 @@ from comment_review.flows.jacket import (
     resolved_path,
 )
 from comment_review.flows.proof_io import load_binder
-from comment_review.flows.stage import close_stage, open_stage
+from comment_review.flows.stage import (
+    _Refused,
+    _verify_checkout_unchanged,
+    close_stage,
+    open_stage,
+    replay,
+)
 from comment_review.flows.topology import compose
 
 
@@ -172,3 +179,158 @@ def test_sharded_4c_opens_checks_and_collates_after_4a_unscoped_move(
     )
     assert code == report.OK, printed
     assert close_stage(jacket_file, "4c", proof_4c) == []
+
+
+def _run_two_stage_clean(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    repo: Path,
+    run_dir: Path,
+    scope: tuple[str, ...],
+):
+    """Open, cleanly collate, and close stage 4a, then open stage 4c."""
+    initial = gather(repo.resolve(), [repo / rel for rel in scope])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1)]),
+        ],
+        initial.binder,
+    )
+    run_dir.mkdir(exist_ok=True)
+    assert put_topology(run_dir, topology, "HEAD", scope, repo) == []
+    jacket_file = run_dir / JACKET_FILE
+
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    for stored in jacket.stages["4a"].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        marks = {
+            mark["address"]: a_clean(mark["address"])
+            for sheet in copy["sheets"]
+            for mark in sheet["marks"]
+        }
+        _overlaid(copy, marks)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    proof_4a = tmp_path / "proof4a.json"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(proof_4a),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
+    assert close_stage(jacket_file, "4a", proof_4a) == []
+    return jacket_file
+
+
+def test_untracked_file_outside_scope_passes_when_untouched_and_refuses_when_modified(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    notes = repo / "notes_outside_scope.txt"
+    notes.write_text("initial scratch note\n", encoding="utf-8", newline="\n")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [], reasons_4c
+    assert lines_4c
+
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    for stored in jacket.stages["4c"].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        marks = {
+            mark["address"]: a_clean(mark["address"])
+            for sheet in copy["sheets"]
+            for mark in sheet["marks"]
+        }
+        _overlaid(copy, marks)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    proof_4c = tmp_path / "proof4c.json"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(proof_4c),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
+    assert close_stage(jacket_file, "4c", proof_4c) == []
+
+    lines_replay, reasons_replay = replay(jacket_file, repo, tmp_path / "out_ok")
+    assert reasons_replay == [], reasons_replay
+    assert lines_replay == ["0 page(s) drafted for review"]
+
+    notes.write_text("modified mid-run\n", encoding="utf-8", newline="\n")
+    _lines, refused_edit = replay(jacket_file, repo, tmp_path / "out_modified")
+    assert any(
+        "notes_outside_scope.txt: changed since the run started" in r
+        for r in refused_edit
+    ), refused_edit
+
+    notes.unlink()
+    _lines, refused_delete = replay(jacket_file, repo, tmp_path / "out_deleted")
+    assert any(
+        "notes_outside_scope.txt: deleted since the run started" in r
+        for r in refused_delete
+    ), refused_delete
+
+
+def test_unignored_run_dir_inside_repo_excludes_itself_and_checks_when_equal_to_repo(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = repo / ".tmp_run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+    assert not (run_dir / "manuscript" / ".tmp_run").exists()
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [], reasons_4c
+    assert lines_4c
+
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    root_4c = resolved_path(jacket.stages["4c"].root, jacket_file)
+    assert not (root_4c / ".tmp_run").exists()
+
+    # Passing `run_dir == repo` to `_verify_checkout_unchanged` must not exclude `repo`.
+    (repo / "a.py").write_text("# changed\n", encoding="utf-8", newline="\n")
+    with pytest.raises(_Refused, match="a.py: changed since the run started"):
+        _verify_checkout_unchanged(repo, root_4c, repo)

@@ -3,6 +3,7 @@
 `decision-log.md Process: #197` and `#198`.
 """
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -762,3 +763,115 @@ def test_historical_resolved_ordinary_answer_does_not_answer_new_code_concern():
         "ownership-context", "m.py@b1", "Is this third-party?", "Yes, vendored"
     )
     assert answered([concern], [stale]) == [(concern, None)]
+
+
+def test_a_move_out_of_matter_asks_human_with_digest_and_checks_answer():
+    licence = "# Licensed under example terms."
+    note = "# Existing note."
+    binder = a_binder_over({"mod.py@f0": licence, "mod.py@b1": note})
+    moved_reads = f"{note}\n{licence}"
+    mark_entry = a_move("mod.py@f0", "mod.py@b1", change=licence, reads=moved_reads)
+    wire = copies_over(
+        binder,
+        {
+            "ownership-context": {
+                "mod.py@b1": a_clean("mod.py@b1"),
+            }
+        },
+    )[0]
+    wire["sheets"][0]["marks"].append(mark_entry)
+    copies = [returned(wire)]
+    approvals, declined = corrections_to_matter(copies, ())
+    assert declined == []
+    assert len(approvals) == 1
+    (asked,) = approvals
+    assert asked.at == "mod.py@f0"
+    digest = hashlib.sha256(f"{licence}\0{moved_reads}".encode()).hexdigest()[:12]
+    assert f"approve this move -> mod.py@b1 [{digest}] to the file's matter:" in (
+        asked.question
+    )
+
+    yes = HumanAnswer("ownership-context", asked.at, asked.question, "yes")
+    assert corrections_to_matter(copies, (yes,)) == ([], [])
+
+    wrong_digest = HumanAnswer(
+        "ownership-context",
+        asked.at,
+        asked.question.replace(digest, "0" * 12),
+        "yes",
+    )
+    assert corrections_to_matter(copies, (wrong_digest,)) == ([asked], [])
+
+    declined_ans = HumanAnswer("ownership-context", asked.at, asked.question, "no")
+    assert corrections_to_matter(copies, (declined_ans,)) == (
+        [],
+        [
+            Problem(
+                "ownership-context",
+                "mod.py@f0",
+                "the human declined this matter change ('no') -- withdraw it",
+            )
+        ],
+    )
+
+
+def test_turn_query_answer_code_concern_matches_by_place_across_roles():
+    given = {
+        "block-context": {
+            "m.py@b1": _answer(
+                "query",
+                "human-review-necessary",
+                at="m.py@b1",
+                settles="code concern",
+                reason="helper has two jobs",
+            ),
+        },
+        "function-context": {
+            "m.py@b1": _answer(
+                "query",
+                "human-review-necessary",
+                at="m.py@b1",
+                settles="Code Concern",
+                reason="split this function",
+            ),
+        },
+        "module-context": {
+            "m.py@b2": _answer(
+                "query",
+                "human-review-necessary",
+                at="m.py@b2",
+                settles="code concern",
+                reason="unanswered concern",
+            ),
+        },
+    }
+    queries = queries_in_answers(given)
+    assert [q.code_concern for q in queries] == [True, True, True]
+
+    role_answer = [
+        HumanAnswer(
+            "function-context", "m.py@b1", "split this function", "leave as one"
+        )
+    ]
+    role_paired = [
+        (q.role, q.at, a.answer if a else None)
+        for q, a in answered(queries, role_answer)
+    ]
+    assert role_paired == [
+        ("block-context", "m.py@b1", "leave as one"),
+        ("function-context", "m.py@b1", "leave as one"),
+        ("module-context", "m.py@b2", None),
+    ]
+
+    chief_answer = [
+        HumanAnswer("copy-chief", "m.py@b1", "composed code concern", "file TODO")
+    ]
+    chief_paired = [
+        (q.role, q.at, a.answer if a else None)
+        for q, a in answered(queries, chief_answer)
+    ]
+    assert chief_paired == [
+        ("block-context", "m.py@b1", "file TODO"),
+        ("function-context", "m.py@b1", "file TODO"),
+        ("module-context", "m.py@b2", None),
+    ]

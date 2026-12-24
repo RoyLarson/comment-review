@@ -80,7 +80,7 @@ _HASH_SUFFIXES = frozenset(
 )
 _SLASH_LEADERS = frozenset({"///", "//!", "//"})
 _DASH_LEADERS = frozenset({"--"})
-_HASH_LEADERS = frozenset({"#", "--"})
+_HASH_LEADERS = frozenset({"#"})
 _ALL_LEADERS = frozenset({"///", "//!", "//", "--", "#"})
 _LIST_OR_FIELD = re.compile(
     r"^(?:"

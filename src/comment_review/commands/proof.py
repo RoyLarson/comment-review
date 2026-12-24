@@ -147,7 +147,8 @@ def main() -> int:
         if not args.out:
             print("REFUSED: --out is required unless --to-docket stops the run")
             return 2
-        out = Path(args.out).resolve()
+        raw_out = Path(args.out)
+        out = raw_out.resolve()
 
         # !! `--out` must be disjoint from `--repo`, and the per-file guard
         # cannot ask this. On an overlap a target lands inside `--out` by way of
@@ -171,9 +172,10 @@ def main() -> int:
         if why:
             print(f"REFUSED: --out {why} -- nothing written")
             return 2
-        if out.exists():
+        if raw_out.is_symlink() or out.exists() or out.is_symlink():
+            shown = raw_out if raw_out.is_symlink() else out
             print(
-                f"REFUSED: --out {out} already exists, and a revise is pulled"
+                f"REFUSED: --out {shown} already exists, and a revise is pulled"
                 " into a directory that does not exist yet -- nothing written"
             )
             return 2

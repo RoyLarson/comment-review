@@ -297,3 +297,25 @@ def test_files_naming_ignores_user_grep_display_config(tmp_path):
         "harvested": ["docs/ref.md"],
         "flows/gather.py": ["docs/ref.md"],
     }
+
+
+def test_files_naming_matches_non_ascii_identifier_citations_only(tmp_path):
+    ident = "caf\u00e9_fn"
+    assert ident.isidentifier() and not ident.isascii()
+    repo = _checkout(
+        tmp_path / "repo",
+        {
+            "backtick.md": f"See `{ident}` here.\n",
+            "call.py": f"result = {ident}(1)\n",
+            "attr.py": f"value = mod.{ident}\n",
+            "plain_word.md": f"Mentions {ident} without citation.\n",
+            "prefix_sub.py": f"my_{ident}(1)\n",
+            "suffix_sub.py": f"mod.{ident}_extra\n",
+        },
+    )
+    batched, why = referrers_flow.files_naming(repo, [ident])
+    assert why == ""
+    assert batched == {ident: ["attr.py", "backtick.md", "call.py"]}
+    single, single_why = referrers_flow.files_naming(repo, ident)
+    assert single_why == ""
+    assert single == ["attr.py", "backtick.md", "call.py"]

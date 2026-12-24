@@ -6,6 +6,7 @@ in a turn asks at that turn, and the chief's `recast` asks at the disposition.
 """
 
 import json
+import re
 from pathlib import Path
 
 from helpers import (
@@ -90,6 +91,7 @@ def test_check_reports_pending_matter_approval(tmp_path, monkeypatch, capsys):
     assert code == report.ASKS_THE_HUMAN, out
     ([question], declined) = corrections_to_matter([returned(copy)], ())
     assert declined == []
+    assert re.search(r"\[[0-9a-f]{12}\]", question.question)
     assert question.question in out
 
     human_path = tmp_path / "human.toml"
@@ -155,8 +157,9 @@ def test_a_rewriting_answer_at_an_f_place_asks_the_human(tmp_path):
     assert result is None
     [(role, at, asked)] = _asked(out)
     assert (role, at) == ("function-context", F0)
-    assert asked.startswith("approve this correct [")
-    assert asked.endswith("] to the file's matter: stated")
+    assert re.fullmatch(
+        r"approve this correct \[[0-9a-f]{12}\] to the file's matter: stated", asked
+    )
 
 
 def test_check_answers_asks_for_a_rewriting_answer_at_an_f_place(
@@ -243,8 +246,9 @@ def test_a_recast_at_an_f_place_asks_the_human(tmp_path):
     assert result is None
     [(role, at, asked)] = _asked(out)
     assert (role, at) == ("copy-chief", F0)
-    assert asked.startswith("approve this recast [")
-    assert asked.endswith("] to the file's matter: the sheet")
+    assert re.fullmatch(
+        r"approve this recast \[[0-9a-f]{12}\] to the file's matter: the sheet", asked
+    )
 
 
 def test_an_approved_recast_at_an_f_place_closes(tmp_path):

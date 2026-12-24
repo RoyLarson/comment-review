@@ -328,7 +328,10 @@ def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
     repo_resolved = repo.resolve()
     tree_resolved = tree.resolve()
     run_resolved = run_dir.resolve()
-    exclude = run_resolved if run_resolved.is_relative_to(repo_resolved) else None
+    within_repo = run_resolved != repo_resolved and run_resolved.is_relative_to(
+        repo_resolved
+    )
+    exclude = run_resolved if within_repo else None
     expected = _checkout_files(tree_resolved)
     actual = _checkout_files(repo_resolved, exclude=exclude)
     if expected is None or actual is None:

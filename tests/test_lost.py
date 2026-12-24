@@ -414,3 +414,30 @@ def test_a_jacket_that_will_not_load_is_refused(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("[]", encoding="utf-8")
     assert _exit(repo, bad, drafts) == 2
+
+
+def test_dash_flag_lines_in_hash_comment_files_are_not_comments(tmp_path, capsys):
+    sh_before = "# Keep this shell note.\ntool \\\n--flag \\\n-- option\n"
+    sh_after = "# Keep this shell note.\ntool\n"
+    yaml_before = "# Keep this yaml note.\nargs:\n  --flag value\n  -- option\n"
+    yaml_after = "# Keep this yaml note.\nargs: []\n"
+    sql_before = "-- Keep this sql note.\nSELECT 1;\n"
+    sql_after = "-- Keep this sql note.\nSELECT 2;\n"
+    repo = _repo(
+        tmp_path,
+        {"run.sh": sh_before, "conf.yaml": yaml_before, "q.sql": sql_before},
+    )
+    kept_comments = _draft(tmp_path / "proof_kept", "run.sh", sh_after)
+    _draft(kept_comments, "conf.yaml", yaml_after)
+    _draft(kept_comments, "q.sql", sql_after)
+    assert _lost(capsys, repo, kept_comments) == ["0 sentences in no file"]
+
+    dropped_comments = _draft(tmp_path / "proof_drop", "run.sh", "tool\n")
+    _draft(dropped_comments, "conf.yaml", "args: []\n")
+    _draft(dropped_comments, "q.sql", "SELECT 2;\n")
+    assert _lost(capsys, repo, dropped_comments) == [
+        "conf.yaml\tKeep this yaml note.",
+        "q.sql\tKeep this sql note.",
+        "run.sh\tKeep this shell note.",
+        "3 sentences in no file",
+    ]

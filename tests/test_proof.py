@@ -4,6 +4,7 @@ human queries across `--copy`, `--from-docket`, and `--jacket`."""
 import json
 from pathlib import Path
 
+import pytest
 from conftest import run_command
 from helpers import (
     REPO,
@@ -601,3 +602,32 @@ def test_downstream_tools_ignore_diff_and_diff3_files(tmp_path, monkeypatch, cap
     proved = prove_unchanged.run(repo, out_dir, [repo / "pkg/mod.py"], approved={})
     assert proved.failures == 0, proved.messages
     assert any("PROVEN" in msg for msg in proved.messages)
+
+
+def test_out_refuses_dangling_symlink(tmp_path, monkeypatch, capsys):
+    repo, binder, _doc_base, _b1_base, _b2_base = _two_comment_repo(tmp_path)
+    wire = seed(binder, "block-context")
+    _set_mark(wire, "pkg:mod.py@b2", _drop_mark("pkg:mod.py@b2", "# third note"))
+    copy = _write_copy(tmp_path, "copy.json", wire)
+    missing = tmp_path / "missing-out"
+    dangling = tmp_path / "dangling-out"
+    try:
+        dangling.symlink_to(missing)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy),
+        "--repo",
+        str(repo),
+        "--out",
+        str(dangling),
+    )
+    assert code == 2, out
+    assert "REFUSED: --out" in out
+    assert "already exists" in out
+    assert not missing.exists()

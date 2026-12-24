@@ -397,10 +397,20 @@ def snapshot_manuscript(
         problems.append(f"git could not list the untracked files in {repo}")
     if problems:
         return [], problems
+    run_resolved = run_dir.resolve()
+    exclude_run = (
+        run_resolved
+        if (run_resolved != repo and run_resolved.is_relative_to(repo))
+        else None
+    )
     rels.update(
         rel
         for rel in cast(list[str], untracked)
         if not EXCLUDED_DIRS.intersection(Path(rel).parts)
+        and (
+            exclude_run is None
+            or not (repo / rel).resolve().is_relative_to(exclude_run)
+        )
     )
     present, deleted, problems = _differs_from_ref(repo, run_dir, ref)
     if problems:
