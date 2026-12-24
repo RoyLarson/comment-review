@@ -1,8 +1,8 @@
 # the sheet-rename gate reads four .md files and none of the source it was landed for
 
 ```
-Status:   open
-Progress: 0 of 2 tasks closed
+Status:   closed
+Progress: 2 of 2 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-08-29 (the final review of feat/the-mark-and-the-collator, 2026-08-29
@@ -22,9 +22,11 @@ for.
 
 ## Tasks
 
-- [ ] T1 | State the roots the gate reads. Verify: the statement names each root
-      and says why the shipped Python is in or out, given plugins/ is BUILT from
-      src/ and would report every offender twice
-- [ ] T2 | Widen the gate to the roots decided. Verify: it goes RED on a file
-      re- introducing the retired sense under a newly covered root, and green
-      once that file is corrected
+- [x] T1 | Stated src/plugin and src/comment_review roots and plugins/ exclusion | 3ac937c311927062b04c1382009279ef6a2cd7dc | State
+      the roots the gate reads. Verify: the statement names each root and says
+      why the shipped Python is in or out, given plugins/ is BUILT from src/ and
+      would report every offender twice
+- [x] T2 | Widened sheet-rename gate across src/ with RED/GREEN verification | 3ac937c311927062b04c1382009279ef6a2cd7dc | Widen
+      the gate to the roots decided. Verify: it goes RED on a file re-
+      introducing the retired sense under a newly covered root, and green once
+      that file is corrected

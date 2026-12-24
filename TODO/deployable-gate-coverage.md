@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 2 of 6 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-24 (deployability review 2026-12-24)
@@ -29,9 +29,11 @@ inaccurate `plugin.json` verification description:
 
 ## Tasks
 
-- [ ] T1 | Sweep shipped Python recursively in test_shipped_cli_encoding.py
+- [x] T1 | Recursive PKG sweep plus launcher in CLI encoding gate; verified | 3ac937c311927062b04c1382009279ef6a2cd7dc | Sweep
+      shipped Python recursively in test_shipped_cli_encoding.py
         > 2026-12-24 Check: rglob plus src/comment-review.py runs in encoding gate
-- [ ] T2 | Add src/comment-review.py to test_shipped_imports.py
+- [x] T2 | Included src/comment-review.py in shipped imports gate; verified | 3ac937c311927062b04c1382009279ef6a2cd7dc | Add
+      src/comment-review.py to test_shipped_imports.py
         > 2026-12-24 Check: third-party import in src/comment-review.py fails gate
 - [ ] T3 | Add compact.md, freeform.md to AGENT_FACING gate tuples
         > 2026-12-24 Check: test_skill_commands, test_vocabulary scan all 6 files

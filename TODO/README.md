@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (91)
+### open  (90)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -218,7 +218,6 @@ that changed a published name or rule:
 | [the-fields-do-not-say-a-mark-may-cite-across](the-fields-do-not-say-a-mark-may-cite-across.md) | agents | -- | 7/9 | The mark's fields permit a cross-citation and never say so |
 | [shape-is-three-words](shape-is-three-words.md) | backend | -- | 7/10 | `shape` carries three senses, only one reaches an agent as a field name; and the axis it names is on `query` alone while `clean` has a recorded, unfilled need for the same thing |
 | [prototype-move-orphaned-tasks](prototype-move-orphaned-tasks.md) | systems | -- | 2/4 | 25 open TODOs carry an unchecked task naming a module that moved to `prototype/` on 2026-08-25, so the task's site is gone and its verification cannot be run |
-| [sheet-rename-gate-cannot-see-the-source](sheet-rename-gate-cannot-see-the-source.md) | systems | -- | 0/2 | the gate's scope excludes the tree the retired sense actually survived in -- docs/gates.md: a check that could not have failed is not evidence |
 | [brief-says-three-series](brief-says-three-series.md) | agents | -- | 12/14 | reviewer-brief.md:69 and :221 say three series; reading/series.py ADDRESSED is ('a','b','c','f') and SKILL.md:378 says four, so a role cannot resolve the @f0 place the same brief tells it to cite |
 | [no-command-for-the-middle](no-command-for-the-middle.md) | backend | -- | 102/104 | `gather`, `places`, `reconcile` and `docket_from` have no CLI face, so nothing turns checked marks into the docket `proof --docket` requires. Measured 2026-08-29 on a real run: every other step of the chain is a command; this one had to be driven from a hand-written script |
 | [query-names-no-sentence](query-names-no-sentence.md) | backend | -- | 2/4 | every other substantive instruction names the sentence it rules on through a `claim` key -- `false` for `correct`, `drop` for `drop`, `from` for `patch` -- and `query` has none, so `_sentence_key` falls back to an identity and two queries at one place read as two different sentences |
@@ -272,7 +271,7 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 0/6 | Close shipped gate coverage holes and plugin.json overclaim |
+| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 2/6 | Close shipped gate coverage holes and plugin.json overclaim |
 
 ### in-progress  (10)
 
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [lost-splits-wrapped-lines](completed/lost-splits-wrapped-lines.md) | 2 finished |
 | [census-walks-and-flushes](completed/census-walks-and-flushes.md) | 4 finished, 4 superseded |
 | [command-entry-points](completed/command-entry-points.md) | 3 finished |
+| [sheet-rename-gate-cannot-see-the-source](completed/sheet-rename-gate-cannot-see-the-source.md) | 2 finished |
