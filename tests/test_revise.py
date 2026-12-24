@@ -145,7 +145,7 @@ class TestDocketOf:
             ("b1", None),
         ]
 
-    def test_a_move_with_a_human_query_at_its_destination_refuses(self, tmp_path):
+    def test_a_move_with_a_human_query_at_its_destination_transcribes(self, tmp_path):
         root = tmp_path / "repo"
         copy = a_copy(
             root,
@@ -161,12 +161,14 @@ class TestDocketOf:
                 "m.py@b2": a_query("m.py@b2", Shape.HUMAN_REVIEW_NECESSARY),
             },
         )
-        with pytest.raises(CannotTranscribe) as raised:
-            docket_of(copy, root)
-        assert any("block-context m.py@b2" in why for why in raised.value.reasons)
+        (schedule,) = docket_of(copy, root).schedules
+        assert [(one.cue, one.text) for one in schedule.alterations] == [
+            ("b1", None),
+            ("b2", "# a paragraph\n# another"),
+        ]
 
     @pytest.mark.parametrize("beside_patch", [False, True])
-    def test_human_queries_refuse_before_folding(
+    def test_human_queries_are_skipped_while_folding(
         self, tmp_path, monkeypatch, beside_patch
     ):
         root = tmp_path / "repo"
@@ -194,14 +196,14 @@ class TestDocketOf:
             return fold(places, *args, **kwargs)
 
         monkeypatch.setattr(verify, "Fold", without_queries)
-        with pytest.raises(CannotTranscribe) as raised:
-            docket_of(copy, root)
-        assert len(raised.value.reasons) == len(questions)
-        for at, question in questions.items():
-            assert any(
-                f"block-context {at}" in why and question in why
-                for why in raised.value.reasons
-            )
+        docket = docket_of(copy, root)
+        if beside_patch:
+            (schedule,) = docket.schedules
+            assert [(one.cue, one.text) for one in schedule.alterations] == [
+                ("b3", "# 3")
+            ]
+        else:
+            assert docket.schedules == ()
 
     @pytest.mark.parametrize(
         "shape", [Shape.OUTSIDE_MY_ROLE, Shape.UNABLE_TO_DETERMINE]
@@ -221,7 +223,7 @@ class TestDocketOf:
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b2", "# 2")]
 
     @pytest.mark.parametrize("stop_at_docket", [False, True])
-    def test_human_query_copy_leaves_no_revise(
+    def test_human_query_copy_drafts_the_proposed_changes(
         self, tmp_path, monkeypatch, capsys, stop_at_docket
     ):
         root = tmp_path / "repo"
@@ -253,9 +255,17 @@ class TestDocketOf:
             "--to-docket" if stop_at_docket else "--out",
             str(output),
         )
-        assert code != 0, out
-        assert "block-context m.py@b1" in out and question in out
-        assert not output.exists()
+        assert code == 0, out
+        assert output.exists()
+        if stop_at_docket:
+            held = json.loads(output.read_text(encoding="utf-8"))
+            assert [
+                (one["cue"], one["text"]) for one in held["pages"][0]["alterations"]
+            ] == [("b2", "# 2")]
+        else:
+            drafted = (output / "m.py").read_text(encoding="utf-8")
+            assert "# one" in drafted
+            assert "# 2" in drafted
         assert before == {
             path: path.read_bytes() for path in root.rglob("*") if path.is_file()
         }

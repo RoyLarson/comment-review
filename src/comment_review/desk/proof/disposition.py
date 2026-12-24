@@ -23,6 +23,7 @@ decides what each side means there.
 from dataclasses import dataclass
 from typing import Any, ClassVar, Self
 
+from comment_review import constants
 from comment_review.desk.proof.answer import answer_type
 from comment_review.desk.proof.mark import INSTRUCTION_NAMES, as_text, filled
 
@@ -108,6 +109,12 @@ class Disposition:
             f"{where}: {cls.name} needs `{key}`"
             for key in cls.owes_given
             if not isinstance(data.get(key), str)
+        ]
+        out += [
+            f"{where}: `{key}` holds a lone UTF-16 surrogate and cannot be encoded"
+            " as UTF-8"
+            for key, value in values.items()
+            if isinstance(data.get(key), str) and constants.holds_surrogate(value)
         ]
         if out:
             return None, out

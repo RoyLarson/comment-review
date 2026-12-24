@@ -279,6 +279,7 @@ class Mark:
         """
         address = as_text(data.get("address"))
         anchor = as_text(data.get("anchor"))
+        raw_text = as_text(data.get("raw_text"))
         reason = as_text(data.get("reason"))
         given = data.get("claim")
         claim: dict = dict(given) if isinstance(given, dict) else {}
@@ -288,6 +289,25 @@ class Mark:
         change = written if isinstance(written, str) else None
 
         out: list[str] = []
+        for key, value in (
+            ("address", address),
+            ("anchor", anchor),
+            ("raw_text", raw_text),
+            ("reason", reason),
+            ("change", change if change is not None else ""),
+        ):
+            if constants.holds_surrogate(value):
+                out.append(
+                    f"{where}: `{key}` holds a lone UTF-16 surrogate and cannot be"
+                    " encoded as UTF-8"
+                )
+        for key in cls.claim_all:
+            value = claim.get(key)
+            if isinstance(value, str) and constants.holds_surrogate(value):
+                out.append(
+                    f"{where}: `claim.{key}` holds a lone UTF-16 surrogate and cannot"
+                    " be encoded as UTF-8"
+                )
         if cls.substantive and not filled(address):
             out.append(
                 f"{where}: {cls.instruction} needs the `address`, copied from the row"
@@ -321,7 +341,7 @@ class Mark:
             cls(
                 address=address,
                 anchor=anchor,
-                raw_text=as_text(data.get("raw_text")),
+                raw_text=raw_text,
                 reason=reason,
                 sources=checked(sources),
                 **own,

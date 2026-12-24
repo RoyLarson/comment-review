@@ -870,3 +870,43 @@ class TestTheChangeDerivedFromAClaim:
         )
         assert change is None
         assert len(why) == 1 and "`claim.true`" in why[0]
+
+
+@pytest.mark.parametrize(
+    "field,mutate",
+    [
+        ("address", lambda e: e.__setitem__("address", "m.py@b1\ud83d")),
+        ("anchor", lambda e: e.__setitem__("anchor", "x = \ud83d")),
+        ("raw_text", lambda e: e.__setitem__("raw_text", "# caf\ud83d")),
+        ("reason", lambda e: e.__setitem__("reason", "why\ud83d")),
+        ("change", lambda e: e.__setitem__("change", "# caf\ud83d")),
+        ("claim.false", lambda e: e["claim"].__setitem__("false", "bad\ud83d")),
+        (
+            "cite",
+            lambda e: e["sources"][0].__setitem__("cite", "m.py:1\ud83d"),
+        ),
+        (
+            "verbatim",
+            lambda e: e["sources"][0].__setitem__("verbatim", "x = \ud83d"),
+        ),
+        (
+            "ran",
+            lambda e: e["sources"][0].__setitem__("ran", "pytest\ud83d"),
+        ),
+    ],
+)
+def test_read_mark_refuses_lone_surrogate(field, mutate):
+    entry = {
+        "address": "m.py@b1",
+        "anchor": "x = 1",
+        "raw_text": "# old",
+        "instruction": "correct",
+        "claim": {"false": "old", "true": "new"},
+        "reason": "r",
+        "sources": [{"cite": "m.py:1", "verbatim": "x = 1"}],
+        "change": "# new",
+    }
+    mutate(entry)
+    got, why = read_mark("m.py@b1", entry)
+    assert got is None
+    assert any(f"`{field}`" in one and "surrogate" in one for one in why), why

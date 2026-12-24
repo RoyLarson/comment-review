@@ -263,10 +263,63 @@ def test_TWO_SCHEDULES_FOR_ONE_PAGE_are_refused():
     which applied would depend on iteration order -- the same class of defect
     as two paragraphs sharing an address, which `page_for` refuses."""
     got, why = read(
-        a_docket([("m.py", "a", [("b1", "# one")]), ("m.py", "a", [("b2", "# two")])])
+        a_docket(
+            [
+                ("pkg/a.py", "a", [("b1", "# one")]),
+                ("./pkg/a.py", "a", [("b2", "# two")]),
+            ]
+        )
     )
     assert got is None
-    assert "two schedules for one page" in why
+    assert "./pkg/a.py: two schedules for one page" in why
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ("pkg/a.py", "./pkg/a.py"),
+        ("pkg/a.py", "pkg\\a.py"),
+        ("pkg/a.py", "PKG/A.py"),
+        ("pkg/a.py", "pkg/../pkg/a.py"),
+        ("pkg/a.py", "pkg//a.py"),
+    ],
+)
+def test_two_schedules_for_one_page_via_variant_spelling_are_refused(first, second):
+    got, why = read(
+        a_docket([(first, "a", [("b1", "# one")]), (second, "a", [("b2", "# two")])])
+    )
+    assert got is None
+    assert f"{second}: two schedules for one page" in why
+
+
+def test_schedule_path_keeps_dotdot_for_escape_guard():
+    """Normalization is for the duplicate key only; `Schedule.path` keeps `..`
+    so `flows.proof_setter` still refuses it through `can_escape`."""
+    got, why = read(a_docket([("pkg/../pkg/a.py", "a", [("b1", "# one")])]))
+    assert why == "" and got is not None
+    assert got.schedules[0].path == "pkg/../pkg/a.py"
+
+
+@pytest.mark.parametrize(
+    "mutate,fragment",
+    [
+        (
+            lambda p: p["alterations"][0].__setitem__("text", "# caf\ud83d"),
+            "alteration text",
+        ),
+        (lambda p: p["alterations"][0].__setitem__("cue", "b1\ud83d"), "`cue`"),
+        (lambda p: p["alterations"][0].__setitem__("anchor", "x = \ud83d"), "`anchor`"),
+        (lambda p: p.__setitem__("path", "m\ud83d.py"), "`path`"),
+        (lambda p: p.__setitem__("sha", "abc\ud83d"), "`sha`"),
+        (lambda p: p.__setitem__("role", "block\ud83d"), "`role`"),
+    ],
+)
+def test_lone_surrogate_is_refused(mutate, fragment):
+    wire = json.loads(a_docket([("m.py", "a", [("b1", "# one")])]))
+    mutate(wire["pages"][0])
+    got, why = read(json.dumps(wire))
+    assert got is None
+    assert fragment in why and "surrogate" in why
 
 
 def test_TWO_ALTERATIONS_FOR_ONE_PLACE_are_refused():

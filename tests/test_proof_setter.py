@@ -80,6 +80,102 @@ def test_direct_duplicate_paths_refuse_before_drafting(
     assert "two schedules" in refused[0].why
 
 
+@pytest.mark.parametrize(
+    "variant",
+    ["./pkg/a.py", "pkg\\a.py", "PKG/A.py", "pkg/../pkg/a.py", "pkg//a.py"],
+)
+def test_variant_duplicate_paths_refuse_before_drafting(tmp_path, monkeypatch, variant):
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "a.py").write_text(SAMPLE, encoding="utf-8", newline="")
+    binder = bind([build(SAMPLE, "pkg/a.py")], read_from={"root": str(repo)})
+    docket = docket_from({address(binder, "pkg/a.py"): "# FIRST"}, binder)
+    first = docket.schedules[0]
+    second = dataclasses.replace(first, path=variant)
+
+    def forbidden_set(*args, **kwargs):
+        pytest.fail("variant duplicate paths reached the setter")
+
+    monkeypatch.setattr(galley, "reset", forbidden_set)
+    drafted, refused = proof_setter.run(Docket((first, second)), repo, tmp_path / "out")
+    assert drafted == []
+    assert len(refused) == 1
+    if ".." in variant:
+        assert refused[0].step == "read"
+        assert refused[0].path == variant
+    else:
+        assert refused[0].step == "verify"
+        assert refused[0].path == variant
+        assert "two schedules for one page" in refused[0].why
+
+
+@pytest.mark.parametrize("variant", ["./pkg/a.py", "PKG/A.py"])
+def test_one_refuses_an_already_drafted_target(tmp_path, variant):
+    repo = tmp_path / "repo"
+    into = (tmp_path / "out").resolve()
+    into.mkdir()
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "a.py").write_text(SAMPLE, encoding="utf-8", newline="")
+    binder = bind([build(SAMPLE, "pkg/a.py")], read_from={"root": str(repo)})
+    where = address(binder, "pkg/a.py")
+    first = docket_from({where: "# FIRST"}, binder).schedules[0]
+    second = dataclasses.replace(
+        docket_from({where: "# SECOND"}, binder).schedules[0], path=variant
+    )
+    created: set[Path] = set()
+    drafted_targets: set[Path] = set()
+
+    made, why = proof_setter._one(first, repo.resolve(), into, created, drafted_targets)
+    assert why is None and made is not None
+    assert "# FIRST" in (into / "pkg" / "a.py").read_text(encoding="utf-8")
+
+    again, refused = proof_setter._one(
+        second, repo.resolve(), into, created, drafted_targets
+    )
+    assert again is None and refused is not None
+    assert (refused.step, refused.path) == ("draft", variant)
+    assert "already drafted" in refused.why
+    assert "# FIRST" in (into / "pkg" / "a.py").read_text(encoding="utf-8")
+    assert "# SECOND" not in (into / "pkg" / "a.py").read_text(encoding="utf-8")
+
+
+def test_run_discards_first_draft_when_two_schedules_resolve_to_one_target(
+    tmp_path, monkeypatch
+):
+    repo = tmp_path / "repo"
+    into = (tmp_path / "out").resolve()
+    (repo / "pkg").mkdir(parents=True)
+    for name in ("a.py", "alias.py"):
+        (repo / "pkg" / name).write_text(SAMPLE, encoding="utf-8", newline="")
+    binder = bind(
+        [build(SAMPLE, "pkg/a.py"), build(SAMPLE, "pkg/alias.py")],
+        read_from={"root": str(repo)},
+    )
+    docket = docket_from(
+        {
+            address(binder, "pkg/a.py"): "# FIRST",
+            address(binder, "pkg/alias.py"): "# SECOND",
+        },
+        binder,
+    )
+    real_resolve = Path.resolve
+    alias_target = into / "pkg" / "alias.py"
+    first_target = real_resolve(into / "pkg" / "a.py")
+
+    def resolve_alias(self, strict=False):
+        if self == alias_target:
+            return first_target
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve_alias)
+    drafted, refused = proof_setter.run(docket, repo, into)
+    assert drafted == []
+    assert len(refused) == 1
+    assert (refused[0].step, refused[0].path) == ("draft", "pkg/alias.py")
+    assert "already drafted" in refused[0].why
+    assert list(into.iterdir()) == []
+
+
 def test_a_later_unreadable_page_discards_nested_draft(tmp_path, monkeypatch):
     repo, into = tmp_path / "repo", tmp_path / "out"
     originals = {

@@ -500,6 +500,53 @@ def test_a_placement_answer_built_from_the_contract_is_taken_at_its_move(tmp_pat
     assert got["m.py@b1 -> m.py@b5"].name == "agree"
 
 
+@pytest.mark.parametrize(
+    "field,mutate",
+    [
+        ("address", lambda e: e.__setitem__("address", "m.py@b1\ud83d")),
+        ("anchor", lambda e: e.__setitem__("anchor", "x = \ud83d")),
+        ("reason", lambda e: e.__setitem__("reason", "why\ud83d")),
+        ("change", lambda e: e.__setitem__("change", "# caf\ud83d")),
+        ("claim.attempted", lambda e: e["claim"].__setitem__("attempted", "a\ud83d")),
+        (
+            "cite",
+            lambda e: e["sources"][0].__setitem__("cite", "m.py:1\ud83d"),
+        ),
+        (
+            "verbatim",
+            lambda e: e["sources"][0].__setitem__("verbatim", "x = \ud83d"),
+        ),
+        (
+            "ran",
+            lambda e: e["sources"][0].__setitem__("ran", "pytest\ud83d"),
+        ),
+    ],
+)
+def test_read_answer_refuses_lone_surrogate(field, mutate):
+    entry = {
+        "address": "m.py@b1",
+        "anchor": "x = 1",
+        "question": "composition",
+        "instruction": "query" if field == "claim.attempted" else "patch",
+        "reason": "r",
+        "change": "# caf",
+        "claim": (
+            {
+                "shape": "human-review-necessary",
+                "attempted": "read it",
+                "settles": "author",
+            }
+            if field == "claim.attempted"
+            else {}
+        ),
+        "sources": [{"cite": "m.py:1", "verbatim": "x = 1"}],
+    }
+    mutate(entry)
+    got, why = read_answer("m.py@b1", entry)
+    assert got is None
+    assert any(f"`{field}`" in one and "surrogate" in one for one in why), why
+
+
 #: The paragraph a composition slot asks about, and two sources that resolve
 #: against the `m.py` `_several_at_one_slot` writes.
 SLOT_TEXT = "# one\n# two\n# three"

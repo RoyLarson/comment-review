@@ -38,6 +38,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
+from comment_review import constants
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
@@ -389,6 +390,8 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     applied: list[Disposition] = []
     for i, entry in enumerate(message.dispositions, 1):
         named = str(entry.get("address") or "") if isinstance(entry, dict) else ""
+        if constants.holds_surrogate(named):
+            named = named.encode("utf-8", "backslashreplace").decode("utf-8")
         where = named or f"ruling {i}"
         disposition, why = read_disposition(where, entry)
         if disposition is None:

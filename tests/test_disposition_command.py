@@ -701,6 +701,110 @@ class TestRefusals:
         code, _out = disposition(tmp_path, monkeypatch, capsys, {"address": "m.py@b1"})
         assert code == report.UNREADABLE
 
+    def test_a_recast_holding_a_lone_surrogate_is_refused_without_traceback(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        held_open(tmp_path, monkeypatch, capsys)
+        code, out = disposition(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            [
+                {
+                    "address": "m.py@b1",
+                    "answer": "recast",
+                    "prose": "# caf\ud83d",
+                    "reason": "r",
+                }
+            ],
+        )
+        assert code == report.BROKEN, out
+        assert "`prose`" in out and "surrogate" in out
+        assert "Traceback" not in out
+        assert not (tmp_path / "final.json").exists()
+
+    @pytest.mark.parametrize("field", ["address", "side", "prose", "reason", "to"])
+    def test_read_disposition_refuses_lone_surrogate_in_any_text_field(self, field):
+        from comment_review.desk.proof.disposition import read_disposition
+
+        entry = {
+            "address": "m.py@b1",
+            "answer": "recast",
+            "side": "copy-chief",
+            "prose": "# ok",
+            "reason": "r",
+            "to": "m.py@b2",
+        }
+        entry[field] = "x\ud83d"
+        got, why = read_disposition("ruling 1", entry)
+        assert got is None
+        assert any(f"`{field}`" in one and "surrogate" in one for one in why), why
+
+    def test_an_address_holding_a_lone_surrogate_exits_broken_without_traceback(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        import subprocess
+        import sys
+
+        from conftest import SRC
+
+        held_open(tmp_path, monkeypatch, capsys)
+        rulings_path = tmp_path / "dispositions.json"
+        rulings_path.write_text(
+            json.dumps(
+                [
+                    {
+                        "address": "m.py@b1\ud83d",
+                        "answer": "recast",
+                        "prose": "# ok",
+                        "reason": "r",
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SRC / "comment-review.py"),
+                "disposition",
+                "--proof",
+                str(tmp_path / "proof1.json"),
+                "--dispositions",
+                str(rulings_path),
+                "--proof-out",
+                str(tmp_path / "final.json"),
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        combined = proc.stdout + proc.stderr
+        assert proc.returncode == report.BROKEN, combined
+        assert "m.py@b1\\ud83d" in combined, combined
+        assert "`address`" in combined and "surrogate" in combined
+        assert "Traceback" not in combined
+        assert "UnicodeEncodeError" not in combined
+        assert not (tmp_path / "final.json").exists()
+
+    def test_report_printers_escape_lone_surrogates_on_utf8_streams(self, monkeypatch):
+        import io
+        import sys
+
+        from comment_review.desk import report as events
+
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="utf-8")
+        monkeypatch.setattr(sys, "stdout", stream)
+        monkeypatch.setattr(sys, "stderr", stream)
+        report.print_report([events.Refused("copy-chief", "m.py@b1\ud83d", ("bad",))])
+        assert report.refused(["caf\u00e9\ud83d"]) == report.UNREADABLE
+        stream.flush()
+        printed = buf.getvalue().decode("utf-8")
+        assert "\\ud83d" in printed
+        assert "caf\u00e9\\ud83d" in printed
+
 
 class TestTheGateSeesIt:
     def test_cap_is_in_COMMANDS(self):

@@ -49,11 +49,22 @@ gather and the write, so the sha is read from the docket. A sha taken from the
 file at write time would ask whether the file equals itself, which cannot fail.
 """
 
+import posixpath
 from dataclasses import dataclass, field
 
 from comment_review import constants
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.context_io import context_from_wire, context_to_wire
+
+
+def canonical_schedule_path(path: str) -> str:
+    """Lexical duplicate-page key for a schedule path, preserving `path` itself.
+
+    `Schedule.path` keeps its original spelling so `flows.proof_setter` still
+    sees segments such as `..` through `can_escape`. This key folds separator,
+    dot-segment, repeated-slash, and case differences without touching disk.
+    """
+    return posixpath.normpath(path.replace("\\", "/")).casefold()
 
 
 def _not_a(where: str, noun: str, value: object) -> str:
@@ -108,6 +119,11 @@ class Alteration:
         cue = checked.get("cue")
         if not isinstance(cue, str) or not cue:
             return None, [f"{where}: every alteration needs a `cue`"]
+        if constants.holds_surrogate(cue):
+            return None, [
+                f"{where}: `cue` holds a lone UTF-16 surrogate and cannot be encoded"
+                " as UTF-8"
+            ]
         if "text" not in checked:
             return None, [f"{where}@{cue}: an alteration needs `text` (null deletes)"]
         anchor = checked.get("anchor")
@@ -116,6 +132,11 @@ class Alteration:
                 f"{where}@{cue}: an anchor must be text or absent, not"
                 f" {type(anchor).__name__}"
             ]
+        if anchor is not None and constants.holds_surrogate(anchor):
+            return None, [
+                f"{where}@{cue}: `anchor` holds a lone UTF-16 surrogate and cannot be"
+                " encoded as UTF-8"
+            ]
         text = checked["text"]
         if text is None:
             return cls(cue=cue, text=None, anchor=anchor), []
@@ -123,6 +144,11 @@ class Alteration:
             return None, [
                 f"{where}@{cue}: a replacement must be text or null, not"
                 f" {type(text).__name__}"
+            ]
+        if constants.holds_surrogate(text):
+            return None, [
+                f"{where}@{cue}: alteration text holds a lone UTF-16 surrogate and"
+                " cannot be encoded as UTF-8"
             ]
         if not constants.holds_text(text):
             return None, [
@@ -192,15 +218,30 @@ class Schedule:
         path = data.get("path")
         if not isinstance(path, str) or not path:
             return None, [f"{where}: every page needs a `path`, as the repo names it"]
+        if constants.holds_surrogate(path):
+            return None, [
+                f"{where}: `path` holds a lone UTF-16 surrogate and cannot be encoded"
+                " as UTF-8"
+            ]
         problems: list[str] = []
         reading, why = context_from_wire(path, data.get("reading"))
         problems.extend(why)
         sha = data.get("sha")
         if not isinstance(sha, str) or not sha:
             problems.append(f"{path}: every page needs the `sha` it was read at")
+        elif constants.holds_surrogate(sha):
+            problems.append(
+                f"{path}: `sha` holds a lone UTF-16 surrogate and cannot be encoded"
+                " as UTF-8"
+            )
         raw_role = data.get("role")
         if raw_role is not None and (not isinstance(raw_role, str) or not raw_role):
             problems.append(f"{path}: `role`, when present, must be a non-empty string")
+        elif raw_role is not None and constants.holds_surrogate(raw_role):
+            problems.append(
+                f"{path}: `role` holds a lone UTF-16 surrogate and cannot be encoded"
+                " as UTF-8"
+            )
         raw = data.get("alterations")
         if not isinstance(raw, list) or not raw:
             problems.append(f"{path}: `alterations` must be a non-empty list")
@@ -355,10 +396,11 @@ class Docket:
             if got is None:
                 problems += why
                 continue
-            if got.path in seen:
+            key = canonical_schedule_path(got.path)
+            if key in seen:
                 problems.append(f"{got.path}: two schedules for one page")
                 continue
-            seen.add(got.path)
+            seen.add(key)
             schedules.append(got)
         if problems:
             return None, problems

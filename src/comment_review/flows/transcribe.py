@@ -262,22 +262,20 @@ def docket_of(copy: EditCopy, repo: Path) -> Docket:
 
     Raises:
         CannotAdmit: a page identity the copy claims will not admit.
-        CannotTranscribe: `flows.verify.admit` refuses the copy or holds a
-            human query, or an edited page is unreadable.
+        CannotTranscribe: `flows.verify.admit` refuses the copy, or an edited
+            page is unreadable.
     """
     # The copy is admitted as `collate` admits one, given no binder: nothing
-    # is required of it, so a partial draft transcribes. A human question is
-    # refused, as nothing answers it here; no answers file is given, so a
-    # change to the file's matter is drafted as filed, and `collate` asks it.
+    # is required of it, so a partial draft transcribes. A human question
+    # proposes no text and is left out of the trial fold, so it does not
+    # stop a draft; no answers file is given, so a change to the file's
+    # matter is drafted as filed, and `collate` asks it.
     admission = admit([copy], repo)
     if admission.unadmitted:
         raise CannotAdmit(tuple(one.message for one in admission.unadmitted))
     refused = [
         events.refusal_line(one.role, one.address or "(the copy)", one.message)
         for one in admission.problems
-    ]
-    refused += [
-        f"{query.role} {query.at}: {query.question}" for query, _ in admission.asks
     ]
     if refused or admission.fold is None:
         raise CannotTranscribe(tuple(refused))

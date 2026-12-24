@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Any, ClassVar, Self
 
+from comment_review import constants
 from comment_review.desk.proof.mark import QUERY_SHAPES, Shape, as_text, filled
 from comment_review.desk.proof.source import problems as source_entry_problems
 
@@ -125,6 +126,7 @@ class Answer:
         if question not in cls.asked:
             return None, [not_an_answer(where, cls.name, question)]
         address = as_text(data.get("address"))
+        anchor = as_text(data.get("anchor"))
         reason = as_text(data.get("reason"))
         change = as_text(data.get("change"))
         given = data.get("claim")
@@ -132,6 +134,24 @@ class Answer:
         listed = data.get("sources")
         sources = tuple(listed) if isinstance(listed, list) else ()
         out: list[str] = []
+        for key, value in (
+            ("address", address),
+            ("anchor", anchor),
+            ("reason", reason),
+            ("change", change),
+        ):
+            if constants.holds_surrogate(value):
+                out.append(
+                    f"{where}: `{key}` holds a lone UTF-16 surrogate and cannot be"
+                    " encoded as UTF-8"
+                )
+        for key in cls.claim_all:
+            value = claim.get(key)
+            if isinstance(value, str) and constants.holds_surrogate(value):
+                out.append(
+                    f"{where}: `claim.{key}` holds a lone UTF-16 surrogate and cannot"
+                    " be encoded as UTF-8"
+                )
         if not filled(address):
             out.append(f"{where}: {cls.name} needs the `address`")
         if not filled(reason):
@@ -152,7 +172,7 @@ class Answer:
         return (
             cls(
                 address=address,
-                anchor=as_text(data.get("anchor")),
+                anchor=anchor,
                 question=question,
                 reason=reason,
                 sources=sources,

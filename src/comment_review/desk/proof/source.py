@@ -2,6 +2,8 @@
 
 from typing import NotRequired, TypedDict, cast
 
+from comment_review import constants
+
 REQUIRED = ("cite", "verbatim")
 OPTIONAL = ("ran",)
 
@@ -40,6 +42,20 @@ def entry_problems(
         value = source.get(key)
         if not isinstance(value, str) or not value.strip():
             out.append(f"{where} needs `{key}`")
+        elif constants.holds_surrogate(value):
+            out.append(
+                f"{where}: `{key}` holds a lone UTF-16 surrogate and cannot be"
+                " encoded as UTF-8"
+            )
+    for key in OPTIONAL:
+        if key not in source:
+            continue
+        value = source.get(key)
+        if isinstance(value, str) and constants.holds_surrogate(value):
+            out.append(
+                f"{where}: `{key}` holds a lone UTF-16 surrogate and cannot be"
+                " encoded as UTF-8"
+            )
     return out
 
 

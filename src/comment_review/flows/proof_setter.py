@@ -48,7 +48,12 @@ from typing import NamedTuple
 
 from comment_review import constants
 from comment_review.binder.page import Page
-from comment_review.docket.docket import Alteration, Docket, Schedule
+from comment_review.docket.docket import (
+    Alteration,
+    Docket,
+    Schedule,
+    canonical_schedule_path,
+)
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.source import source_from_text, source_of
@@ -211,9 +216,10 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
         ]
     seen: set[str] = set()
     for schedule in schedules:
-        if schedule.path in seen:
+        key = canonical_schedule_path(schedule.path)
+        if key in seen:
             return [], [Refusal("verify", schedule.path, "two schedules for one page")]
-        seen.add(schedule.path)
+        seen.add(key)
     into.mkdir(parents=True, exist_ok=True)
     drafted: list[Drafted] = []
     refusals: list[Refusal] = []
@@ -223,6 +229,7 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
     # that refused. `_one` records the directories it is about to create into
     # this set, and `_discard` removes nothing that is not in it.
     created: set[Path] = set()
+    drafted_targets: set[Path] = set()
 
     # !! NOTHING RESOLVES A PATH HERE ANY MORE. The flat docket keyed by the
     # FLATTENED path an address carries -- `pkg:a:util.py` -- so `run` read the
@@ -236,6 +243,7 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
                 repo,
                 into,
                 created,
+                drafted_targets,
             )
         except Exception:
             # !! THE CLEANUP COVERS AN EXCEPTION, NOT ONLY A REFUSAL. Measured
@@ -341,11 +349,23 @@ def _discard(draft: Path, created: set[Path]) -> None:
         parent = parent.parent
 
 
+def _already_drafted(target: Path, drafted_targets: set[Path]) -> bool:
+    """Whether this resolved target was already drafted in this run."""
+    folded_target = str(target).casefold()
+    for prev in drafted_targets:
+        if str(prev).casefold() == folded_target:
+            return True
+        if target.exists() and prev.exists() and target.samefile(prev):
+            return True
+    return False
+
+
 def _one(
     schedule: Schedule,
     repo: Path,
     into: Path,
     created: set[Path],
+    drafted_targets: set[Path] | None = None,
 ) -> tuple[Drafted | None, Refusal | None]:
     """One page through every step, or the first step that refused."""
     rel, recorded = schedule.path, schedule.sha
@@ -451,6 +471,10 @@ def _one(
         return None, Refusal(
             "draft", rel, "would be written outside the draft directory"
         )
+    if drafted_targets is not None and _already_drafted(target, drafted_targets):
+        return None, Refusal(
+            "draft", rel, "this target was already drafted in this run"
+        )
     # !! WHAT THE WRITE IS ABOUT TO MAKE, RECORDED BEFORE IT MAKES IT.
     # `machine.repo.write_raw` mkdirs with `parents=True`, so this is the last
     # moment at which "did this directory exist already" can be asked.
@@ -502,6 +526,8 @@ def _one(
     if unproven is not None:
         _discard(target, created)
         return None, unproven
+    if drafted_targets is not None:
+        drafted_targets.add(target)
     cues = (cue_of(was.address).cue for was, _ in approved)
     documented = tuple(sorted(c for c in cues if Series.of(c) is Series.DECLARED))
     return Drafted(rel, target, page.sha, documented), None

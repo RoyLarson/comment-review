@@ -35,6 +35,14 @@ BYTE_ORDER_MARK = "\N{ZERO WIDTH NO-BREAK SPACE}"
 #: The error code of a replacement that holds no text.
 EMPTY_PATCH = "empty-patch"
 
+#: Unpaired UTF-16 surrogate code points, which UTF-8 cannot encode.
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def holds_surrogate(text: str) -> bool:
+    """Whether `text` holds an unpaired UTF-16 surrogate code point."""
+    return _SURROGATE.search(text) is not None
+
 
 def holds_text(text: str) -> bool:
     """Whether any character is left once this text's white space is removed."""

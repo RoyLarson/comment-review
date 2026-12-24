@@ -14,7 +14,9 @@ Not a command: `__main__.Command` does not name it.
 
 import sys
 from pathlib import Path
+from typing import TextIO
 
+from comment_review import constants
 from comment_review.desk import report as events
 from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.move import Placement
@@ -36,10 +38,17 @@ ASKS_THE_HUMAN = 5
 NOT_RETURNED = 6
 
 
+def _safe_print(line: str, *, file: TextIO | None = None) -> None:
+    """Print `line`, escaping unpaired UTF-16 surrogates so encoding cannot fail."""
+    if constants.holds_surrogate(line):
+        line = line.encode("utf-8", "backslashreplace").decode("utf-8")
+    print(line, file=file)
+
+
 def refused(why: list[str]) -> int:
     """A file that is not what it says: every reason on stderr, `UNREADABLE`."""
     for line in why:
-        print(line, file=sys.stderr)
+        _safe_print(line, file=sys.stderr)
     return UNREADABLE
 
 
@@ -119,14 +128,14 @@ def print_report(out: list) -> None:
     """
     for event in out:
         for line in lines(event):
-            print(line)
+            _safe_print(line)
     advised = [one for one in out if isinstance(one, events.Advised)]
     if advised:
         print(FOR_THE_CHIEF)
         for one in advised:
             where = one.address or "(the copy)"
             for note in one.notes:
-                print(f"{one.role} {where}: {note}")
+                _safe_print(f"{one.role} {where}: {note}")
 
 
 def code_for(out: list) -> int:
