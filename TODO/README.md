@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (98)
+### open  (97)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -279,7 +279,6 @@ that changed a published name or rule:
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 0/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [out-of-scope-move-blocks-next-stage](out-of-scope-move-blocks-next-stage.md) | backend | -- | 0/2 | A move into an out-of-scope file blocks the next stage from opening |
-| [multi-harness-instructions](multi-harness-instructions.md) | systems | -- | 0/8 | Initialize multi-harness instructions for Antigravity and Codex |
 
 ### in-progress  (10)
 
@@ -562,3 +561,4 @@ the reason is inside the file.
 | [compact-can-buy-lines-with-width](completed/compact-can-buy-lines-with-width.md) | 10 finished, 1 superseded |
 | [prove-unchanged-compares-raw-line-endings](completed/prove-unchanged-compares-raw-line-endings.md) | 1 finished, 1 superseded |
 | [instructions-load-by-scope](completed/instructions-load-by-scope.md) | 12 finished |
+| [multi-harness-instructions](completed/multi-harness-instructions.md) | 8 finished |

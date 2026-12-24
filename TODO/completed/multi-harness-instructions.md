@@ -1,8 +1,8 @@
 # Initialize multi-harness instructions for Antigravity and Codex
 
 ```
-Status:   open
-Progress: 0 of 8 tasks closed
+Status:   closed
+Progress: 8 of 8 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-24 (guidance review 2026-12-24)
@@ -26,19 +26,27 @@ ownership updated to match.
 
 ## Tasks
 
-- [ ] T1 | Move the shared repository manual into AGENTS.md
+- [x] T1 | AGENTS.md holds the shared manual (16441 bytes, CRLF, ASCII); codex prompt-input loads it | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Move
+      the shared repository manual into AGENTS.md
         > 2026-12-24 Check: AGENTS.md holds the manual; codex prompt-input loads it
-- [ ] T2 | Repoint CLAUDE.md at the resident instruction files
+- [x] T2 | CLAUDE.md imports AGENTS.md, docs/conventions.md, and docs/lanes.md | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Repoint
+      CLAUDE.md at the resident instruction files
         > 2026-12-24 Check: CLAUDE.md imports AGENTS.md, conventions.md, lanes.md
-- [ ] T3 | Add GEMINI.md for Antigravity resident instruction loading
+- [x] T3 | GEMINI.md expands conventions.md and lanes.md (11742 bytes < 24000) | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Add
+      GEMINI.md for Antigravity resident instruction loading
         > 2026-12-24 Check: GEMINI.md expands conventions.md, lanes.md under 24 KB
-- [ ] T4 | Move cut-a-release into .agents/skills
+- [x] T4 | cut-a-release moved to .agents/skills/cut-a-release/SKILL.md; codex prompt-input discovers it | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Move
+      cut-a-release into .agents/skills
         > 2026-12-24 Check: codex debug prompt-input discovers cut-a-release
-- [ ] T5 | Point .claude/skills/cut-a-release at .agents/skills
+- [x] T5 | .claude/skills/cut-a-release/SKILL.md delegates via @../../../.agents/skills/cut-a-release/SKILL.md | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Point
+      .claude/skills/cut-a-release at .agents/skills
         > 2026-12-24 Check: .claude/skills/cut-a-release/SKILL.md imports .agents copy
-- [ ] T6 | Update .gitignore for .agents/skills entries
+- [x] T6 | git check-ignore matches .agents/skills scratch and keeps cut-a-release tracked | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Update
+      .gitignore for .agents/skills entries
         > 2026-12-24 Check: git check-ignore covers .agents/skills scratch
-- [ ] T7 | Ignore local .codex state in .gitignore
+- [x] T7 | git check-ignore matches .codex/config.toml | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Ignore
+      local .codex state in .gitignore
         > 2026-12-24 Check: git check-ignore matches .codex/
-- [ ] T8 | Add AGENTS.md, GEMINI.md to the repo-wide row in docs/lanes.md
+- [x] T8 | docs/lanes.md lists AGENTS.md, CLAUDE.md, and GEMINI.md on the repo-wide row | ab8bf9ee1c5623b0ea0563b2340e7c2be611eb33 | Add
+      AGENTS.md, GEMINI.md to the repo-wide row in docs/lanes.md
         > 2026-12-24 Check: docs/lanes.md lists AGENTS.md, CLAUDE.md, GEMINI.md
