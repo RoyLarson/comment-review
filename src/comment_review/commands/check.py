@@ -234,15 +234,15 @@ def _check_answers(
     answers, problems = answers_of(
         role, sent, slots_of(loaded, role), _never_sent, _root_of(repo, sent), cache
     )
+    given = {role: answers}
+    approvals, declined = corrections_in_answers(given, human)
+    problems += declined
     for one in problems:
         where = one.address or "(the batch)"
         print(refusal_line(one.role, where, one.message))
-    given = {role: answers}
     asked = _asks_the_human(answered(queries_in_answers(given), list(human)))
     # As the turn asks them: `corrections_in_answers` already left out the answered.
-    asked += _asks_the_human(
-        [(query, None) for query in corrections_in_answers(given, human)]
-    )
+    asked += _asks_the_human([(query, None) for query in approvals])
     print(
         f"{path}: {len(answers)} answered, {len(problems)} the fold would refuse,"
         f" {asked} question(s) for the human"
@@ -290,9 +290,8 @@ def main() -> int:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question"
-        " (Process 198); with it, a human question it answers is named with"
-        " the answer",
+        help="the human's answers file, TOML, one [[answer]] per question;"
+        " with it, a human question it answers is named with the answer",
     )
     args = ap.parse_args()
 

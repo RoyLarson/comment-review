@@ -66,10 +66,9 @@ def _collated(tmp_path: Path, at_f0: dict):
         if wire["role"] in at_f0:
             wire["sheets"][0]["marks"].append(at_f0[wire["role"]])
     copies = [returned(wire) for wire in wires]
-    approved = tuple(
-        HumanAnswer(q.role, q.at, q.question, "yes")
-        for q in corrections_to_matter(copies, ())
-    )
+    queries, declined = corrections_to_matter(copies, ())
+    assert declined == []
+    approved = tuple(HumanAnswer(q.role, q.at, q.question, "yes") for q in queries)
     out, result = handle(CopiesReturned("4c", copies, binder, root, None, approved))
     assert result is not None, out
     return root, result.proof, result.batch
@@ -89,9 +88,10 @@ def test_check_reports_pending_matter_approval(tmp_path, monkeypatch, capsys):
     args = ("--edit-copy", str(copy_path), "--binder", str(binder_path))
     code, out = run_command(monkeypatch, capsys, check_command, *args)
     assert code == report.ASKS_THE_HUMAN, out
-    assert "approve this correct to the file's matter" in out
+    ([question], declined) = corrections_to_matter([returned(copy)], ())
+    assert declined == []
+    assert question.question in out
 
-    (question,) = corrections_to_matter([returned(copy)], ())
     human_path = tmp_path / "human.toml"
     human_path.write_text(
         f'[[answer]]\nrole = "{question.role}"\nat = "{question.at}"\n'
@@ -102,6 +102,17 @@ def test_check_reports_pending_matter_approval(tmp_path, monkeypatch, capsys):
         monkeypatch, capsys, check_command, *args, "--human", str(human_path)
     )
     assert code == report.OK, out
+
+    human_path.write_text(
+        f'[[answer]]\nrole = "{question.role}"\nat = "{question.at}"\n'
+        f'question = {json.dumps(question.question)}\nanswer = "no"\n',
+        encoding="utf-8",
+    )
+    code, out = run_command(
+        monkeypatch, capsys, check_command, *args, "--human", str(human_path)
+    )
+    assert code == report.BROKEN, out
+    assert "the human declined this matter change ('no') -- withdraw it" in out
 
 
 def _asked(out) -> list[tuple[str, str, str]]:
@@ -142,19 +153,18 @@ def test_a_rewriting_answer_at_an_f_place_asks_the_human(tmp_path):
     root, proof, _batch = _contested(tmp_path)
     out, result = handle(AnswersReturned(proof, _turn_answers("stated"), root))
     assert result is None
-    assert _asked(out) == [
-        (
-            "function-context",
-            F0,
-            "approve this correct to the file's matter: stated",
-        )
-    ]
+    [(role, at, asked)] = _asked(out)
+    assert (role, at) == ("function-context", F0)
+    assert asked.startswith("approve this correct [")
+    assert asked.endswith("] to the file's matter: stated")
 
 
 def test_check_answers_asks_for_a_rewriting_answer_at_an_f_place(
     tmp_path, monkeypatch, capsys
 ):
-    root, _proof, batch = _contested(tmp_path)
+    root, proof, batch = _contested(tmp_path)
+    paused, _ = handle(AnswersReturned(proof, _turn_answers("stated"), root))
+    [(_, _, asked)] = _asked(paused)
     sent = tmp_path / "batch.json"
     sent.write_text(json.dumps(batch), encoding="utf-8")
     role = "function-context"
@@ -165,17 +175,33 @@ def test_check_answers_asks_for_a_rewriting_answer_at_an_f_place(
         monkeypatch, capsys, check_command, *args, "--repo", str(root)
     )
     assert code == report.ASKS_THE_HUMAN, out
-    assert "approve this correct to the file's matter: stated" in out
+    assert asked in out
+
+    human_path = tmp_path / "human.toml"
+    human_path.write_text(
+        f'[[answer]]\nrole = "{role}"\nat = "{F0}"\n'
+        f'question = {json.dumps(asked)}\nanswer = "no"\n',
+        encoding="utf-8",
+    )
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        check_command,
+        *args,
+        "--repo",
+        str(root),
+        "--human",
+        str(human_path),
+    )
+    assert code == report.BROKEN, out
+    assert "the human declined this matter change ('no') -- withdraw it" in out
 
 
 def test_an_approved_rewriting_answer_at_an_f_place_folds(tmp_path):
     root, proof, _batch = _contested(tmp_path)
-    yes = HumanAnswer(
-        "function-context",
-        F0,
-        "approve this correct to the file's matter: stated",
-        "yes",
-    )
+    paused, _ = handle(AnswersReturned(proof, _turn_answers("stated"), root))
+    [(_, _, asked)] = _asked(paused)
+    yes = HumanAnswer("function-context", F0, asked, "yes")
     out, result = handle(AnswersReturned(proof, _turn_answers("stated"), root, (yes,)))
     assert result is not None, out
     assert _asked(out) == []
@@ -215,16 +241,18 @@ RULING = {"address": F0, "answer": "recast", "prose": RECAST, "reason": "the she
 def test_a_recast_at_an_f_place_asks_the_human(tmp_path):
     out, result = handle(DispositionsWritten(_settled(tmp_path), [RULING]))
     assert result is None
-    assert _asked(out) == [
-        ("copy-chief", F0, "approve this recast to the file's matter: the sheet")
-    ]
+    [(role, at, asked)] = _asked(out)
+    assert (role, at) == ("copy-chief", F0)
+    assert asked.startswith("approve this recast [")
+    assert asked.endswith("] to the file's matter: the sheet")
 
 
 def test_an_approved_recast_at_an_f_place_closes(tmp_path):
-    yes = HumanAnswer(
-        "copy-chief", F0, "approve this recast to the file's matter: the sheet", "yes"
-    )
-    out, result = handle(DispositionsWritten(_settled(tmp_path), [RULING], (yes,)))
+    settled = _settled(tmp_path)
+    paused, _ = handle(DispositionsWritten(settled, [RULING]))
+    [(_, _, asked)] = _asked(paused)
+    yes = HumanAnswer("copy-chief", F0, asked, "yes")
+    out, result = handle(DispositionsWritten(settled, [RULING], (yes,)))
     assert result is not None, out
     (place,) = [p for p in result.proof.places if p.address == F0]
     assert place.text == RECAST
@@ -233,8 +261,11 @@ def test_an_approved_recast_at_an_f_place_closes(tmp_path):
 def test_the_disposition_command_takes_the_approval_with_human(
     tmp_path, monkeypatch, capsys
 ):
+    settled = _settled(tmp_path)
+    paused, _ = handle(DispositionsWritten(settled, [RULING]))
+    [(_, _, asked)] = _asked(paused)
     proof = tmp_path / "proof.json"
-    save_proof(proof, _settled(tmp_path))
+    save_proof(proof, settled)
     rulings = tmp_path / "rulings.json"
     rulings.write_text(json.dumps([RULING]), encoding="utf-8")
     flags = [
@@ -251,8 +282,19 @@ def test_the_disposition_command_takes_the_approval_with_human(
     human = tmp_path / "human.toml"
     human.write_text(
         '[[answer]]\nrole = "copy-chief"\nat = "m.py@f0"\n'
-        'question = "approve this recast to the file\'s matter: the sheet"\n'
-        'answer = "yes"\n',
+        f'question = {json.dumps(asked)}\nanswer = "no"\n',
+        encoding="utf-8",
+    )
+    code, out = run_command(
+        monkeypatch, capsys, disposition_command, *flags, "--human", str(human)
+    )
+    assert code == report.BROKEN, out
+    assert "the human declined this matter change ('no') -- withdraw it" in out
+    assert not (tmp_path / "final.json").exists()
+
+    human.write_text(
+        '[[answer]]\nrole = "copy-chief"\nat = "m.py@f0"\n'
+        f'question = {json.dumps(asked)}\nanswer = "yes"\n',
         encoding="utf-8",
     )
     code, out = run_command(

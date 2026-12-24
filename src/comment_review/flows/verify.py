@@ -174,7 +174,8 @@ def admit(
         problems += _stage_problems(row, copies)
     queries = queries_in_copies(copies)
     asks = answered(queries, list(human))
-    approvals = corrections_to_matter(copies, human)
+    approvals, declined = corrections_to_matter(copies, human)
+    problems += declined
 
     # The trial fold. A human query is left out of it, since the fold refuses
     # one; with no queries the copies are folded as they are, so a commit's

@@ -317,7 +317,9 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
         problems += why
         given[role] = answers
     asks = _asks(queries_in_answers(given), message.human)
-    asks += _asks(corrections_in_answers(given, message.human), ())
+    approvals, declined = corrections_in_answers(given, message.human)
+    problems += declined
+    asks += _asks(approvals, ())
     if problems or asks:
         return _rolled_back(problems, asks)
     for role, answers in given.items():
@@ -466,7 +468,9 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                     f"{', '.join(put_to(asked(place)))}",
                 )
             )
-    asks = _asks(corrections_in_rulings(applied, message.human), ())
+    approvals, declined = corrections_in_rulings(applied, message.human)
+    problems += declined
+    asks = _asks(approvals, ())
     if problems or asks:
         return _rolled_back(problems, asks)
     turn = turn_of(message.proof)

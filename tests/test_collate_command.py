@@ -1,6 +1,6 @@
 """The `collate` command's exit codes and its report.
 
-! IT RUNS `main()` IN-PROCESS with a built argv, not a subprocess -- the same
+! It runs `main()` in-process with a built argv, not a subprocess -- the same
 way the rest of this suite asks a question it can ask directly.
 """
 
@@ -224,7 +224,7 @@ class TestTheDroppedList:
     under its own heading in the report, carries no exit code of its own, and
     settles the place it is about.
 
-    ! IT IS THE `correct` ROW'S `notes` RULE NOW, reported as an `Advised`
+    ! It is the `correct` row's `notes` rule now, reported as an `Advised`
     event rather than as a fourth list beside the fold's own. The heading and the
     sentence a reader sees are the ones `#163` landed.
 
@@ -417,12 +417,12 @@ class TestExitCodes:
     def test_escalation_beats_composition_when_both_are_present(
         self, tmp_path, monkeypatch, capsys
     ):
-        """Proves the ORDER `main` checks, not just its result: the escalation
+        """Proves the order `main` checks, not just its result: the escalation
         branch of `_code_for` sits before the composition branch, so a run
         holding both reports 4, never 3.
 
-        !! DRIVEN THROUGH THE REAL FOLD, not a hand-built event list -- a
-        stage CAN produce both at once, on two different addresses of one
+        !! Driven through the real fold, not a hand-built event list -- a
+        stage can produce both at once, on two different addresses of one
         page: at `m.py@b1` two `correct` marks replace the same clause with
         different text, which composes into nothing and contests; at
         `m.py@b2` two `correct` marks touch clauses the other left alone,
@@ -464,7 +464,7 @@ class TestExitCodes:
         monkeypatch.setattr("sys.argv", argv)
         code = command.main()
         out = capsys.readouterr().out
-        # ! BOTH OUTCOMES REACHED, so a failure of this precondition (rather
+        # ! Both outcomes reached, so a failure of this precondition (rather
         # than of the order itself) is distinguishable from the real claim.
         assert "contested m.py@b1" in out
         assert "composed m.py@b2" in out
@@ -497,14 +497,14 @@ class TestExitCodes:
         """The CLI's answer to a copy that names no role: exit 1, say so,
         write nothing.
 
-        !! THE DOOR MOVED TWICE AND THIS TEST DID NOT. It was written against
+        !! The door moved twice and this test did not. It was written against
         `desk.collator.UnnamedRole`, raised by `places()` inside `collate` --
         `problems_in` also reported a missing `role`, but nothing branched on
         that before the proof was assembled and folded, so a role-less copy reached
         `places()` and the raise aborted `collate` before it could return a
         a report at all. Then `P21` made the envelope parse report it as a
-        `Problem` first, and `P42` deleted `UnnamedRole` outright. ! WHAT THE
-        TEST ASSERTS -- the exit code, the reason on the reader's screen, and
+        `Problem` first, and `P42` deleted `UnnamedRole` outright. ! What the
+        test asserts -- the exit code, the reason on the reader's screen, and
         no proof on disk -- is the same claim through all three, which is
         why it is a CLI test and not a test of whichever door is current.
         """
@@ -529,11 +529,11 @@ class TestExitCodes:
         code = command.main()
         out = capsys.readouterr()
         assert code == 1
-        # !! IT MOVED FROM stderr TO stdout ON 2026-08-31, and the exit code did
+        # !! It moved from stderr to stdout on 2026-08-31, and the exit code did
         # not. The envelope parse reports a copy with no `role` as a `Problem`
         # rather than letting a raise carry it -- `P21`, `decision-log.md
         # Process: #57`. A refusal that raises empties the report for every
-        # OTHER role, which is what the report path fixes.
+        # other role, which is what the report path fixes.
         assert "role" in out.out.lower()
         assert not (tmp_path / "proof.json").exists()
 
@@ -593,7 +593,7 @@ class TestExitCodes:
     def test_every_copys_findings_are_printed_not_just_the_first(
         self, tmp_path, monkeypatch, capsys
     ):
-        """Every role's findings are printed, by RUNNING the real CLI: one
+        """Every role's findings are printed, by running the real CLI: one
         role's refusal must not block routing for every other role, so the
         errors stack and each can be fixed or sent back to the role that owes
         it. Two broken marks, one per role: each role must read its own line.
@@ -666,8 +666,8 @@ class TestExitCodes:
         """A role whose copy does not carry every address it was handed is
         named by the addresses it is missing, and the round rolls back.
 
-        !! IT EXITED 6 AND WROTE THE CHIEF UNTIL THE FOLD BECAME A UNIT OF
-        WORK, on `Process: #63` -- a missing answer ROUTES and does not VOID
+        !! It exited 6 and wrote the chief until the fold became a unit of
+        work, on `Process: #63` -- a missing answer routes and does not void
         the round. The routing is unchanged: the line still names the role and
         every address it owes. What changed is that a fold commits every place
         or none, so the places that did come back are not settled over a
@@ -699,18 +699,18 @@ class TestExitCodes:
         assert "missing m.py@b5" in out
         assert not out_path.exists()
 
-    def test_AN_ADDRESS_LESS_ENTRY_NAMES_ITS_PAGE_rather_than_the_whole_copy(
+    def test_an_address_less_entry_names_its_page_rather_than_the_whole_copy(
         self, tmp_path, monkeypatch, capsys
     ):
-        """`(the copy)` MEANS ONE THING, and meant two until 2026-09-01.
+        """`(the copy)` means one thing, and meant two until 2026-09-01.
 
-        !! MEASURED: a bare string in `marks` printed `block-context (the copy):
+        !! Measured: a bare string in `marks` printed `block-context (the copy):
         this mark: a mark must be an object`. That rendering means *this finding
         is about the whole document* -- a missing `role`, a bad `read_from`, a
         short shard -- and here it meant *we cannot tell you where*. Two facts,
         one label, and the one that needed a locator had none.
 
-        ! THE COVERAGE LINE IS THE OTHER MEANING and stays, which is what makes
+        ! The coverage line is the other meaning and stays, which is what makes
         this a distinction rather than a rename: both appear in this run.
         """
         binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": BASE})
@@ -735,32 +735,32 @@ class TestExitCodes:
         assert "(the copy): this mark" not in out
         assert "(the copy): a mark must be an object" not in out
 
-    def test_a_place_HANDED_TO_A_ROLE_AND_NOT_RULED_ON_is_named_and_refuses(
+    def test_a_place_handed_to_a_role_and_not_ruled_on_is_named_and_refuses(
         self, tmp_path, monkeypatch, capsys
     ):
-        """!! MEASURED 2026-09-01, AND IT EXITED `OK`. A role that keeps every
-        slot and fills ONE is complete by every check the command ran:
-        `_coverage_problems` asks whether the copy came BACK with the binder's
+        """!! Measured 2026-09-01, and it exited `OK`. A role that keeps every
+        slot and fills one is complete by every check the command ran:
+        `_coverage_problems` asks whether the copy came back with the binder's
         addresses, and an untouched slot still carries its address. So over a
         three-place binder with `module-context` ruling one, `got.problems` and
-        `got.coverage` were both EMPTY, a successful output was written, and stdout
+        `got.coverage` were both empty, a successful output was written, and stdout
         said `0 places resolved` -- **which is also what an all-`clean` round
         prints**. Nothing separated *everyone read it and had nothing to say*
         from *a role skipped two thirds of its work*.
 
-        ! THE OLD FOLD'S `unruled` HELD THE ANSWER THE WHOLE TIME: it computed
+        ! The old fold's `unruled` held the answer the whole time: it computed
         `{'module-context': ['m.py@b5', 'm.py@b7']}` and this command threw it
         away. That is why the fix is a report and a code, not a new check.
 
-        ! IT TOOK `COVERAGE` UNTIL THE FOLD BECAME A UNIT OF WORK, and takes
+        ! It took `COVERAGE` until the fold became a unit of work, and takes
         `BROKEN` now: a place nobody ruled on is a question the fold cannot
         answer, so it refuses the round rather than settling the rest around
         it. The line a task agent reads is word for word the one it was.
         """
         root = tmp_path / "repo"
         binder = a_real_binder_over(root, {"m.py@b1": BASE, "m.py@b5": BASE})
-        # ! ONE ROLE, ONE RULING, EVERY SLOT KEPT -- the shape `_keeping_only`
-        # cannot make, since that helper REMOVES the entry and this case needs
+        # ! One role, one ruling, every slot kept -- the shape `_keeping_only`
+        # cannot make, since that helper removes the entry and this case needs
         # it present and unfilled.
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         binder_path = tmp_path / "binder.json"
@@ -781,9 +781,9 @@ class TestExitCodes:
         out = capsys.readouterr().out
         assert code == report.BROKEN
         assert code != report.OK, "a silently short round used to exit 0"
-        # ! THE ADDRESS AND THE ROLE, so the task agent can send it back.
+        # ! The address and the role, so the task agent can send it back.
         assert "block-context m.py@b5: handed to this role and not ruled on" in out
-        # ! AND THE PLACE THAT *WAS* RULED ON IS NOT NAMED -- a report that
+        # ! And the place that *was* ruled on is not named -- a report that
         # listed every address would be a list nobody reads.
         assert "m.py@b1: handed to this role" not in out
         assert not out_path.exists()
@@ -799,8 +799,8 @@ class TestExitCodes:
         round rolls back and the contest is never reached: there is no round
         to carry it forward into.
 
-        !! IT EXITED `CARRIED_AND_UNRULED` (7) UNTIL THE FOLD BECAME A UNIT OF
-        WORK, which is what `Process: #112` asked for while a round could
+        !! It exited `CARRIED_AND_UNRULED` (7) until the fold became a unit of
+        work, which is what `Process: #112` asked for while a round could
         settle around a place a role still owed. It cannot now.
         """
         root = tmp_path / "repo"
@@ -1011,7 +1011,7 @@ class TestTheStateBetweenTurnsOnDisk:
             tmp_path, self.ONE, monkeypatch, capsys, "--proof-out", str(proof_path)
         )
         assert code == report.OK, out
-        # ! THE SUMMARY COUNTS THE PLACES BY WHAT THEY CAME TO. A bare place
+        # ! The summary counts the places by what they came to. A bare place
         # count says nothing a reader can act on, which is what it said for
         # one commit.
         assert "1 places -- 1 decided, 0 carried forward, 0 to come" in out
@@ -1062,7 +1062,7 @@ class TestTheStateBetweenTurnsOnDisk:
             (slot,) = slots
             assert slot["address"] == "m.py@b1"
             assert slot["question"] == str(Question.ESCALATION)
-            # ! EVERY SIDE ON EVERY SLOT, so a role reads the text it is being
+            # ! Every side on every slot, so a role reads the text it is being
             # asked about beside its own.
             assert slot["sides"] == {
                 "block-context": "# a\n",
@@ -1245,13 +1245,21 @@ class TestACorrectionToTheMatterAsksTheHuman:
         assert "m.py@f0" in out
         assert not (tmp_path / "proof.json").exists()
 
-    ASKED = "approve this add to the file's matter: written for the mark helpers (add)"
+    @classmethod
+    def _asked_question(cls) -> str:
+        import hashlib
 
-    def _human(self, tmp_path, question):
+        digest = hashlib.sha256(cls._add()["raw_text"].encode("utf-8")).hexdigest()[:12]
+        return (
+            f"approve this add [{digest}] to the file's matter:"
+            " written for the mark helpers (add)"
+        )
+
+    def _human(self, tmp_path, question, answer="yes"):
         human = tmp_path / "human.toml"
         human.write_text(
             '[[answer]]\nrole = "ownership-context"\nat = "m.py@f0"\n'
-            f'question = "{question}"\nanswer = "yes"\n',
+            f'question = "{question}"\nanswer = "{answer}"\n',
             encoding="utf-8",
         )
         return str(human)
@@ -1280,8 +1288,23 @@ class TestACorrectionToTheMatterAsksTheHuman:
             monkeypatch,
             capsys,
             "--human",
-            self._human(tmp_path, self.ASKED),
+            self._human(tmp_path, self._asked_question()),
             appended=[self._add()],
         )
         assert code != report.ASKS_THE_HUMAN, out
         assert "file's matter" not in out
+
+    def test_a_declined_add_at_f0_exits_broken_until_withdrawn(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        code, out = run(
+            tmp_path,
+            self.MARKS,
+            monkeypatch,
+            capsys,
+            "--human",
+            self._human(tmp_path, self._asked_question(), answer="no"),
+            appended=[self._add()],
+        )
+        assert code == report.BROKEN, out
+        assert "the human declined this matter change ('no') -- withdraw it" in out
