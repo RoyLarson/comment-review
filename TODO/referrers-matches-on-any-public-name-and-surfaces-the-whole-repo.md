@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 6 of 9 tasks closed
+Progress: 9 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-17 (referrers.py's FIRST real exercise, the redacted_corpus
@@ -113,15 +113,18 @@ was expected to behave.
 - [-] T3 | #423: deferred with T1; reissued | 7660e4a7 | T3 -- Print what was
       dropped and why -- one line per dropped token with its count. Verify: the
       packet records the narrowing; no token is dropped silently.
-- [ ] T4 | T4 -- Say in `SKILL.md` what to do when referrers' output is too
-      large to hand over as-is. Verify: `SKILL.md` names a sanctioned response;
-      today it offers none.
-- [ ] T5 | T5 -- Require hand-selection of the referrers list to be RECORDED in
-      the stage-4 packet. Verify: `SKILL.md` says so, and the packet has a place
-      for it.
-- [ ] T6 | T6 -- Re-run referrers against the same 24 files and compare. Verify:
-      the two mirror docs still appear and the returned count is workable, taken
-      from the run.
+- [x] T4 | Sanctioned 3-tier referrers overflow narrowing in SKILL.md Stage 3 | b143f47c | T4
+      -- Say in `SKILL.md` what to do when referrers' output is too large to
+      hand over as-is. Verify: `SKILL.md` names a sanctioned response; today it
+      offers none.
+- [x] T5 | Required recording referrers selection counts and DROPPED in packet | b143f47c | T5
+      -- Require hand-selection of the referrers list to be RECORDED in the
+      stage-4 packet. Verify: `SKILL.md` says so, and the packet has a place for
+      it.
+- [-] T6 | External corpus absent by global-extraction; reissued as T10 | b143f47c | T6
+      -- Re-run referrers against the same 24 files and compare. Verify: the two
+      mirror docs still appear and the returned count is workable, taken from
+      the run.
 - [x] T7 | Tokens above run-derived 10% tracked-file threshold dropped | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Drop
       a token by its measured match count, with the threshold derived from the
       run
@@ -130,6 +133,9 @@ was expected to behave.
 - [x] T9 | Directory targets expanded via walk_files against --repo | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Resolve
       directory targets with walk_files in commands/referrers.py
         > 2026-12-24 Check: referrers --repo . src/comment_review harvests files
+- [ ] T10 | Measure referrers on 24 src/comment_review files with design mirror
+      docs
+        > 2026-12-24 2026-12-24: 587/1032 returned; 3 DROPPED; 4/4 design mirrors kept
 ## Related
 
 - [`ownership-is-read-first`](ownership-is-read-first-but-nothing-makes-it-so.md) -- carries the

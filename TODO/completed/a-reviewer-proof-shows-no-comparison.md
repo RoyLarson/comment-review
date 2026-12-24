@@ -1,8 +1,8 @@
 # A reviewer proof shows no comparison
 
 ```
-Status:   open
-Progress: 5 of 6 tasks closed
+Status:   closed
+Progress: 6 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-26 (Roy, 2026-11-26 run review)
@@ -87,6 +87,7 @@ composed text closely.
       the DiffMark view of each changed paragraph in proof
 - [x] T4 | Rendered per-page .diff3 views for composed paragraphs in proof | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Render
       the diff3 view of each composed paragraph in proof
-- [ ] T5 | Make proof a required reviewer step after check
+- [x] T5 | Made proof --copy and .diff/.diff3 inspection required after check | b143f47c | Make
+      proof a required reviewer step after check
 - [x] T6 | Set proof --copy comparison views marking open human queries as pending | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Set
       a proof for a copy that holds a human query

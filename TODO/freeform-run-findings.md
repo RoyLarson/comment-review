@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 22 of 26 tasks closed
+Progress: 24 of 26 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-11-02 (freeform plan Task 4 live run and stage walk, 2026-11-02)
@@ -14,7 +14,8 @@ What the first live freeform run showed.
 
 ## Tasks
 
-- [ ] T1 | Collapse one concern raised by several roles before asking the author
+- [x] T1 | Collapsed duplicate code concerns across roles in Stage 5 and brief | b143f47c | Collapse
+      one concern raised by several roles before asking the author
       (reviewer-brief.md:320-327, SKILL.md:287); three roles cost three resumes
         > 2026-11-02 Ruled #269: chief composes; backend change after merge
 - [x] T2 | A freeform-only dispatch takes freeform.md in place of the brief | 234c3a0c | Stop
@@ -92,8 +93,9 @@ What the first live freeform run showed.
 - [-] T22 | Revoked: the page flow is out of this TODO's scope (#271) | a75f0638 | State
       the need-before-truth order once, in the freeform sheet too, and update
       README.md:212's drop row
-- [ ] T23 | Stop the run when a freeform file is not formatter-clean before it
-      starts, per Process #263
+- [x] T23 | Added non-mutating pre-Stage-4 formatter precheck for freeform files | b143f47c | Stop
+      the run when a freeform file is not formatter-clean before it starts, per
+      Process #263
 - [x] T24 | FINISHED -- a freeform-only dispatch gets its seeded copy | c3a088cd | Correct
       SKILL.md:237's claim that a freeform-only dispatch has no edit copy, which
       collate --topology requires
