@@ -271,7 +271,7 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 3/6 | Close shipped gate coverage holes and plugin.json overclaim |
+| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 5/6 | Close shipped gate coverage holes and plugin.json overclaim |
 
 ### in-progress  (10)
 

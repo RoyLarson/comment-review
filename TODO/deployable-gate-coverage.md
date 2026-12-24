@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 6 tasks closed
+Progress: 5 of 6 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-24 (deployability review 2026-12-24)
@@ -38,9 +38,11 @@ inaccurate `plugin.json` verification description:
 - [x] T3 | AGENT_FACING scans all 6 skill and reference files; verified | b7178cb564dc3b8873659496b67347eb9172ee30 | Add
       compact.md, freeform.md to AGENT_FACING gate tuples
         > 2026-12-24 Check: test_skill_commands, test_vocabulary scan all 6 files
-- [ ] T4 | Add references/freeform.md to scripts/check_vocabulary.py
+- [x] T4 | Derived freeform.md across its 5 roles in check_vocabulary.py | 248cedc4e78bc208d599b64717c1c7f9126057f2 | Add
+      references/freeform.md to scripts/check_vocabulary.py
         > 2026-12-24 Check: check_vocabulary checks freeform.md against its 5 roles
-- [ ] T5 | Assign the five missing freeform terms in vocabulary.toml
+- [x] T5 | Assigned 5 missing freeform terms in vocabulary.toml; 0 drift | 248cedc4e78bc208d599b64717c1c7f9126057f2 | Assign
+      the five missing freeform terms in vocabulary.toml
         > 2026-12-24 Check: check_vocabulary exits 0 with freeform.md enabled
 - [ ] T6 | State reader-backed vs freeform proof scope in plugin.json
         > 2026-12-24 Check: plugin.json has no prose all-caps; validate exits 0
