@@ -226,6 +226,18 @@ it where it is. Record each answer in the style sheet. For each `move it`, name 
 the owner's `a` cue in the prompt of the `4a` dispatch that holds the page, as a `move` the
 author asked for.
 
+When the binder lists any `freeform` files whose language has a stage-1 formatter command (not
+`none`), verify before opening stage 4 that each such file is already unchanged by that
+formatter, without modifying the working tree: create a temporary detached worktree
+`"<run-dir>/freeform-precheck"` from `<pre-edit ref>`, copy the in-scope freeform files (and any
+modified formatter config in scope) from the repo over it, run the stage-1 formatter command on
+those copies, diff each copy against the repo file with `git diff --no-index`, and remove the
+worktree with `git worktree remove --force "<run-dir>/freeform-precheck"`. (A non-mutating check
+flag on the formatter that reads the working tree directly is equivalent.) If any in-scope
+freeform file differs under the formatter, hold the run before stage 4 and report the unformatted
+file paths to the author: stage 7a formats drafts and audits `git diff --no-index`, which could
+not separate pre-existing formatter rewrites from reviewer edits.
+
 Then build the topology into the jacket: two stages, and a third when a cap applies. Stage `4a`
 runs `ownership-context` alone, so that where
 each paragraph belongs is decided before the others read it; no other role reads its changes, so
@@ -270,9 +282,20 @@ names the places no line does, at the head and the foot of the file:
 "<python>" "<skill>/scripts/comment-review.py" referrers --repo . <paths under review...>
 ```
 
-It prints every tracked file that names a file under review. From these, together with the
-repo's decision record, any document holding dated facts, and any mirror copy of the files
-under review, choose the `REFERENCE ONLY` list.
+It prints every tracked file that names a file under review, drops tokens matching more than
+one-tenth of tracked files, and lists any omitted tokens with file counts under `DROPPED`. When
+the remaining candidate list is short enough to pass whole, hand it over as `REFERENCE ONLY`.
+When the remaining list is too large to hand over whole without flooding every reviewer packet,
+prioritize:
+
+1. mirror or design documentation and test documents naming the files under review;
+2. the repo's decision record and documents holding dated facts; and
+3. direct importers or callers of the changed symbols.
+
+Whenever `REFERENCE ONLY` narrows `referrers`' output by hand-selection, or when `referrers`
+reports `DROPPED` tokens, record the selection rule and counts (`N returned by referrers, M
+selected for REFERENCE ONLY`, plus any `DROPPED` tokens and file counts) directly inside the
+`REFERENCE ONLY` section of every stage-4 packet so each reviewer's inputs remain reproducible.
 
 ### Stage 4 -- mark
 
@@ -310,7 +333,7 @@ Each agent's prompt is its packet, every section filled --
    - `REPO ROOT` -- `<stage-root>`, absolute
    - `BINDER` -- absolute path of this agent's received binder
    - `EDIT COPY` -- absolute path of this agent's own copy
-   - `FILES UNDER REVIEW` and `REFERENCE ONLY`
+   - `FILES UNDER REVIEW` and `REFERENCE ONLY` (including the selection rule and counts when narrowed or when `referrers` reported `DROPPED` tokens)
    - `STYLE SHEET`, templates included
    - `LANGUAGE SERVERS` -- which languages answered at stage 1
    - `CODEGRAPH` -- whether a CodeGraph tool and `.codegraph/` index are both available, or `UNAVAILABLE`
@@ -321,7 +344,7 @@ Each agent's prompt is its packet, every section filled --
 
 An agent whose received binder lists no page takes a shorter packet: `FREEFORM SHEET` in place of
 `BRIEF`, then `PYTHON`, `VOCABULARY`, `SKILL DIR`, `REPO ROOT`, `BINDER`, `EDIT COPY`, `FILES UNDER
-REVIEW`, `REFERENCE ONLY`, `STYLE SHEET` and `FREEFORM DIR`. Its edit copy holds no place and
+REVIEW`, `REFERENCE ONLY` (with any selection rule and counts), `STYLE SHEET` and `FREEFORM DIR`. Its edit copy holds no place and
 returns as seeded; `collate` still reads it.
 
 Each agent fills its copy in place and runs `check` on it. An agent dealt a freeform file also
@@ -348,10 +371,10 @@ has closed `4a`, `stage open --stage 4c` builds `<run-dir>/root4c` from the manu
 `4a`'s decided changes and the files in `<run-dir>/freeform/draft/` set over it.
 
 On every exit from the run -- normal completion after stage 7b, an early stop (nothing to
-review, repeated `check` failure, or unverified refusal), or the author declining all changes
-at stage 7a or 7b -- remove every temporary worktree the run created
-(`"<run-dir>/root<stage>"`, `"<run-dir>/freeform-build"`, `"<run-dir>/build"`) with
-`git worktree remove --force "<worktree>"`.
+review, unformatted freeform file, repeated `check` failure, or unverified refusal), or the
+author declining all changes at stage 7a or 7b -- remove every temporary worktree the run created
+(`"<run-dir>/freeform-precheck"`, `"<run-dir>/root<stage>"`, `"<run-dir>/freeform-build"`,
+`"<run-dir>/build"`) with `git worktree remove --force "<worktree>"`.
 
 ### Stage 5 -- collate, and rule as copy chief
 
@@ -366,7 +389,7 @@ Act on the exit code first:
 
 | exit | meaning | what you do |
 |---|---|---|
-| `0` | every place decided | read the decided places against the style sheet and rule on any freeform findings, both below; `<stage>_proof0.json` is the closed proof when no place takes a recast. Then close the stage, below |
+| `0` | every place decided | read every changed place whole and sweep every changed place against the style sheet, and rule on any freeform findings, both below; `<stage>_proof0.json` is the closed proof when no place takes a `recast`. Then close the stage, below |
 | `1` | the round rolled back; each refusal line names `<role> <place>: <reason>`, and any `asks the human` lines are questions still pending | send each refusal line to its role, which withdraws the mark the line names with `mark --withdraw --address <place> --instruction <instruction>` and marks again; re-check and re-run, and ask the questions when the re-run exits `5` |
 | `2` | a file could not be read, or a page will not admit: its saved reading no longer matches the installed reader, or its sha or reading disagrees with another input's | where a line ends `regather`, run `stage reopen` with the `--jacket`, `--stage` and `--repo` the stage opened with, which gathers the stage again and seeds fresh copies, and relaunch each of its dispatches with its packet; otherwise correct the invocation. No role is sent a line |
 | `3`, `4` | places or moves carried forward -- `composed`, `contested` or `open` -- to the roles each line names, or to `copy-chief` | run the turns and rule on them, below |
@@ -393,7 +416,14 @@ Ask it with `AskUserQuestion`, showing the paragraph at `<at>` (both ends for a 
 query's `attempted` text from the role's copy. A query whose `settles` reads `code concern` is
 a code concern: offer the author three answers -- `add a TODO` (first, as the default),
 `not a concern` and `leave it` -- and record the one chosen; the role knows what each asks of
-it. Record each answer in `<run-dir>/human.toml`:
+it.
+
+When two or more roles raise the same code concern at one place `<at>` (or on the same freeform
+comment), collapse them into one `AskUserQuestion` showing the paragraph at `<at>` and each
+role's raised concern together, rather than asking once per role. Record one `[[answer]]`
+section at `<at>` in `<run-dir>/human.toml` (using `role = "copy-chief"` with the combined
+concern as `question`, or naming one asking role and its `question`): `collate` and `turn` match
+a `code concern` answer by `at` across every asking role at that place:
 
 ```toml
 [[answer]]
@@ -409,8 +439,16 @@ author the text at `<at>` (both ends for a move) and the mark's `change`, and as
 ahead. Where the author approves, the mark stands and the role keeps it. Where they refuse, the
 role withdraws it and marks the place again without that change.
 
-Send the asking role its `[[answer]]` sections with its copy; it replaces its query with a
-mark. Then re-run `collate` with the same inputs plus `--human <run-dir>/human.toml`.
+For a page, `collate --human "<run-dir>/human.toml"` and `turn --human "<run-dir>/human.toml"`
+still exit `5` while any edit copy or turn answer retains a `human-review-necessary` `query`
+(printing `answered by the human <at>: <role> -- <answer>; <role> replaces this query with its
+mark or answer`). Send each asking role its `[[answer]]` section (or the collapsed `[[answer]]`
+at `<at>`) with its copy so it replaces its `query` with a mark, then re-run `collate` with the
+same inputs plus `--human "<run-dir>/human.toml"`. When multiple roles settle a collapsed code
+concern at `<at>`, compose the resulting prose and any `TODO:` comment into one text as copy
+chief under **Ruling.** below. For a freeform comment, no edit copy holds a `query` mark, so
+compose the resulting prose and any `TODO:` comment directly into the freeform draft under
+**Freeform findings.** below without resuming any role.
 
 **Turns.** When `collate` writes a batch, run one turn even when you are told no number, so
 every role owed a say reads the text composed from the marks before you rule. A place or move
@@ -451,11 +489,22 @@ Each ruling is one of two answers:
 A `correct` outranks any number of `clean`s. Verify every clause you keep: each path it cites is tracked,
 each name exists, and each count re-derives.
 
-**The style sheet.** Then read every decided place against the style sheet: its dialect, its
-review labels, the width stage 1 recorded, and its templates. Where a place breaks one,
-`recast` it into line with the sheet, keeping every claim it makes, and name the style-sheet
-entry in the `reason`. A decided place takes only a `recast`. Write these with your other
-rulings, and run `disposition` for them even when `collate` exited `0`.
+**Whole-paragraph read.** Before closing the stage -- including when `collate` exited `0`, where a
+`drop` or agreed edit beside `clean` marks settles `decided` with no turn -- read every place
+whose text changed (`text != base`, whether settled as `decided` or ruled by you, especially
+paragraphs shortened by a `drop` or composed across marks) whole against the surrounding
+paragraph and code. Confirm every remaining sentence is still grammatical, every pronoun,
+contrast word, and pointer still has its referent, and no spacing or punctuation slip remains.
+Where a `decided` place fails that check, write a `recast` ruling for it via `disposition` so
+an explicit ruling repairs it before stage 7a.
+
+**The style sheet.** Sweep every place whose text changed (`text != base`) -- decided role
+marks, turn outcomes, and your own rulings alike, not only your `recast`s -- against the style
+sheet: its dialect, review-round and history labels, the width stage 1 recorded, and its
+templates. Where any changed place breaks one, `recast` it into line with the sheet, keeping every
+claim it makes, and name the style-sheet entry in the `reason`. A decided place takes only a
+`recast`. Write these with your other rulings, and run `disposition` for them even when `collate`
+exited `0`.
 
 Write the rulings to `<run-dir>/dispositions.json` as a list of entries in the shape `check
 --contract` prints under `chief`, with `"to"` added on a placement ruling (`address` the origin,
@@ -469,7 +518,7 @@ Write the rulings to `<run-dir>/dispositions.json` as a list of entries in the s
 A `recast` of an `f` place asks the author first: `disposition` exits `5` and prints the
 question. Ask it with `AskUserQuestion`, showing the paragraph and your prose, record the
 answer in `<run-dir>/human.toml` with `role = "copy-chief"`, and run `disposition` again with
-`--human <run-dir>/human.toml`. Where the author refuses, change the ruling.
+`--human "<run-dir>/human.toml"`. Where the author refuses, change the ruling.
 
 It names any move or carried-forward place still unruled, and writes when every one has a ruling.
 A placement ruling moves the paragraph or keeps it, and each end it did not decide is then read

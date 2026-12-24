@@ -63,15 +63,7 @@ Every command below runs `"<python>"` and `"<skill>/scripts/comment-review.py"` 
    in the call graph. A tool gives you facts; the ruling is still yours. A claim you could
    settle by none of these takes a `query` of shape `unable-to-determine`.
 4. **File the ruling with `mark`**, below.
-5. **Check the copy** before you return it.
-
-To read a paragraph as your marks would leave it, pull your own draft:
-
-```bash
-"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<REPO ROOT>" --out "<a new directory>"
-```
-
-It sets each page your marks change into that directory, which is yours to read and discard.
+5. **Check and proof the copy** before you return it; see *Before you return: run the check*.
 
 ### Reading a paragraph
 
@@ -373,7 +365,10 @@ Once the code changes, the TODO is a claim the next review checks like any other
 | the comments describe several business cases | the function should be split |
 
 The four roles read the same code from different scopes and can rule differently on one
-sentence. Mark what your role sees; the copy chief rules on the rest.
+sentence. Mark what your role sees; the copy chief rules on the rest. When several roles raise
+the same code concern at one place, the task agent asks the author once and records one
+`[[answer]]` at that place; each asking role replaces its `query` from that answer, and the
+copy chief composes any resulting prose and `TODO:` comment across roles at stage 5.
 
 ## A freeform file
 
@@ -400,10 +395,13 @@ are refused, and the slot comes back to you.
 - **An `escalation`** asks whether your finding still stands. Answer with a `reason` and one
   of: `hold` keeps your mark, `withdraw` takes it back, or `correct` or `patch` replaces its
   text with `change`, the whole updated paragraph as raw text.
-- **A `composition`** asks whether the slot's `raw_text` is right. Answer `clean`, `query`,
-  `correct` or `patch`, each with a `reason`. `correct` and `patch` carry `change`, the whole
-  updated paragraph as raw text, and no `claim` keys; they and `clean` owe a source. A `query`
-  takes the `claim` keys it takes in your copy and one of the three shapes.
+- **A `composition`** asks whether the slot's `raw_text` is right. Compare `raw_text` against
+  the place's `base` and `sides` in the master proof (a three-way `diff3` view of base, each
+  role's side, and the composed text) to catch doubled words, broken pointers, or dropped
+  qualifiers where two roles' edits met. Answer `clean`, `query`, `correct` or `patch`, each
+  with a `reason`. `correct` and `patch` carry `change`, the whole updated paragraph as raw
+  text, and no `claim` keys; they and `clean` owe a source. A `query` takes the `claim` keys
+  it takes in your copy and one of the three shapes.
 - **At an `add`'s empty place**, where the add is another role's, the slot's text is the add's.
   Your `clean` agrees; an `outside-my-role` or `unable-to-determine` query abstains.
 - **A `placement`** asks whether a move's paragraph belongs at its destination. Its slot
@@ -430,11 +428,29 @@ Check your copy from the repo root:
 
 It names every slot still `null`, every mark that will not read, every `claim` quoting a
 sentence outside its paragraph, and every cite whose line does not match. Fix the copy and run
-it again until it exits 0. Exit 5 means only human input is pending: a
-`human-review-necessary` query or approval of a change to the file's matter. Hand the copy
-back so the task agent can ask the author. Exit 2 from `check` or `mark` means an input will not
-read, and no mark corrects it: hand the copy back to the task agent with the lines printed,
-and mark nothing more.
+it again until it exits 0 or 5. Exit 2 from `check` or `mark` means an input will not read, and
+no mark corrects it: hand the copy back to the task agent with the lines printed, and mark
+nothing more.
+
+Whenever your marks change any page (on exit 0, or on exit 5 while human queries are pending),
+pull and read your own proof before returning:
+
+```bash
+"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<REPO ROOT>" --out "<FREEFORM DIR>/proof"
+```
+
+Use a fresh directory under `FREEFORM DIR` (for example `<FREEFORM DIR>/proof`, removing the
+temporary proof directory before returning or picking a fresh name if re-pulling). Read
+`<path>.diff` (every changed paragraph's diff against its base, plus any pending human
+queries) and, when two or more marks compose on one paragraph, `<path>.diff3` (base, each
+mark's side, and the composed paragraph) alongside the set page. Check for misplaced delimiter or
+quote boundaries, doubled or orphaned words, broken pointers, or spacing slips at `drop`
+boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a fresh
+`proof --copy` until both views read right before returning the copy.
+
+Exit 5 means human input is pending: a `human-review-necessary` query or approval of a change
+to the file's matter. After checking and inspecting your proof views whenever your marks change
+any page, hand the copy back so the task agent can ask the author.
 
 For a batch's answers:
 
@@ -447,7 +463,8 @@ For a batch's answers:
 slot's question. Run it until it exits 0 or 5.
 
 **When the task agent hands you the author's answer to your query** -- an `[[answer]]` section
-naming your role, the place or move `at`, your question and the answer -- replace that query
-with the ruling the answer settles. In a copy, run
+at the place or move `at` naming your role and question (or naming `copy-chief` or another
+asking role when a code concern at `at` was collapsed across roles) and the answer -- replace
+that query with the ruling the answer settles. In a copy, run
 `mark --withdraw --address <at> --instruction query` and file the ruling the answer settles;
-in a batch, rewrite your answer at that slot. Then run the check again.
+in a batch, rewrite your answer at that slot. Then run the check and proof steps again.
