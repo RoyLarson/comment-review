@@ -1,8 +1,8 @@
 # `referrers.py` matches on any public name, and surfaced the whole repo
 
 ```
-Status:   open
-Progress: 9 of 10 tasks closed
+Status:   closed
+Progress: 10 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-17 (referrers.py's FIRST real exercise, the redacted_corpus
@@ -133,8 +133,8 @@ was expected to behave.
 - [x] T9 | Directory targets expanded via walk_files against --repo | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Resolve
       directory targets with walk_files in commands/referrers.py
         > 2026-12-24 Check: referrers --repo . src/comment_review harvests files
-- [ ] T10 | Measure referrers on 24 src/comment_review files with design mirror
-      docs
+- [x] T10 | Measured 2026-12-24: 587/1032 returned; 3 DROPPED; 4/4 design mirrors kept | df5d63bc | Measure
+      referrers on 24 src/comment_review files with design mirror docs
         > 2026-12-24 2026-12-24: 587/1032 returned; 3 DROPPED; 4/4 design mirrors kept
 ## Related
 

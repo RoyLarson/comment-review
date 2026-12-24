@@ -178,14 +178,13 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (88)
+### open  (87)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
 | [a-role-can-reverse-itself-between-runs](a-role-can-reverse-itself-between-runs.md) | agents | -- | 4/7 | A role can reverse itself between runs, and nothing measures it |
 | [a-scope-declaration-costs-as-much-as-a-finding](a-scope-declaration-costs-as-much-as-a-finding.md) | agents | -- | 5/8 | A scope declaration costs as much as a finding |
 | [block-comment-markers-survive-into-the-prose](block-comment-markers-survive-into-the-prose.md) | backend | -- | 11/12 | Block-comment markers survive into the prose the reviewers read |
-| [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | backend | -- | 9/10 | `referrers.py` matches on any public name, and surfaced the whole repo |
 | [stage-5-is-the-only-stage-with-no-independent-reader](stage-5-is-the-only-stage-with-no-independent-reader.md) | agents | -- | 17/19 | Stage 5 is the only stage whose writer is also its checker |
 | [the-emitted-vocabulary-can-collide-with-the-repo](the-emitted-vocabulary-can-collide-with-the-repo.md) | agents | yes | 4/8 | The emitted vocabulary can collide with the reviewed repo's own terms |
 | [docstrings-need-their-own-address-series](docstrings-need-their-own-address-series.md) | backend | -- | 11/13 | A docstring needs its own address series, and it names what it documents |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [role-rule-register](completed/role-rule-register.md) | 9 finished, 2 superseded |
 | [stage-1-is-re-derived-every-run](completed/stage-1-is-re-derived-every-run.md) | 14 finished, 6 superseded |
 | [a-reviewer-proof-shows-no-comparison](completed/a-reviewer-proof-shows-no-comparison.md) | 6 finished |
+| [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](completed/referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | 7 finished, 3 superseded |
