@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (98)
+### open  (97)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -251,7 +251,6 @@ that changed a published name or rule:
 | [r2-preexisting-prose](r2-preexisting-prose.md) | backend | -- | 0/2 | Correct pre-existing move and fold-helper prose |
 | [mark-stance-metadata-prose](mark-stance-metadata-prose.md) | backend | -- | 0/2 | Clarify mark stance and reading metadata prose |
 | [lexical-code-identity](lexical-code-identity.md) | backend | -- | 20/26 | Use lexical code identity at both proof boundaries |
-| [2026-10-13-human-question-list](2026-10-13-human-question-list.md) | backend | -- | 1/5 | Expose human questions across edit copies |
 | [empty-comment-gets-a-drop](empty-comment-gets-a-drop.md) | backend | -- | 0/1 | An empty comment gets a drop mark |
 | [paragraph-is-a-passage](paragraph-is-a-passage.md) | backend | -- | 0/9 | The addressed unit of prose is a passage, not a paragraph |
 | [one-line-ending-per-file](one-line-ending-per-file.md) | backend | -- | 3/9 | One line ending per file |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [instructions-load-by-scope](completed/instructions-load-by-scope.md) | 12 finished |
 | [multi-harness-instructions](completed/multi-harness-instructions.md) | 8 finished |
 | [out-of-scope-move-blocks-next-stage](completed/out-of-scope-move-blocks-next-stage.md) | 2 finished |
+| [2026-10-13-human-question-list](completed/2026-10-13-human-question-list.md) | 5 finished |
