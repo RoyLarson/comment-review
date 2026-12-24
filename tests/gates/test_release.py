@@ -116,3 +116,25 @@ class TestTheVersionIsStatedOnce(unittest.TestCase):
         self.assertLessEqual(
             {"pytest", "ruff", "ty"}, {name.split("==")[0] for name in dev}, dev
         )
+
+
+class TestPluginDescription(unittest.TestCase):
+    """`plugin.json` description avoids prose all-caps and states proof scope."""
+
+    def setUp(self):
+        self.plugin = json.loads(
+            (ROOT / "src/plugin/.claude-plugin/plugin.json").read_text(encoding="utf-8")
+        )
+
+    def test_description_has_no_all_caps_words(self):
+        self.assertEqual(
+            re.findall(r"\b[A-Z]{2,}\b", self.plugin["description"]),
+            [],
+            "plugin.json description contains prose all-caps words",
+        )
+
+    def test_description_distinguishes_reader_backed_and_freeform_proof(self):
+        description = self.plugin["description"].lower()
+        self.assertIn("reader-backed", description)
+        self.assertIn("freeform", description)
+        self.assertNotIn("byte-identical", description)
