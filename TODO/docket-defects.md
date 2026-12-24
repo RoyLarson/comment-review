@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 10 of 16 tasks closed
+Progress: 15 of 16 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, a code review of `docket/docket.py` run end to end
@@ -85,7 +85,8 @@ caller.
       page's approved text is discarded at exit 0 while `commands/proof.py:143`
       prints `2 page(s) drafted for review` and returns 0. `pkg\a.py`,
       `PKG/A.py` and `pkg/../pkg/a.py` are accepted too.
-- [ ] T2 | Implement a "this target was already drafted this run" refusal in
+- [x] T2 | Refused already-drafted target in proof_setter._one and discarded run drafts | 6fb1879238bac6ae495670ed12e4fc6db881509d | Implement
+      a "this target was already drafted this run" refusal in
       `flows/proof_setter._one`. Verify: two schedules resolving to one `target`
       refuse by name rather than the second draft -- built from the ORIGINAL
       file, not from the first draft -- overwriting the first's approved text;
@@ -145,16 +146,17 @@ caller.
       drafting one and losing the other
         > 2026-09-14 self-run: a move into compositor a5, clean there too; text gone
         > 2026-09-14 evidence: OneDrive/comment-review-feedback/2026-09-14-self-run
-- [ ] T12 | Let `proof --copy` set a draft while the copy holds an open human
-      question
-- [ ] T13 | Normalise each schedule path before Docket.deserialize's
-      duplicate-path guard
+- [x] T12 | Allowed transcribe.docket_of to set proof --copy drafts with open human queries | 6fb1879238bac6ae495670ed12e4fc6db881509d | Let
+      `proof --copy` set a draft while the copy holds an open human question
+- [x] T13 | Canonicalized schedule paths before Docket.deserialize and proof_setter duplicate checks | 6fb1879238bac6ae495670ed12e4fc6db881509d | Normalise
+      each schedule path before Docket.deserialize's duplicate-path guard
         > 2026-11-22 Check: pkg/a.py with ./pkg/a.py in one docket is refused
-- [ ] T14 | Make TWO_SCHEDULES_FOR_ONE_PAGE feed two spellings of one path
+- [x] T14 | Updated TWO_SCHEDULES_FOR_ONE_PAGE test to feed variant path spellings | 6fb1879238bac6ae495670ed12e4fc6db881509d | Make
+      TWO_SCHEDULES_FOR_ONE_PAGE feed two spellings of one path
         > 2026-11-22 Check: it fails against today's Docket.deserialize
 - [ ] T15 | Point Schedule.path's docstring at docket.py:203-205 to can_escape
       at proof_setter.py:195
         > 2026-11-22 Check: the sentence names the one guard site
-- [ ] T16 | Refuse alteration text holding a lone surrogate at
-      docket/docket.py:177
+- [x] T16 | Refused lone UTF-16 surrogates across docket, mark, answer, source, disposition, report | 6fb1879238bac6ae495670ed12e4fc6db881509d | Refuse
+      alteration text holding a lone surrogate at docket/docket.py:177
         > 2026-11-22 Check (M21): '# caf\ud83d' is refused at disposition, no traceback
