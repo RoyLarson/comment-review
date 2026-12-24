@@ -46,9 +46,17 @@ A docstring that states a boundary the callers cross hides the violation it desc
 
 ## A module announcing more than one subject
 
-- a docstring that has to list unrelated responsibilities to be accurate;
-- section banners that read as chapters of a book rather than parts of one argument;
-- a summary line that describes half of what the file holds.
+- **A docstring that has to list unrelated responsibilities to be accurate** -- keep the
+  docstring true to the code as it stands without endorsing the extra subjects, and raise
+  splitting the module as a code concern: a `query` of shape `human-review-necessary` naming the
+  unrelated subjects.
+- **Section banners that read as chapters of a book rather than parts of one argument** -- `drop`
+  banners that divide the file into separate chapters, and raise splitting those sections into
+  their own modules as a code concern: a `query` of shape `human-review-necessary`.
+- **A summary line that describes half of what the file holds** -- `correct` or `patch` the
+  summary line to state what the file holds rather than hiding half of it or leaving an
+  over-broad module undocumented, and raise splitting the module as a code concern: a `query` of
+  shape `human-review-necessary`.
 
 ## A module docstring's claims are checked
 
@@ -58,6 +66,9 @@ claim is usually refuted from another module.
 
 "Every X does Y" is a checklist: enumerate the Xs from the file's own definitions and check
 each one before you rule on the sentence.
+
+A count standing in for the things it counts, or a passive that drops or delays the actor, is
+a `patch`: name the things, and the actor first.
 
 ## The module's surface is a checklist
 

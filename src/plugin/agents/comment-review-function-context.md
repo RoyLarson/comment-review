@@ -22,6 +22,9 @@ docstring describing a return shape the code no longer returns, a `Returns:` nam
 the wrong order, an `Args:` entry for a parameter that is gone, a documented exception nothing
 raises, a summary line that describes part of the function.
 
+A count standing in for the things it counts, or a passive that drops or delays the actor, is
+a `patch`: name the things, and the actor first.
+
 ## One function, one job
 
 A docstring that needs "and" to be accurate -- "parses the row and updates the ledger" --

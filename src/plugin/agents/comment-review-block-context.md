@@ -62,6 +62,8 @@ Find the line that enforces the bound and compare four things: the value, the di
 against `>=`), the units, and what happens at the boundary. Cite the enforcing line as your
 source.
 
+A bound with no enforcing line is checked on its own terms: its units, whole numbers and sign.
+
 ## Cited paths and guards
 
 A comment saying a rule is "pinned by tests/x.py" licenses future edits on that evidence.
