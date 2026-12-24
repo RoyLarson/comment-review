@@ -57,7 +57,7 @@ regression test there is how a backend defect ends up waiting on a lane that own
 | `docs/history.md`, `docs/decision-log.md` | written by whoever received the ruling |
 | `docs/design/**` | any lane, on clarifying a piece -- **intent and understanding, never rules or prohibitions**; `decision-log.md Process: #105` |
 | `TODO/**` -- FILING one | filed by whoever found the thing, in whatever lane owns it |
-| `CLAUDE.md`, `README.md`, `docs/lanes.md`, `docs/conventions.md` | repo-wide; changing a rule is a decision, not a lane's edit |
+| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `README.md`, `docs/lanes.md`, `docs/conventions.md` | repo-wide; changing a rule is a decision, not a lane's edit |
 
 **`docs/plans/` belongs to the release it scopes**, and a plan names the TODOs it works --
 so its boxes are ticked by whichever lane owns each of those.

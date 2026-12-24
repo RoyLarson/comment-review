@@ -99,3 +99,9 @@ htmlcov/
 !.claude/skills/cut-a-release/
 .claude/skills/cut-a-release/*
 !.claude/skills/cut-a-release/SKILL.md
+
+.agents/skills/*
+!.agents/skills/cut-a-release/
+.agents/skills/cut-a-release/*
+!.agents/skills/cut-a-release/SKILL.md
+.codex/
