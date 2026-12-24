@@ -29,8 +29,9 @@ recorded, removing its root is the caller's.
 The gather is the scope plus every page an earlier docket wrote, so a file
 that received moved text is read even when the scope does not name it. Its
 `read_from` carries the stage's name. The stage's copies are seeded from the
-row the jacket holds, into `<run-dir>/copies/`, and the jacket records the
-root, the binder and the copies dispatched.
+row the jacket holds, dealing any page written outside the scope across each
+role's dispatches, into `<run-dir>/copies/`, and the jacket records the root,
+the binder and the copies dispatched.
 
 A stage that is open and has not closed reopens: its built root, its binder,
 its copies and their received binders are removed, its jacket entry is cleared
@@ -350,8 +351,9 @@ def _gather_and_seed(
     written: list[str],
 ) -> list[str]:
     """Gather `root`, seed the stage's copies, record the stage; the lines to print."""
-    targets = [root / rel for rel in jacket.scope]
-    targets += [root / rel for rel in written if rel not in jacket.scope]
+    unscoped = [rel for rel in written if rel not in jacket.scope]
+    targets = [root / rel for rel in (*jacket.scope, *unscoped)]
+    arrivals = frozenset(unscoped)
     got = gather(root, targets, stage=stage.name)
     if got.unreadable:
         raise _Refused([not_gathered(len(targets), got.unreadable)])
@@ -360,7 +362,7 @@ def _gather_and_seed(
     wire = got.binder.serialize()
     try:
         write_raw(binder_path, json.dumps(wire, indent=1, default=str))
-        copies = write_dealt(got.binder, stage, run_dir / COPIES)
+        copies = write_dealt(got.binder, stage, run_dir / COPIES, arrivals=arrivals)
         entry = StageEntry(
             root=stored_path(root, jacket_file),
             binder=stored_path(binder_path, jacket_file),

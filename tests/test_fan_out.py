@@ -182,3 +182,132 @@ def test_a_stage_with_a_cap_deals_no_freeform_file(cap):
     )
     ((received, _copy),) = dealt(binder, stage)
     assert received.freeform == (() if cap else ("notes.js",))
+
+
+def test_an_arrival_is_dealt_to_the_lighter_shard_per_role_without_overlap():
+    binder = binder_of(DESK)
+    by_weight = sorted(binder.pages, key=lambda page: (len(page.paragraphs), page.path))
+    assert len(by_weight) >= 3
+    light, arrived, *heavy = by_weight
+    heavy_paths = tuple(page.path for page in heavy)
+    assert sum(len(page.paragraphs) for page in heavy) > len(light.paragraphs)
+
+    stage = Stage(
+        "4c",
+        Kind.EDITORIAL,
+        "revise:4a",
+        (
+            Dispatch(Role.BLOCK_CONTEXT, heavy_paths),
+            Dispatch(Role.BLOCK_CONTEXT, (light.path,)),
+            Dispatch(Role.FUNCTION_CONTEXT, (light.path,)),
+            Dispatch(Role.FUNCTION_CONTEXT, heavy_paths),
+            Dispatch(Role.MODULE_CONTEXT, ()),
+        ),
+    )
+    packets = dealt(binder, stage, arrivals=frozenset({arrived.path}))
+    all_names = sorted(page.path for page in binder.pages)
+
+    block_0, block_1, func_0, func_1, mod_0 = [received for received, _ in packets]
+    assert arrived.path not in [p.path for p in block_0.pages]
+    assert sorted(p.path for p in block_1.pages) == sorted([light.path, arrived.path])
+    assert (
+        sorted([*(p.path for p in block_0.pages), *(p.path for p in block_1.pages)])
+        == all_names
+    )
+
+    assert sorted(p.path for p in func_0.pages) == sorted([light.path, arrived.path])
+    assert arrived.path not in [p.path for p in func_1.pages]
+    assert (
+        sorted([*(p.path for p in func_0.pages), *(p.path for p in func_1.pages)])
+        == all_names
+    )
+
+    assert [p.path for p in mod_0.pages] == [p.path for p in binder.pages]
+
+
+def test_an_uncovered_page_outside_arrivals_is_still_refused():
+    binder = binder_of(DESK)
+    names = sorted(page.path for page in binder.pages)
+    assert len(names) >= 3
+    covered, arrived, uncovered, *rest = names
+    stage = Stage(
+        "4c",
+        Kind.EDITORIAL,
+        "revise:4a",
+        (
+            Dispatch(Role.BLOCK_CONTEXT, (covered,)),
+            Dispatch(Role.BLOCK_CONTEXT, tuple(rest) if rest else (covered,)),
+        ),
+    )
+    if not rest:
+        stage = Stage(
+            "4c",
+            Kind.EDITORIAL,
+            "revise:4a",
+            (Dispatch(Role.BLOCK_CONTEXT, (covered,)),),
+        )
+    with pytest.raises(UncoveredPage) as exc_info:
+        dealt(binder, stage, arrivals=frozenset({arrived}))
+    assert (
+        str(exc_info.value) == f"block-context: no dispatch covers -- [{uncovered!r}]"
+    )
+
+
+@pytest.mark.parametrize("cap", [0, 2])
+def test_arrived_freeform_files_go_to_the_shard_with_fewest_files_unless_capped(cap):
+    binder = replace(binder_of(DESK), freeform=("in_scope.js", "arrived.js"))
+    names = sorted(page.path for page in binder.pages)
+    first, *rest = names
+    assert len(rest) >= 2
+    stage = Stage(
+        "4c",
+        Kind.EDITORIAL,
+        "revise:4a",
+        (
+            Dispatch(Role.BLOCK_CONTEXT, (*rest, "in_scope.js")),
+            Dispatch(Role.BLOCK_CONTEXT, (first,)),
+        ),
+        cap=cap,
+        series=("b", "c") if cap else (),
+    )
+    (shard_0, _), (shard_1, _) = dealt(
+        binder, stage, arrivals=frozenset({"arrived.js"})
+    )
+    if cap:
+        assert (shard_0.freeform, shard_1.freeform) == ((), ())
+    else:
+        assert shard_0.freeform == ("in_scope.js",)
+        assert shard_1.freeform == ("arrived.js",)
+
+
+def test_arrival_ties_break_by_total_files_then_dispatch_order():
+    binder = replace(binder_of(DESK), freeform=("in_scope.js",))
+    by_weight = sorted(
+        binder.pages, key=lambda page: (-len(page.paragraphs), page.path)
+    )
+    assert len(by_weight) >= 3
+    first_arrival, second_arrival, *covered = by_weight
+    assert len(first_arrival.paragraphs) > 0
+    stage = Stage(
+        "4c",
+        Kind.EDITORIAL,
+        "revise:4a",
+        (
+            Dispatch(Role.BLOCK_CONTEXT, tuple(page.path for page in covered)),
+            Dispatch(Role.BLOCK_CONTEXT, ("in_scope.js",)),
+            Dispatch(Role.BLOCK_CONTEXT, ("unmatched_0.py",)),
+            Dispatch(Role.BLOCK_CONTEXT, ("unmatched_1.py",)),
+        ),
+    )
+    packets = dealt(
+        binder,
+        stage,
+        arrivals=frozenset({first_arrival.path, second_arrival.path}),
+    )
+    _, shard_1, shard_2, shard_3 = [received for received, _ in packets]
+    # Shards 2 and 3 start at 0 paragraphs and 0 files (fewer files than shard 1,
+    # which holds `in_scope.js`), so the heavier arrival goes to shard 2 by
+    # dispatch order, and the next arrival goes to shard 3 (still at 0 paragraphs).
+    assert [p.path for p in shard_1.pages] == []
+    assert [p.path for p in shard_2.pages] == [first_arrival.path]
+    assert [p.path for p in shard_3.pages] == [second_arrival.path]

@@ -1,0 +1,174 @@
+"""`flows/stage.py`: sharded stage open after a cross-file move outside scope."""
+
+import json
+from pathlib import Path
+
+from conftest import run_command
+from helpers import (
+    BASE,
+    TWO,
+    _overlaid,
+    a_clean,
+    a_move,
+    a_real_binder_over,
+    git_in,
+    taken_in_as_filed,
+)
+
+from comment_review.commands import check as check_command
+from comment_review.commands import collate as collate_command
+from comment_review.commands import report
+from comment_review.flows.fan_out import received_binder_of
+from comment_review.flows.gather import gather
+from comment_review.flows.jacket import (
+    JACKET_FILE,
+    load_jacket,
+    put_topology,
+    resolved_path,
+)
+from comment_review.flows.proof_io import load_binder
+from comment_review.flows.stage import close_stage, open_stage
+from comment_review.flows.topology import compose
+
+
+def test_sharded_4c_opens_checks_and_collates_after_4a_unscoped_move(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(
+        repo,
+        {
+            "a.py@b1": BASE,
+            "a.py@b2": TWO,
+            "b.py@b1": BASE,
+        },
+    )
+    (repo / "n.py").write_text("v0 = 0\nv1 = 1\n", encoding="utf-8", newline="\n")
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    scope = ("a.py", "b.py")
+    initial = gather(repo.resolve(), [repo / rel for rel in scope])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [
+            ("4a", [("ownership-context", 2)]),
+            ("4c", [("block-context", 2), ("function-context", 2)]),
+        ],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", scope, repo) == []
+    jacket_file = run_dir / JACKET_FILE
+
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    marks_4a = {
+        "a.py@b1": a_move(
+            "a.py@b1",
+            "n.py@b0",
+            change=BASE.rstrip("\n"),
+            reads=BASE.rstrip("\n"),
+        ),
+        "a.py@b2": a_clean("a.py@b2"),
+        "b.py@b1": a_clean("b.py@b1"),
+    }
+    for stored in jacket.stages["4a"].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        _overlaid(copy, marks_4a)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(tmp_path / "proof0.json"),
+        with_stderr=True,
+    )
+    assert code == report.REREADS, printed
+    taken_in_as_filed(tmp_path, monkeypatch, capsys)
+    proof_4a = tmp_path / "final4a.json"
+    (tmp_path / "final.json").replace(proof_4a)
+    assert close_stage(jacket_file, "4a", proof_4a) == []
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [], reasons_4c
+    assert lines_4c
+
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    entry_4c = jacket.stages["4c"]
+    root_4c = resolved_path(entry_4c.root, jacket_file)
+    copies_by_role: dict[str, list[list[str]]] = {}
+
+    for stored in entry_4c.dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        sheet_paths = [sheet["path"] for sheet in copy["sheets"]]
+        copies_by_role.setdefault(copy["role"], []).append(sheet_paths)
+
+        received, why = load_binder(received_binder_of(copy_path))
+        assert received is not None, why
+        assert [page.path for page in received.pages] == sheet_paths
+        if "n.py" in sheet_paths:
+            moved_rows = [
+                p.raw_text for p in received.paragraphs if p.address.startswith("n.py@")
+            ]
+            assert BASE.rstrip("\n") in moved_rows
+
+        marks_4c = {
+            mark["address"]: a_clean(mark["address"])
+            for sheet in copy["sheets"]
+            for mark in sheet["marks"]
+        }
+        _overlaid(copy, marks_4c)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+        code, printed = run_command(
+            monkeypatch,
+            capsys,
+            check_command,
+            "--edit-copy",
+            str(copy_path),
+            "--binder",
+            str(received_binder_of(copy_path)),
+            "--repo",
+            str(root_4c),
+            with_stderr=True,
+        )
+        assert code == report.OK, printed
+
+    for role in ("block-context", "function-context"):
+        shards = copies_by_role[role]
+        assert len(shards) == 2
+        holding_arrival = [shard for shard in shards if "n.py" in shard]
+        assert len(holding_arrival) == 1
+        flat = [path for shard in shards for path in shard]
+        assert sorted(flat) == ["a.py", "b.py", "n.py"]
+
+    proof_4c = tmp_path / "proof4c.json"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(proof_4c),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
+    assert close_stage(jacket_file, "4c", proof_4c) == []
