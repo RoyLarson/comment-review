@@ -23,7 +23,6 @@ there does; `--human` is the answers file that carries the approval.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
 from comment_review.commands.report import (
@@ -110,7 +109,3 @@ def main() -> int:
             " rule what it carries and run disposition again on it"
         )
     return code
-
-
-if __name__ == "__main__":
-    sys.exit(main())

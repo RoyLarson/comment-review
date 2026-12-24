@@ -1,29 +1,34 @@
 """The shipped entry point. `python <skill>/scripts/comment-review.py <command>`.
 
-!! THE ONE FILE IN THIS TREE THAT MAY TOUCH `sys.path`, and it is not an
-exception to the rule so much as the place the rule stops applying: everything
-below it imports by the package's own name -- `from comment_review.x import y`
--- and the package has to be REACHABLE BY THAT NAME before any of it resolves.
-Putting its parent on the path is what makes that true, and it can only be done
-from outside. Every other shim was a loose script making its neighbours
-importable, which is what the move on 2026-08-24 deleted.
+This is the one file in the tree that modifies `sys.path`: everything below it
+imports by the package's own name (`from comment_review.x import y`), so its
+parent directory must be on `sys.path` before `comment_review` can resolve.
 
-! HYPHENATED ON PURPOSE. `comment-review.py` cannot be imported, only run --
-so nothing can take it for part of the package, and the package cannot come to
-depend on it. The importable name is `comment_review`, beside it.
-
-! IT WORKS IN THE SOURCE TREE TOO. Here its parent is `src/`, which holds
-`comment_review/`; shipped, its parent is the skill's `scripts/`, which holds
-the copy. The same two lines resolve both, so the file that ships is the file
-that was tested.
+The filename is hyphenated on purpose so `comment-review.py` cannot be
+imported, only run; the importable package beside it is `comment_review`.
+Both in `src/` and in the shipped skill's `scripts/` directory, the file's
+parent holds `comment_review/`, so the same entry point runs in both places.
 """
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from comment_review.__main__ import main  # noqa: E402
+def _run() -> int:
+    # Check the floor before importing `comment_review`, which uses 3.11+ stdlib.
+    if sys.version_info < (3, 11):  # noqa: UP036
+        sys.stderr.write(
+            "error: comment-review requires Python 3.11 or newer"
+            f" (running Python {sys.version_info[0]}.{sys.version_info[1]})\n"
+        )
+        return 2
+    parent = str(Path(__file__).resolve().parent)
+    if not sys.path or sys.path[0] != parent:
+        sys.path.insert(0, parent)
+    from comment_review.__main__ import main
+
+    return main()
+
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_run())

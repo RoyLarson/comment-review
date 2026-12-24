@@ -287,7 +287,3 @@ def main() -> int:
     save_wire(copy_path, copy)
     print(f"{args.address}: {args.instruction} placed on {copy_path}")
     return OK
-
-
-if __name__ == "__main__":
-    sys.exit(main())

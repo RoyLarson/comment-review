@@ -31,7 +31,6 @@ beside it.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
 from comment_review.commands.report import (
@@ -141,7 +140,3 @@ def main() -> int:
         print(f"{args.batch_out}: turn {turn + 1}'s batch -- {sizes}")
 
     return code_for(out)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

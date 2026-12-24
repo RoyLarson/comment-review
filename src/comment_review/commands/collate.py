@@ -23,7 +23,6 @@ The report and the exit codes are `commands.report`'s, shared with `turn`,
 """
 
 import argparse
-import sys
 from pathlib import Path
 
 from comment_review.commands.report import (
@@ -195,7 +194,3 @@ def _reported(args: argparse.Namespace, out: list, result: Result | None) -> int
         print(f"{args.batch_out}: turn 1's batch -- {sizes}")
 
     return code_for(out)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

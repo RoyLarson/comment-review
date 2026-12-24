@@ -36,7 +36,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from comment_review import constants, exceptions
+from comment_review import exceptions
 from comment_review.desk.topology import read
 from comment_review.flows.jacket import JACKET_FILE, put_topology
 from comment_review.flows.proof_io import load_binder
@@ -75,9 +75,6 @@ def _keys(args: argparse.Namespace) -> RowKeys:
 
 def main() -> int:
     """Verify a topology against a binder, or build one for it."""
-    # `__main__.main` already runs this guard for every command, so this call
-    # repeats it.
-    constants.utf8_console()
     ap = argparse.ArgumentParser(description=__doc__)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--verify", metavar="T.toml", help="the topology to check")

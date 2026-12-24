@@ -309,7 +309,3 @@ def main() -> int:
             return UNREADABLE
         return _check_answers(args.answers, args.sent, args.role, args.repo, human)
     return _check_copy(args.edit_copy, args.binder, args.repo, human)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
