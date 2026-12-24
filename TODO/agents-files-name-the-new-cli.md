@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 95 of 100 tasks closed
+Progress: 99 of 100 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-09-04 (Roy, 2026-09-04, superseding the-flow-lives-in-the-command T4)
@@ -344,11 +344,14 @@ The agents files name the new CLI and say how to use it.
 - [x] T92 | Mandated temporary worktree removal on every exit in SKILL.md, write.md | 9b35bd2a | Remove
       temporary stage worktrees on early stop in SKILL.md
         > 2026-12-24 Check: SKILL.md, write.md remove root worktrees on every exit
-- [ ] T93 | Separate f-place approvals from query hand-backs in SKILL.md
+- [x] T93 | Separated approved and declined f-place matter edits from query hand-backs | 632b3cd7 | Separate
+      f-place approvals from query hand-backs in SKILL.md
         > 2026-12-24 Check: approved f-place copies skip query withdrawal
-- [ ] T94 | Pass complete vocabulary packets in Stages 5, 6, 8 of SKILL.md
+- [x] T94 | Passed complete VOCABULARY packets in Stage 5 turns, Stage 6, Stage 8 | 632b3cd7 | Pass
+      complete vocabulary packets in Stages 5, 6, 8 of SKILL.md
         > 2026-12-24 Check: Turn, Stage 6, Stage 8 dispatches include vocabulary
-- [ ] T95 | Update vocabulary.toml header comment, series f definition
+- [x] T95 | Updated vocabulary.toml header comment, series f definition, and roles | 632b3cd7 | Update
+      vocabulary.toml header comment, series f definition
         > 2026-12-24 Check: vocabulary.toml drops scripts/vocabulary.py, names f
 - [x] T96 | Probed Python >= 3.11 and quoted paths across shipped prose and gate | 9b35bd2a | Update
       shipped prose commands to quote resolved Python 3.11 paths
@@ -359,7 +362,8 @@ The agents files name the new CLI and say how to use it.
 - [x] T98 | Used detached Stage 7 worktrees with manuscript overlay before checks | 9b35bd2a | Apply
       manuscript untracked files onto detached Stage 7 worktrees
         > 2026-12-24 Check: SKILL.md, write.md use --detach plus manuscript overlay
-- [ ] T99 | Drop Stage 6 condenser dispatch when zero places exceed the cap
+- [x] T99 | Skipped Stage 6 condenser dispatch when stage open reports 0 places | 632b3cd7 | Drop
+      Stage 6 condenser dispatch when zero places exceed the cap
         > 2026-12-24 Check: SKILL.md closes Stage 6 with no agent on 0 places
 - [x] T100 | Quoted <module>, <eof>, @file, and drop sentinels in SKILL.md, compact.md | 9b35bd2a | Update
       sentinel arguments in SKILL.md, compact.md with quotes
