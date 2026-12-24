@@ -286,11 +286,10 @@ that changed a published name or rule:
 | [the-shipped-python-does-not-pass-its-own-review](the-shipped-python-does-not-pass-its-own-review.md) | backend | -- | 8/27 | **Our own scripts spend a sixth of their prose on what the code does NOT do.** ! **Roy's reason, 2026-08-16: *"I don't want the system picking up bad cues from the documentation in the code."*** An agent reads these files and then writes in them. Re-measured after that day's rewrites: **136 of 697 (20%)** comment and docstring lines carry `cannot` / `never` / `does not` / `is not` / `nothing` -- UP from 123/714, because the prose written that day carries the same defect -- `census.py` worst at 52/284. Roy: *"census.py creates the pCST and that is it. Comments about 'cannot answer OWNERSHIP' are not helpful."* ! Not every negative is wrong -- an output (*"reports UNPROVABLE rather than passing"*) and a refusal aimed at a future editor both earn their place -- so the first task is writing the test that tells them apart !! **The hand-pass rule is STRUCK, 2026-08-18.** It told itself not to run `/comment-review` on this repo; Roy: *"By definition the code has to go through the review to state that it has passed."* A hand pass produces a rewrite, and this file's title is a claim about what the review RETURNS -- so it now closes on a run graded from the diff. ! The harness does not gate that: running the skill needs the skill |
 | [lexer-and-language-findings](lexer-and-language-findings.md) | backend | -- | 69/84 | Ten findings in lexer.py and language.py, from three review rounds |
 
-### decision-needed  (16)
+### decision-needed  (15)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
-| [role-rule-register](role-rule-register.md) | agents | -- | 10/11 | The register of proposed additions and amendments to the four editorial role files. ! Role prose is BUDGET-FIXED, so a candidate is not judged alone -- it is judged against what it would replace, which is why they collect here instead of landing one at a time. |
 | [evidence-still-names-places-by-line](evidence-still-names-places-by-line.md) | testing | -- | 15/16 | **The address reached the record key and a `move`'s destination and stopped.** `SOURCES` -- the field the evidentiary contract rests on -- is 100% line-form, and Roy's `address:lines` ruling is unimplemented. Four other artifacts name a place by nothing at all. |
 | [no-mark-for-let-it-stand](no-mark-for-let-it-stand.md) | agents | -- | 21/25 | There is no mark for LET IT STAND -- a declined proposal is not recorded, so the next run proposes it again |
 | [front-half-undetermined](front-half-undetermined.md) | testing | -- | 10/11 | The census to findings to verdicts path has never been determined against a backend that works |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [sheet-rename-gate-cannot-see-the-source](completed/sheet-rename-gate-cannot-see-the-source.md) | 2 finished |
 | [deployable-gate-coverage](completed/deployable-gate-coverage.md) | 6 finished |
 | [the-read-only-contract-is-enforced-by-nothing](completed/the-read-only-contract-is-enforced-by-nothing.md) | 6 finished, 5 superseded |
+| [role-rule-register](completed/role-rule-register.md) | 9 finished, 2 superseded |

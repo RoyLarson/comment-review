@@ -1,8 +1,8 @@
 # Rule changes proposed for the editorial role files, decided together against a fixed budget
 
 ```
-Status:   decision-needed
-Progress: 10 of 11 tasks closed
+Status:   closed
+Progress: 11 of 11 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-18 (Roy, 2026-08-18: keep track of these and have a place to decide on
@@ -147,9 +147,10 @@ focus for them gets a lot easier. ! The dependency is discharged: `cue` emits fo
       ORDER not filter.
         > 2026-11-22 Outcome: every place is read; no start owed (Process #330)
         > 2026-12-24 Currency: SAVES context (0L/0B; every handed place read, #330)
-- [~] T5 | T5 -- Record which currency each candidate above pays in -- CATCHES,
-      or the search it SAVES. Verify: T1..T4 each carry that line, citing the
-      measured cost table.
+- [x] T5 | Recorded CATCHES/SAVES currencies and measured line/byte deltas on T1-T4 | 44f3ee28045c465c12623d4a7b76410e65003f49 | T5
+      -- Record which currency each candidate above pays in -- CATCHES, or the
+      search it SAVES. Verify: T1..T4 each carry that line, citing the measured
+      cost table.
 - [x] T6 | Ruled: the #358 sentence, filed as T10 and T11; Process #358 | 64c5bca36a4119955b32e896ca956fc61e4d00f4 | Rule
       on the sentence-framing entry for `module-context` with `function-context`
         > 2026-10-18 Shape: "stamps three -- a, b and c"; a passive that drops the actor
