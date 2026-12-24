@@ -17,6 +17,8 @@ itself.
 """
 
 import hashlib
+import os
+import re
 import shutil
 import stat
 import subprocess
@@ -24,6 +26,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import exceptions
+
+#: A CR that is not half of a CRLF.
+_LONE_CR = re.compile(r"\r(?!\n)")
 
 # A virtualenv in the tree poisons the name corpus: every installed package's
 # methods become "known", so a real obituary is hidden because some library
@@ -75,7 +80,7 @@ def write_raw(path: Path, text: str) -> Path:
 
 
 class Source(NamedTuple):
-    """A file's text and the sha of that exact text, read together.
+    r"""A file's text, the sha of that exact text, and its decided line ending.
 
     !! They travel as one because a sha of the wrong reading is worse than no
     sha. Reading and identifying in one place is what ensures a file is read
@@ -85,10 +90,105 @@ class Source(NamedTuple):
     Attributes:
         text: as `read_raw` returns it -- the file's own line endings.
         sha: of that text, so a caller cannot pair the two wrongly.
+        newline: the single line ending decided for the file (`"\\r\\n"` or `"\\n"`).
     """
 
     text: str
     sha: str
+    newline: str = "\n"
+
+
+def ending_name(newline: str) -> str:
+    """The short display name for a decided line ending."""
+    return "CRLF" if newline == "\r\n" else "LF"
+
+
+def _git_config(cwd: Path, key: str) -> str | None:
+    """Read one git config value as lowercase text, "" when unset, or None on error."""
+    try:
+        got = git(cwd, "config", "--get", key)
+    except exceptions.GIT_ERRORS:
+        return None
+    if got.returncode == 1:
+        return ""
+    if got.returncode != 0:
+        return None
+    return got.stdout.strip().lower()
+
+
+def _git_checkout_ending(path: Path | None, *, repo: Path | None = None) -> str | None:
+    """The line ending git checks `path` out with, or None when git applies none."""
+    if path is None:
+        return None
+    if repo is not None:
+        cwd = repo.resolve()
+        target = path.resolve() if path.is_absolute() else (cwd / path).resolve()
+        if not target.is_relative_to(cwd):
+            return None
+        arg = target.relative_to(cwd).as_posix()
+    else:
+        target = path.resolve()
+        cwd = target.parent
+        arg = target.name
+    if not cwd.is_dir():
+        return None
+    try:
+        checked = git(cwd, "check-attr", "-z", "text", "eol", "--", arg)
+    except exceptions.GIT_ERRORS:
+        return None
+    if checked.returncode != 0:
+        return None
+    parts = checked.stdout.split("\0")
+    attrs = {parts[i + 1]: parts[i + 2].lower() for i in range(0, len(parts) - 2, 3)}
+    text_attr = attrs.get("text", "unspecified")
+    if text_attr == "unset":
+        return None
+    eol_attr = attrs.get("eol", "unspecified")
+    if eol_attr == "crlf":
+        return "\r\n"
+    if eol_attr == "lf":
+        return "\n"
+    autocrlf = _git_config(cwd, "core.autocrlf")
+    if autocrlf is None:
+        return None
+    if autocrlf == "true":
+        return "\r\n"
+    if autocrlf == "input":
+        return None
+    if text_attr in ("set", "auto"):
+        core_eol = _git_config(cwd, "core.eol")
+        if core_eol is None:
+            return None
+        if core_eol == "crlf":
+            return "\r\n"
+        if core_eol == "lf":
+            return "\n"
+        return "\r\n" if os.name == "nt" else "\n"
+    return None
+
+
+def line_ending_of(
+    text: str, path: Path | None = None, *, repo: Path | None = None
+) -> tuple[str | None, str | None]:
+    r"""Decide one line ending for `text`, or return the refusal code.
+
+    Returns `(ending, None)` on success (`"\\n"` when `text` has no line break),
+    or `(None, "lone-cr")` / `(None, "mixed-line-endings")` when refused.
+    A file that mixes CRLF and LF takes the ending git checks `path` out with;
+    where git applies no conversion or cannot answer, it is refused.
+    """
+    if _LONE_CR.search(text) is not None:
+        return None, "lone-cr"
+    has_crlf = "\r\n" in text
+    has_lf = "\n" in (text.replace("\r\n", "") if has_crlf else text)
+    if not has_crlf:
+        return "\n", None
+    if not has_lf:
+        return "\r\n", None
+    ending = _git_checkout_ending(path, repo=repo)
+    if ending is None:
+        return None, "mixed-line-endings"
+    return ending, None
 
 
 def sha_of(text: str) -> str:
@@ -106,22 +206,36 @@ def sha_of(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def source_from_bytes(raw: bytes) -> Source:
-    """Decode strict UTF-8 without translation and identify that exact text."""
+def source_from_bytes_checked(
+    raw: bytes, path: Path | None = None
+) -> tuple[Source, str | None]:
+    """Decode strict UTF-8 and return `(Source, refusal)` with one ending check."""
     text = raw.decode("utf-8")
-    return Source(text, sha_of(text))
+    ending, refusal = line_ending_of(text, path)
+    return Source(text, sha_of(text), ending or "\n"), refusal
+
+
+def source_from_bytes(raw: bytes, path: Path | None = None) -> Source:
+    """Decode strict UTF-8 without translation and identify that exact text."""
+    return source_from_bytes_checked(raw, path)[0]
+
+
+def read_source_checked(path: Path) -> tuple[Source, str | None]:
+    """Read filesystem bytes once and return `(Source, refusal)`."""
+    return source_from_bytes_checked(path.read_bytes(), path)
 
 
 def read_source(path: Path) -> Source:
-    """Read filesystem bytes once, decode strict UTF-8 and identify the text.
+    r"""Read filesystem bytes once, decode strict UTF-8 and identify the text.
 
     Args:
         path: the file to read.
 
     Returns:
-        Its text with line endings untouched, and the sha of that text.
+        Its text with line endings untouched, the sha of that text, and its
+        decided line ending (defaulting to `"\\n"` when refused).
     """
-    return source_from_bytes(path.read_bytes())
+    return read_source_checked(path)[0]
 
 
 def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess:

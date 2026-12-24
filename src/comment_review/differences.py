@@ -15,13 +15,23 @@ import bisect
 import difflib
 import re
 
+from comment_review import constants
+
+_NO_NEWLINE = "\\ No newline at end of file\n"
+
 
 def unified(before: str, after: str, path: str) -> list[str]:
-    """The unified diff from `before` to `after`, naming `path` on both sides.
+    r"""The unified diff from `before` to `after`, naming `path` on both sides.
 
     !! NO GIT PROCESS. A revise root is a temp copy `flows.revise.pull` made and
     need not be a repo -- `difflib.unified_diff` reads two strings, not two
     commits.
+
+    Headers and the missing-final-newline marker use `\n`; content lines keep
+    their own line endings, matching `git diff`. A hunk line lacking a trailing
+    line break is terminated with `\n` and followed by
+    `\ No newline at end of file\n` so concatenating the returned lines never
+    runs adjacent `-`/`+` lines together.
 
     Args:
         before: the page's text before the revise.
@@ -31,20 +41,28 @@ def unified(before: str, after: str, path: str) -> list[str]:
             serves both sides.
 
     Returns:
-        Every line `difflib.unified_diff` yields, each still carrying its own
-        trailing newline where the source line had one -- a caller prints
-        them joined, or writes them to a patch file, without re-adding
-        separators.
+        The diff lines, ready to concatenate or write directly to a patch file
+        without re-adding separators.
     """
-    return list(
-        difflib.unified_diff(
-            before.splitlines(True),
-            after.splitlines(True),
-            fromfile=path,
-            tofile=path,
-            n=3,
-        )
-    )
+    out: list[str] = []
+    in_hunk = False
+    for line in difflib.unified_diff(
+        before.splitlines(True),
+        after.splitlines(True),
+        fromfile=path,
+        tofile=path,
+        n=3,
+        lineterm="\n",
+    ):
+        if line.startswith("@@"):
+            in_hunk = True
+            out.append(line)
+        elif in_hunk and not line.endswith(("\n", "\r")):
+            out.append(line + "\n")
+            out.append(_NO_NEWLINE)
+        else:
+            out.append(line)
+    return out
 
 
 # TODO: hand the message to the place the refusal is recorded on, or stop
@@ -62,7 +80,7 @@ class CannotCompose(Exception):
     """
 
 
-def compose(base: str, sides: dict[str, str]) -> str:
+def compose(base: str, sides: dict[str, str], *, newline: str = "\n") -> str:
     """The base with each distinct edit applied once, unless edits compete.
 
     ! A SIDE THAT CHANGED NOTHING AT A SPAN IS NOT A PARTY TO IT. Only a side's
@@ -77,6 +95,9 @@ def compose(base: str, sides: dict[str, str]) -> str:
         sides: a name for each side -> that side's proposed text, a whole
             paragraph as raw text: a role's `change`, or one mark's text when
             a role's own marks compose.
+        newline: the line ending written on every break of the composed result.
+            Line breaks in `base` and every side are normalised to LF before
+            diffing so mixed inputs never produce phantom CR token edits.
 
     Returns:
         The composed paragraph. An empty `sides` returns `base` unchanged --
@@ -108,12 +129,18 @@ def compose(base: str, sides: dict[str, str]) -> str:
         CannotCompose: different edits met, naming the base lines the first
             meeting pair spans and every proposer of those edits.
     """
+    if not sides:
+        return base
+    base = constants.LINE_BREAK.sub("\n", base)
+    sides = {role: constants.LINE_BREAK.sub("\n", side) for role, side in sides.items()}
     terminated = not base or base.endswith("\n")
     if not terminated:
         base += "\n"
         sides = {role: side + "\n" for role, side in sides.items()}
     composed = _compose_tokens(base, sides)
-    return composed if terminated else composed.removesuffix("\n")
+    if not terminated:
+        composed = composed.removesuffix("\n")
+    return composed if newline == "\n" else composed.replace("\n", newline)
 
 
 #: A token, as `compose` diffs rewritten lines: a line end, a run of other
@@ -149,6 +176,8 @@ def _compose_tokens(base: str, sides: dict[str, str]) -> str:
     by_operation: dict[tuple[int, int, tuple[str, ...]], set[str]] = {}
     for role in sorted(sides):
         side_lines = sides[role].splitlines(True)
+        # `autojunk=False` keeps SequenceMatcher from dropping repeated lines or
+        # tokens at 200+ items and widening disjoint edits into false conflicts.
         lines = difflib.SequenceMatcher(None, base_lines, side_lines, autojunk=False)
         for tag, i1, i2, j1, j2 in lines.get_opcodes():
             if tag == "equal":

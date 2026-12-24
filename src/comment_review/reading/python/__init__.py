@@ -25,7 +25,9 @@ from comment_review.reading.python.scanner import scan_python
 from comment_review.reading.python.structure import logical_lines, place_declarations
 
 
-def read_python(text: str, definition: LanguageDefinition) -> PythonRead | ReadFailure:
+def read_python(
+    text: str, definition: LanguageDefinition, *, newline: str = "\n"
+) -> PythonRead | ReadFailure:
     """Compose completed recognition stages over one canonical source string.
 
     A docstring sharing its line with code is first broken onto lines of its
@@ -34,7 +36,7 @@ def read_python(text: str, definition: LanguageDefinition) -> PythonRead | ReadF
     recognized = _recognize(text, definition)
     if isinstance(recognized, ReadFailure):
         return recognized
-    broken = broken_lines(*recognized, definition)
+    broken = broken_lines(*recognized, definition, newline=newline)
     if broken is not None:
         recognized = _recognize(broken, definition)
         if isinstance(recognized, ReadFailure):

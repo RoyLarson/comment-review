@@ -182,3 +182,74 @@ def test_compare_is_a_named_command():
 
     assert "compare" in COMMANDS
     assert "taken_in" not in COMMANDS
+
+
+def test_compare_prints_separate_lines_when_last_line_lacks_newline(tmp_path, capsys):
+    original = tmp_path / "original"
+    revise = tmp_path / "revise"
+    for root, text in ((original, "one\ntwo\nthree"), (revise, "one\ntwo\nTHREE")):
+        root.mkdir()
+        (root / "m.py").write_bytes(text.encode("utf-8"))
+
+    assert main(["--original", str(original), "--revise", str(revise), "m.py"]) == 0
+    out = capsys.readouterr().out
+    assert "-three+THREE" not in out
+    assert "-three\n\\ No newline at end of file\n+THREE\n" in out
+
+
+def test_compare_crlf_diff_applies_cleanly_with_git_apply(tmp_path):
+    import subprocess
+    import sys
+
+    from conftest import ROOT
+
+    original = tmp_path / "original"
+    revise = tmp_path / "revise"
+    original.mkdir()
+    revise.mkdir()
+    subprocess.run(["git", "-C", str(original), "init", "-q"], check=True)
+    subprocess.run(
+        ["git", "-C", str(original), "config", "core.autocrlf", "false"], check=True
+    )
+    for name, before, after in (
+        ("term.py", b"x = 1  # old\r\ny = 2\r\n", b"x = 1  # new\r\ny = 2\r\n"),
+        ("noterm.py", b"one\r\ntwo\r\nthree", b"one\r\ntwo\r\nTHREE"),
+    ):
+        (original / name).write_bytes(before)
+        (revise / name).write_bytes(after)
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "src" / "comment-review.py"),
+                "compare",
+                "--original",
+                str(original),
+                "--revise",
+                str(revise),
+                name,
+            ],
+            capture_output=True,
+            check=True,
+        )
+        # Keep only the unified diff portion before the trailing blank line and
+        # address summary, preserving the last diff line's own ending.
+        diff_lines: list[bytes] = []
+        for raw_line in proc.stdout.splitlines(True):
+            if not raw_line.strip():
+                break
+            diff_lines.append(raw_line)
+        diff_bytes = b"".join(diff_lines)
+        patch = tmp_path / f"{name}.diff"
+        patch.write_bytes(diff_bytes)
+        assert b"\r\r\n" not in diff_bytes
+        checked = subprocess.run(
+            ["git", "-C", str(original), "apply", "--check", "-p0", str(patch)],
+            capture_output=True,
+        )
+        assert checked.returncode == 0, checked.stderr.decode("utf-8", "replace")
+        applied = subprocess.run(
+            ["git", "-C", str(original), "apply", "-p0", str(patch)],
+            capture_output=True,
+        )
+        assert applied.returncode == 0, applied.stderr.decode("utf-8", "replace")
+        assert (original / name).read_bytes() == after

@@ -67,7 +67,7 @@ from comment_review.binder.binder import Binder  # noqa: E402
 from comment_review.binder.page import page_for  # noqa: E402
 from comment_review.docket.docket import Docket  # noqa: E402
 from comment_review.flows.reading_context import context_for  # noqa: E402
-from comment_review.machine.repo import sha_of  # noqa: E402
+from comment_review.machine.repo import line_ending_of, sha_of  # noqa: E402
 from comment_review.reading.addresser import cue_of, unflatten  # noqa: E402
 from comment_review.reading.diagnostics import ReadFailure  # noqa: E402
 from comment_review.reading.language import INSTALLED_REGISTRY  # noqa: E402
@@ -92,8 +92,15 @@ def build(text: str, name: str = "m.py"):
     )
     reading = context_for(path, registry=registry)
     assert not isinstance(reading, ReadFailure), reading
+    ending, _ = line_ending_of(text)
     page = page_for(
-        path, text, rel=name, sha=sha_of(text), reading=reading, registry=registry
+        path,
+        text,
+        rel=name,
+        sha=sha_of(text),
+        reading=reading,
+        newline=ending or "\n",
+        registry=registry,
     )
     assert not isinstance(page, ReadFailure), page
     return page

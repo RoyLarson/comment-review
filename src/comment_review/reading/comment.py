@@ -54,6 +54,7 @@ class Fragment:
     anchor_width: int = 0
     positions: tuple[int, ...] = ()
     suffix: str = ""
+    newline: str = "\n"
 
     def cut(self, start: int, end: int) -> str | None:
         """This fragment's raw text with its prose `[start, end)` taken out.
@@ -81,8 +82,7 @@ class Fragment:
             offset += len(line) + 1
         first = raw.count("\n", 0, lo)
         last = raw.count("\n", 0, hi - 1)
-        # Each line keeps its own `\r`, so a CRLF paragraph stays CRLF.
-        cr = "\r" if "\r\n" in raw else ""
+        cr = "\r" if self.newline == "\r\n" else ""
         width = max(
             [
                 len(lines[0].rstrip("\r")) + self.anchor_width,
@@ -137,11 +137,12 @@ class Fragment:
                         return None
                     # A closer on an emptied line moves up onto the line above,
                     # or stands on a line of its own where that line has no room.
+                    tail_cr = cr if run[-1] < len(lines) - 1 else ""
                     joined = out[-1].rstrip() + trail
                     if len(joined.rstrip()) <= width:
-                        out[-1] = joined + cr
+                        out[-1] = joined + tail_cr
                     else:
-                        wrapped = [lead + trail.lstrip() + cr]
+                        wrapped = [lead + trail.lstrip() + tail_cr]
                 out.extend(wrapped)
                 held += [setting] * len(wrapped)
                 run = []
@@ -190,11 +191,11 @@ class Fragment:
         kept = re.sub(r"\s+", " ", f"{before} {after}").strip()
         lead = lines[run[0]][: at[b0] - bounds[run[0]][0]]
         tail_line = run[-1]
-        trail = lines[tail_line][at[b1] + 1 - bounds[tail_line][0] :]
-        if not trail.endswith("\r") and lines[run[0]].endswith("\r"):
-            trail += "\r"
+        trail = lines[tail_line][at[b1] + 1 - bounds[tail_line][0] :].removesuffix("\r")
+        cr = "\r" if self.newline == "\r\n" else ""
+        tail_cr = cr if tail_line < len(lines) - 1 else ""
         if not kept:
-            return [], lead, trail
+            return [], lead, trail + tail_cr
         if len(run) > 1:
             follow = lines[run[1]][: at[prose_on(run[1])[0]] - bounds[run[1]][0]]
         elif run[0] == 0:
@@ -212,10 +213,8 @@ class Fragment:
         ) or [padding + lead + kept]
         if padding:
             wrapped[0] = wrapped[0][len(padding) :]
-        cr = "\r" if trail.endswith("\r") else ""
-        trail = trail.removesuffix("\r")
-        wrapped = [*(line + cr for line in wrapped[:-1]), wrapped[-1] + trail + cr]
-        return wrapped, lead, trail + cr
+        wrapped = [*(line + cr for line in wrapped[:-1]), wrapped[-1] + trail + tail_cr]
+        return wrapped, lead, trail + tail_cr
 
 
 @dataclass(frozen=True)
@@ -384,27 +383,36 @@ def _grammar_for(suffix: str) -> _Grammar:
 
 
 def comment_form(
-    path: Path, series: Series | None, raw_text: str, anchor: str = ""
+    path: Path,
+    series: Series | None,
+    raw_text: str,
+    anchor: str = "",
+    *,
+    newline: str = "\n",
 ) -> Comment:
     """The assigned paragraph's prose and the form its raw text carries.
 
     A byte-order mark opening the raw text is the file's encoding, and the form
-    is read without it.
+    is read without it. `newline` is the caller's decided line ending; nothing
+    here infers one from `raw_text`.
     """
     raw_text = constants.without_mark(raw_text)
     grammar = _grammar_for(path.suffix.lower())
     if grammar.scanner is not None:
         found = grammar.scanner(raw_text)
-        return _scanned_form(grammar, series, raw_text, anchor, found)
+        return _scanned_form(grammar, series, raw_text, anchor, found, newline=newline)
     value = grammar.definition
     if value is not None and grammar.in_literals and series is Series.DECLARED:
         # Imported here: `docstring` imports this module for `Comment` and `Fragment`.
         from comment_review.reading.docstring import concatenated
 
-        docstring = concatenated(raw_text, value)
+        docstring = concatenated(raw_text, value, newline=newline)
         if docstring is not None:
             return docstring
-    return Comment(raw_text, (_comment_fragment(grammar, series, raw_text, anchor),))
+    return Comment(
+        raw_text,
+        (_comment_fragment(grammar, series, raw_text, anchor, newline=newline),),
+    )
 
 
 def _scanned_form(
@@ -413,6 +421,8 @@ def _scanned_form(
     raw_text: str,
     anchor: str,
     found: tuple[CommentSpan, ...] | None,
+    *,
+    newline: str = "\n",
 ) -> Comment:
     """The paragraph cut into fragments at the comments its reader scanned.
 
@@ -425,14 +435,17 @@ def _scanned_form(
     """
     if not found:
         return Comment(
-            raw_text, (_comment_fragment(grammar, series, raw_text, anchor),)
+            raw_text,
+            (_comment_fragment(grammar, series, raw_text, anchor, newline=newline),),
         )
     leading: list[Fragment] = []
     if raw_text[: found[0].start].strip():
         line_start = raw_text.rfind("\n", 0, found[0].start) + 1
         opens_line = not raw_text[line_start : found[0].start].strip()
         cut = line_start if opens_line else found[0].start
-        leading.append(_comment_fragment(grammar, series, raw_text[:cut], anchor))
+        leading.append(
+            _comment_fragment(grammar, series, raw_text[:cut], anchor, newline=newline)
+        )
         raw_text, whole = raw_text[cut:], raw_text
         found = tuple(
             CommentSpan(c.start - cut, c.end - cut, c.opener, c.closer) for c in found
@@ -464,6 +477,7 @@ def _scanned_form(
                 raw_text[start : cuts[n + 1]],
                 anchor if n == 0 else "",
                 marks=(comment.opener, comment.closer, close_at),
+                newline=newline,
             )
         )
     return Comment(whole, (*leading, *parts))
@@ -475,6 +489,8 @@ def _comment_fragment(
     raw_text: str,
     anchor: str,
     marks: tuple[str, str, int] | None = None,
+    *,
+    newline: str = "\n",
 ) -> Fragment:
     """One comment's prose and markers.
 
@@ -490,7 +506,7 @@ def _comment_fragment(
     ending = raw_text[len(content) :]
     lines = content.splitlines()
     if not lines:
-        return Fragment(raw_text, "", (), "", ending=ending)
+        return Fragment(raw_text, "", (), "", ending=ending, newline=newline)
     starts = []
     offset = 0
     for line in content.splitlines(keepends=True):
@@ -541,9 +557,7 @@ def _comment_fragment(
                     after = after.lstrip(" \t")
                     if after.startswith(";"):
                         after = after[1:].lstrip(" \t")
-                suffix = (
-                    ("\r\n" if "\r\n" in raw_text else "\n") if len(lines) > 1 else ""
-                )
+                suffix = newline if len(lines) > 1 else ""
                 suffix += suffix_indent + after + ending
         if not body[0].strip():
             opener_alone = True
@@ -614,4 +628,5 @@ def _comment_fragment(
         len(anchor) if series is Series.ON else 0,
         tuple(positions),
         suffix,
+        newline,
     )

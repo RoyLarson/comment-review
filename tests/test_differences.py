@@ -51,13 +51,17 @@ def apply_unified(before: str, diff_lines: list[str]) -> str:
         i += 1
         while i < len(diff_lines) and not diff_lines[i].startswith("@@"):
             hunk_line = diff_lines[i]
+            next_is_no_newline = i + 1 < len(diff_lines) and diff_lines[
+                i + 1
+            ].startswith("\\ No newline")
             if hunk_line.startswith(" "):
                 result.append(before_lines[at])
                 at += 1
             elif hunk_line.startswith("-"):
                 at += 1
             elif hunk_line.startswith("+"):
-                result.append(hunk_line[1:])
+                added = hunk_line[1:]
+                result.append(added.rstrip("\r\n") if next_is_no_newline else added)
             i += 1
     result.extend(before_lines[at:])
     return "".join(result)
@@ -98,6 +102,41 @@ def test_three_lines_of_context_on_each_side():
     lines = unified(before, after, "m.py")
     context = [line for line in lines if line.startswith(" ")]
     assert len(context) == 6  # three lines before the change, three after
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("one\ntwo\nthree", "one\ntwo\nTHREE"),
+        ("one\ntwo\nthree", "one\ntwo\nthree\n"),
+        ("one\ntwo\nthree\n", "one\ntwo\nthree"),
+    ],
+    ids=["both-unterminated", "gains-newline", "loses-newline"],
+)
+def test_unified_without_final_newline_emits_marker_and_round_trips(before, after):
+    lines = unified(before, after, "m.py")
+    joined = "".join(lines)
+    assert "-three+three" not in joined.lower()
+    assert "\\ No newline at end of file\n" in lines
+    assert apply_unified(before, lines) == after
+
+
+def test_unified_crlf_preserves_content_endings_and_marks_missing_final_newline():
+    before = "one\r\ntwo\r\nthree"
+    after = "one\r\ntwo\r\nTHREE"
+    lines = unified(before, after, "m.py")
+    assert lines == [
+        "--- m.py\n",
+        "+++ m.py\n",
+        "@@ -1,3 +1,3 @@\n",
+        " one\r\n",
+        " two\r\n",
+        "-three\n",
+        "\\ No newline at end of file\n",
+        "+THREE\n",
+        "\\ No newline at end of file\n",
+    ]
+    assert apply_unified(before, lines) == after
 
 
 # --------------------------------------------------------------------------
@@ -287,3 +326,69 @@ class TestCompose:
     def test_an_unterminated_paragraph_stays_unterminated(self):
         base = "# one\n# two"
         assert compose(base, {"correct": "# ONE\n# two"}) == "# ONE\n# two"
+
+    def test_compose_crlf_mixed_sides_never_duplicate_sentences(self):
+        base = "# keep.\r\n# second.\r\n"
+        sides = {
+            "lf-side": "# keep.\n# added.\n# second.\n",
+            "crlf-side": "# keep.\r\n# second.\r\n# trailing.\r\n",
+        }
+        composed = compose(base, sides, newline="\r\n")
+        assert composed == "# keep.\r\n# added.\r\n# second.\r\n# trailing.\r\n"
+        assert composed.count("keep.") == 1
+        assert "\n" not in composed.replace("\r\n", "")
+
+    def test_compose_lf_normalizes_crlf_side_without_duplicating_sentences(self):
+        base = "# keep.\n# second.\n"
+        sides = {
+            "crlf-side": "# keep.\r\n# added.\r\n# second.\r\n",
+            "lf-side": "# keep.\n# second.\n# trailing.\n",
+        }
+        composed = compose(base, sides)
+        assert composed == "# keep.\n# added.\n# second.\n# trailing.\n"
+        assert "\r" not in composed
+
+    def test_compose_zero_width_conflict_names_base_line_range(self):
+        base = "# one\n# two\n"
+        sides = {"a": "# one\n# A\n# two\n", "b": "# one\n# B\n# two\n"}
+        with pytest.raises(CannotCompose) as caught:
+            compose(base, sides)
+        assert "base lines 2-2" in str(caught.value)
+
+    @pytest.mark.parametrize("total", [199, 200])
+    def test_compose_autojunk_false_at_200_line_boundary(self, total):
+        # At 200+ lines with a line repeated more than total // 100 + 1 times,
+        # SequenceMatcher(autojunk=True) marks the repeated line as junk and
+        # turns a single replacement into a 100-line replace spanning the rest
+        # of the file, colliding with an independent insert inside that span.
+        import difflib
+
+        repeated = "# shared\n"
+        lines = [repeated for _ in range(total)]
+        mid = total // 2
+        other = mid + 20
+        base = "".join(lines)
+        right = [*lines[:mid], "# MID\n", *lines[mid + 1 :]]
+        left = [*lines[:other], "# LEFT\n", *lines[other:]]
+        auto = difflib.SequenceMatcher(None, lines, right, autojunk=True)
+        no_auto = difflib.SequenceMatcher(None, lines, right, autojunk=False)
+        assert (auto.get_opcodes() != no_auto.get_opcodes()) == (total == 200)
+        assert any(
+            op[0] == "replace" and op[2] - op[1] == 100 for op in auto.get_opcodes()
+        ) == (total == 200)
+        expected = "".join(
+            [
+                *lines[:mid],
+                "# MID\n",
+                *lines[mid:other],
+                "# LEFT\n",
+                *lines[other:-1],
+            ]
+        )
+        assert (
+            compose(
+                base,
+                {"left": "".join(left), "right": "".join(right)},
+            )
+            == expected
+        )

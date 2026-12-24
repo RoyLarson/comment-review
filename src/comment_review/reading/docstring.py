@@ -21,6 +21,8 @@ class Docstring(Comment):
     suffix: str
     #: The grammar an edit is re-read with; not part of the docstring's value.
     definition: LanguageDefinition = field(compare=False, repr=False)
+    #: The decided line ending used when rebuilding a trailing suffix.
+    newline: str = field(default="\n", compare=False, repr=False)
 
     def _without_range(self, start: int, end: int) -> str | None:
         remaining = self.text[:start] + self.text[end:]
@@ -33,7 +35,7 @@ class Docstring(Comment):
             for at in range(left, right)
         }
         changed = "".join(c for at, c in enumerate(self.raw_text) if at not in deleted)
-        reread = concatenated(changed, self.definition)
+        reread = concatenated(changed, self.definition, newline=self.newline)
         if reread is None or reread.text != re.sub(r"\s+", " ", remaining).strip():
             return None
         return changed
@@ -73,7 +75,9 @@ def first_literal(raw: str, definition: LanguageDefinition) -> str | None:
     return None if token is None else raw[token.span.start : token.span.end]
 
 
-def concatenated(raw: str, definition: LanguageDefinition) -> Docstring | None:
+def concatenated(
+    raw: str, definition: LanguageDefinition, *, newline: str = "\n"
+) -> Docstring | None:
     """Read the first statement when it is parenthesised or holds adjacent literals.
 
     The statement is the literals alone, in parentheses or not, followed by
@@ -146,11 +150,10 @@ def concatenated(raw: str, definition: LanguageDefinition) -> Docstring | None:
         tail = tail.lstrip(" \t")
         if tail.startswith(";"):
             tail = tail[1:].lstrip(" \t")
-        newline = "\r\n" if "\r\n" in raw else "\n"
         suffix = newline if re.search(r"[\r\n]", source[:last]) else ""
         suffix += indent + tail + (ending.group() if ending else "")
-    fragment = Fragment(raw, prose, (prose,), "")
-    return Docstring(raw, (fragment,), tuple(payloads), suffix, definition)
+    fragment = Fragment(raw, prose, (prose,), "", newline=newline)
+    return Docstring(raw, (fragment,), tuple(payloads), suffix, definition, newline)
 
 
 def _expression(

@@ -236,7 +236,7 @@ def test_second_file_read_failure_discards_all_nested_drafts(
         observed.append(target)
 
     if stage in ("acquire", "decode"):
-        real_read = source_flow.read_source
+        real_read = source_flow.read_source_checked
 
         def failing_source(path):
             if path == target:
@@ -246,7 +246,7 @@ def test_second_file_read_failure_discards_all_nested_drafts(
                 raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
             return real_read(path)
 
-        monkeypatch.setattr(source_flow, "read_source", failing_source)
+        monkeypatch.setattr(source_flow, "read_source_checked", failing_source)
     else:
         real_page = page_for_mod.page_for
 

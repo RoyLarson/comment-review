@@ -32,10 +32,14 @@ from comment_review.reading.comment import Comment, comment_form
 from comment_review.reading.series import Series
 
 
-def comment_at(address: str, raw_text: str, *, anchor: str = "") -> Comment:
+def comment_at(
+    address: str, raw_text: str, *, anchor: str = "", newline: str = "\n"
+) -> Comment:
     """The assigned form and prose carried by this address's raw text."""
     named = cue_of(address)
-    return comment_form(Path(named.path), Series.of(named.cue), raw_text, anchor)
+    return comment_form(
+        Path(named.path), Series.of(named.cue), raw_text, anchor, newline=newline
+    )
 
 
 #: A word, as the keep-the-prose check counts one: a run of letters and

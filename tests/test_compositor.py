@@ -17,7 +17,7 @@ from helpers import FORMS
 
 from comment_review import exceptions
 from comment_review.results import compositor, galley
-from comment_review.results.compositor import line_endings, set_page
+from comment_review.results.compositor import set_page
 
 
 def test_failed_page_is_reported_before_setting(tmp_path, monkeypatch):
@@ -190,16 +190,45 @@ def test_python_bom_is_preserved_exactly(tmp_path, capsys):
     assert path.read_bytes() == original
 
 
-def test_mixed_endings_set_as_crlf(tmp_path, capsys):
+def test_mixed_endings_without_git_conversion_are_refused(tmp_path, capsys):
     from comment_review.commands.compositor import main
-    from comment_review.flows.compositor import RoundTrip, round_trip
+    from comment_review.flows.compositor import round_trip
+    from comment_review.reading.diagnostics import ReadFailure
 
     path = tmp_path / "sample.py"
     path.write_bytes(b"x = 1\r\ny = 2\n")
     result = round_trip(path)
+    assert isinstance(result, ReadFailure)
+    assert result.diagnostics[0].code == "mixed-line-endings"
+    assert main([str(path)]) == 1
+    assert "decode/mixed-line-endings" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("autocrlf", "attrs", "expected"),
+    [
+        ("true", None, b"x = 1\r\ny = 2\r\n"),
+        ("false", "* eol=lf\n", b"x = 1\ny = 2\n"),
+    ],
+    ids=["autocrlf-true", "attr-eol-lf"],
+)
+def test_mixed_endings_in_git_repo_follow_checkout_ending(
+    tmp_path, capsys, autocrlf, attrs, expected
+):
+    from helpers import git_in
+
+    from comment_review.commands.compositor import main
+    from comment_review.flows.compositor import RoundTrip, round_trip
+
+    git_in(tmp_path, "init", "-q")
+    git_in(tmp_path, "config", "core.autocrlf", autocrlf)
+    if attrs is not None:
+        (tmp_path / ".gitattributes").write_text(attrs, encoding="utf-8")
+    path = tmp_path / "sample.py"
+    path.write_bytes(b"x = 1\r\ny = 2\n")
+    result = round_trip(path)
     assert isinstance(result, RoundTrip)
-    assert result.original.encode("utf-8") == b"x = 1\r\ny = 2\n"
-    assert result.rendered.encode("utf-8") == b"x = 1\r\ny = 2\r\n"
+    assert result.rendered.encode("utf-8") == expected
     assert main([str(path)]) == 0
     assert "0 identical, 1 normalised, 0 LOSSY" in capsys.readouterr().out
 
@@ -335,18 +364,56 @@ def test_spans_follow_a_place_that_grew():
 
 
 class TestLineEndings:
-    def test_a_file_with_no_ending_at_all_answers_LF(self):
-        assert line_endings("x = 1") == "\n"
+    def test_set_page_uses_page_newline_not_page_text(self):
+        lf_page = build("x = 1\ny = 2\n")
+        lf_page.newline = "\r\n"
+        assert set_page(lf_page) == "x = 1\r\ny = 2\r\n"
 
-    def test_one_CRLF_anywhere_makes_the_file_CRLF(self):
-        """The FIRST ending wins and mixed files are normalised -- a file
-        holding both is already inconsistent, and picking per line would
-        preserve a defect the author cannot see."""
-        assert line_endings("a\nb\r\nc\n") == "\r\n"
+        crlf_page = build("x = 1\r\ny = 2\r\n")
+        crlf_page.newline = "\n"
+        assert set_page(crlf_page) == "x = 1\ny = 2\n"
 
     def test_an_explicit_ending_overrides_the_page(self):
         page = build("x = 1\ny = 2\n")
         assert "\r\n" in set_page(page, newline="\r\n")
+
+    @pytest.mark.parametrize(
+        ("operation", "source", "edits"),
+        [
+            ("drop", "def f():\r\n    # note\r\n    return 1\r\n", {"b1": None}),
+            (
+                "move",
+                "def f():\r\n    # first\r\n    return 1\r\n\r\n# second\r\nx = 2\r\n",
+                {"b1": None, "b2": "# second\n# first"},
+            ),
+            (
+                "patch",
+                "def f():\r\n    # old\r\n    return 1\r\n",
+                {"b1": "    # line one\n    # line two"},
+            ),
+            (
+                "docstring",
+                'def f(): """old"""; return 1\r\n',
+                {"a1": '    """Summary.\n\n    Detail.\n    """'},
+            ),
+        ],
+        ids=["drop", "move", "patch", "docstring"],
+    )
+    def test_crlf_page_sets_back_crlf_on_edits(
+        self, tmp_path, operation, source, edits
+    ):
+        from comment_review.binder.page import Page
+        from comment_review.flows.page_for import page_of
+
+        path = tmp_path / f"{operation}.py"
+        path.write_bytes(source.encode("utf-8"))
+        page = page_of(path)
+        assert isinstance(page, Page)
+        assert page.newline == "\r\n"
+        assert galley.reset(page, edits) == []
+        rendered = set_page(page)
+        assert "\r\n" in rendered
+        assert "\n" not in rendered.replace("\r\n", "")
 
 
 class TestAPageThatWasNeverBuilt:

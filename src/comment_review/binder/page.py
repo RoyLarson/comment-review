@@ -62,7 +62,7 @@ from comment_review.reading.series import Kind, Series
 
 @dataclass
 class Page:
-    """ONE FILE: its paragraphs in order, among the code they sit with.
+    r"""ONE FILE: its paragraphs in order, among the code they sit with.
 
     It carries what it was built from -- the text, the cues and the path.
     A consumer that needed one of them would otherwise re-derive it from the
@@ -91,6 +91,8 @@ class Page:
         leading: the space below a place, keyed by the place it FOLLOWS --
             `f0 -> d0`. An absent key means nothing blank follows that place,
             which is what most boundaries do.
+        newline: the single line ending decided for the file (`"\\r\\n"` or
+            `"\\n"`), received from the read and never inferred here.
     """
 
     path: str
@@ -101,6 +103,7 @@ class Page:
     reading: ReadingContext
     read: SourceRead
     leading: dict[str, str] = dataclass_field(default_factory=dict)
+    newline: str = "\n"
 
     def __iter__(self):
         """Down the page, in order."""
@@ -694,6 +697,7 @@ def page_for(
     *,
     sha: str,
     reading: ReadingContext,
+    newline: str = "\n",
     registry: LanguageRegistry = INSTALLED_REGISTRY,
 ) -> Page | ReadFailure:
     """Build one file's `Page`, or the `ReadFailure` that stopped it.
@@ -705,7 +709,7 @@ def page_for(
     where a docstring shared its line with code; `sha` is stored as given, so it
     is of the source before that break.
     """
-    result = read_source(path, text, registry=registry)
+    result = read_source(path, text, registry=registry, newline=newline)
     if isinstance(result, ReadFailure):
         return result
     # The read may have broken a docstring's shared line; the page is that text.
@@ -792,6 +796,7 @@ def page_for(
         cues=cues,
         read=result,
         leading=edges,
+        newline=newline,
     )
 
 

@@ -18,6 +18,7 @@ from comment_review.flows.proof_setter import documented_line
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
+from comment_review.machine.repo import ending_name
 from comment_review.reading.diagnostics import ReadFailure
 from comment_review.reading.language import INSTALLED_REGISTRY
 from comment_review.reading.proof import UNIDENTIFIED_OWNER
@@ -129,7 +130,15 @@ def run(
             messages.append(f"FAIL      {rel}: proof kind changed")
             failures += 1
         elif result.unchanged:
-            messages.append(f"PROVEN    {rel}: reads the same ({proof})")
+            has_break_after = "\n" in after.text or "\r" in after.text
+            if has_break_after and after.newline != before.newline:
+                messages.append(
+                    f"FAIL      {rel}: line endings changed"
+                    f" ({ending_name(before.newline)} -> {ending_name(after.newline)})"
+                )
+                failures += 1
+            else:
+                messages.append(f"PROVEN    {rel}: reads the same ({proof})")
         elif result.unprovable:
             messages.append(
                 f"UNPROVABLE {rel}: prose could not be separated from code"

@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
                 revise / rel, rel=rel, source=after_source, reading_context=context
             )
         if before_source.text != after_source.text:
-            print("".join(unified(before_source.text, after_source.text, rel)), end="")
+            _write_diff("".join(unified(before_source.text, after_source.text, rel)))
         if isinstance(before_page, ReadFailure) or isinstance(after_page, ReadFailure):
             failure = (
                 before_page if isinstance(before_page, ReadFailure) else after_page
@@ -130,6 +130,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"NOT COMPARED {line}", file=sys.stderr)
 
     return 0
+
+
+def _write_diff(text: str) -> None:
+    r"""Write diff text without platform newline translation.
+
+    On Windows, text-mode stdout translates every `\\n` to `\\r\\n`, turning
+    CRLF content lines into `\\r\\r\\n`, which `git apply` rejects. Writing
+    UTF-8 bytes to `stdout.buffer` keeps every line ending as rendered; streams
+    without a buffer receive the text directly.
+    """
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        sys.stdout.flush()
+        buffer.write(text.encode("utf-8"))
+        buffer.flush()
+    else:
+        sys.stdout.write(text)
 
 
 def _every_page(root: Path) -> list[str]:

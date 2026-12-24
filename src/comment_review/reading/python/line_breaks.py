@@ -38,12 +38,13 @@ def broken_lines(
     structure: PythonPlacement,
     expressions: tuple[DocumentationExpression, ...],
     definition: LanguageDefinition,
+    *,
+    newline: str = "\n",
 ) -> str | None:
     """Return the source with every shared docstring line broken, or None if none is."""
     layout = cast(Mapping[str, object], definition.rules["layout"])
     separator = cast(str, layout["statement_separator"])
     text = scan.text
-    newline = _newline(text)
     edits: list[tuple[int, int, str]] = []
     for expression in expressions:
         statement = expression.statement
@@ -111,11 +112,3 @@ def _step(text: str, lines: tuple[LogicalLine, ...]) -> str:
                 return inner[len(outer) :]
             return FALLBACK_STEP
     return FALLBACK_STEP
-
-
-def _newline(text: str) -> str:
-    """The ending of the file's first line, or a newline in a file with none."""
-    index = next((i for i, char in enumerate(text) if char in "\r\n"), None)
-    if index is None:
-        return "\n"
-    return "\r\n" if text.startswith("\r\n", index) else text[index]

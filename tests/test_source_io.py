@@ -156,7 +156,7 @@ def test_an_os_error_is_an_acquisition_failure(tmp_path, monkeypatch):
     def fail(*args):
         raise OSError("denied")
 
-    monkeypatch.setattr(source, "read_source", fail)
+    monkeypatch.setattr(source, "read_source_checked", fail)
     result = source.source_of(tmp_path)
     assert isinstance(result, ReadFailure)
     assert result.diagnostics[0].stage == ReadStage.ACQUIRE
@@ -170,7 +170,7 @@ def test_unexpected_errors_propagate(tmp_path, monkeypatch, error):
     def fail(*args):
         raise error
 
-    monkeypatch.setattr(source, "read_source", fail)
+    monkeypatch.setattr(source, "read_source_checked", fail)
     with pytest.raises(type(error)):
         source.source_of(tmp_path)
 
@@ -182,7 +182,138 @@ def test_decode_offset_must_be_inside_error_bytes(tmp_path, monkeypatch, offset)
     def fail(*args):
         raise UnicodeDecodeError("utf-8", b"abc", offset, offset + 1, "invalid")
 
-    monkeypatch.setattr(source, "read_source", fail)
+    monkeypatch.setattr(source, "read_source_checked", fail)
     result = source.source_of(tmp_path)
     assert isinstance(result, ReadFailure)
     assert result.diagnostics[0].byte_offset is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (b"", "\n"),
+        (b"single line", "\n"),
+        (b"a\nb\n", "\n"),
+        (b"a\r\nb\r\n", "\r\n"),
+    ],
+    ids=["empty", "no-break", "lf", "crlf"],
+)
+def test_line_ending_of_unambiguous_text(raw, expected):
+    text = raw.decode("utf-8")
+    assert repo.line_ending_of(text) == (expected, None)
+    assert repo.source_from_bytes(raw).newline == expected
+
+
+def test_line_ending_of_lone_cr_and_mixed_without_git(tmp_path):
+    from comment_review.flows.source import source_of
+
+    lone_cr = tmp_path / "lone.py"
+    lone_cr.write_bytes(b"a\rb\n")
+    assert repo.line_ending_of("a\rb\n", lone_cr) == (None, "lone-cr")
+    failed = source_of(lone_cr)
+    assert isinstance(failed, ReadFailure)
+    assert (failed.diagnostics[0].stage, failed.diagnostics[0].code) == (
+        ReadStage.DECODE,
+        "lone-cr",
+    )
+
+    mixed = tmp_path / "mixed.py"
+    mixed.write_bytes(b"a\r\nb\n")
+    assert repo.line_ending_of("a\r\nb\n", mixed) == (None, "mixed-line-endings")
+    mixed_failed = source_of(mixed)
+    assert isinstance(mixed_failed, ReadFailure)
+    assert (mixed_failed.diagnostics[0].stage, mixed_failed.diagnostics[0].code) == (
+        ReadStage.DECODE,
+        "mixed-line-endings",
+    )
+
+
+@pytest.mark.parametrize(
+    ("autocrlf", "core_eol", "attrs", "expected"),
+    [
+        ("true", None, None, ("\r\n", None)),
+        ("true", None, "* -text\n", (None, "mixed-line-endings")),
+        ("true", None, "* eol=lf\n", ("\n", None)),
+        ("true", "lf", "* text\n", ("\r\n", None)),
+        ("false", None, "* text eol=crlf\n", ("\r\n", None)),
+        ("false", "lf", "* text\n", ("\n", None)),
+        ("false", "crlf", "* text\n", ("\r\n", None)),
+        ("false", "crlf", None, (None, "mixed-line-endings")),
+        ("input", None, "* text\n", (None, "mixed-line-endings")),
+        ("input", None, "* eol=crlf\n", ("\r\n", None)),
+    ],
+    ids=[
+        "autocrlf-true-unspec",
+        "autocrlf-true-binary",
+        "autocrlf-true-eol-lf",
+        "autocrlf-true-beats-core-eol-lf",
+        "text-eol-crlf",
+        "text-core-eol-lf",
+        "text-core-eol-crlf",
+        "unspec-core-eol-crlf",
+        "autocrlf-input-text",
+        "autocrlf-input-eol-crlf",
+    ],
+)
+def test_mixed_line_endings_follow_git_checkout_conversion(
+    tmp_path, autocrlf, core_eol, attrs, expected
+):
+    from helpers import git_in
+
+    from comment_review.flows.source import source_of
+
+    git_in(tmp_path, "init", "-q")
+    git_in(tmp_path, "config", "core.autocrlf", autocrlf)
+    if core_eol is not None:
+        git_in(tmp_path, "config", "core.eol", core_eol)
+    if attrs is not None:
+        (tmp_path / ".gitattributes").write_text(attrs, encoding="utf-8")
+    nested = tmp_path / "pkg"
+    nested.mkdir()
+    target = nested / "mixed.py"
+    target.write_bytes(b"a\r\nb\n")
+
+    assert repo.line_ending_of("a\r\nb\n", target) == expected
+    assert (
+        repo.line_ending_of("a\r\nb\n", Path("pkg/mixed.py"), repo=tmp_path) == expected
+    )
+    result = source_of(target)
+    if expected[0] is None:
+        assert isinstance(result, ReadFailure)
+        assert result.diagnostics[0].code == expected[1]
+    else:
+        assert isinstance(result, repo.Source)
+        assert result.newline == expected[0]
+
+
+def test_ending_name_labels_line_endings():
+    assert repo.ending_name("\r\n") == "CRLF"
+    assert repo.ending_name("\n") == "LF"
+
+
+def test_source_of_checks_line_ending_once(tmp_path, monkeypatch):
+    from helpers import git_in
+
+    from comment_review.flows import source as source_flow
+    from comment_review.flows.source import source_of
+
+    git_in(tmp_path, "init", "-q")
+    git_in(tmp_path, "config", "core.autocrlf", "true")
+    target = tmp_path / "mixed.py"
+    target.write_bytes(b"a\r\nb\n")
+
+    calls = 0
+    real = repo.line_ending_of
+
+    def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(repo, "line_ending_of", counted)
+    if hasattr(source_flow, "line_ending_of"):
+        monkeypatch.setattr(source_flow, "line_ending_of", counted)
+    result = source_of(target)
+    assert isinstance(result, repo.Source)
+    assert result.newline == "\r\n"
+    assert calls == 1

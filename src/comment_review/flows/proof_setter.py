@@ -51,8 +51,8 @@ from comment_review.binder.page import Page
 from comment_review.docket.docket import Alteration, Docket, Schedule
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
-from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source, can_escape, sha_of, undraftable
+from comment_review.flows.source import source_from_text, source_of
+from comment_review.machine.repo import can_escape, undraftable
 from comment_review.reading.addresser import MODULE, address_for, cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
@@ -764,11 +764,15 @@ def _prove(
     """
     admitted: list[Page] = []
     for side, value in (("before", before), ("after", after)):
-        page = (
-            value
-            if isinstance(value, Page)
-            else page_of(path, rel=rel, source=Source(value, sha_of(value)))
-        )
+        if isinstance(value, Page):
+            page: Page | ReadFailure = value
+        else:
+            acquired = source_from_text(value, path)
+            page = (
+                acquired
+                if isinstance(acquired, ReadFailure)
+                else page_of(path, rel=rel, source=acquired)
+            )
         if isinstance(page, ReadFailure):
             return Refusal("prove", rel, f"{side}: {format_failure(page, path=rel)}")
         admitted.append(page)

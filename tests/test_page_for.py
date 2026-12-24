@@ -182,9 +182,9 @@ def test_python_page_recognizes_once_and_retains_object_and_definition(monkeypat
     original_read = readers.read_python
     original_resolve = reading_context.resolve_context
 
-    def recognize(source, grammar):
+    def recognize(source, grammar, *, newline="\n"):
         assert grammar is definition
-        result = original_read(source, grammar)
+        result = original_read(source, grammar, newline=newline)
         recognized.append(result)
         return result
 

@@ -305,12 +305,24 @@ def test_a_trailing_block_keeps_its_separator_and_code():
     assert comment_at(paragraph.address, changed).text == "Keep. Ending stays."
 
 
-def test_crlf_and_final_newline_survive_rewrapping():
-    form = comment_at("m.rs@a1", "//! Keep. Move.\r\n//! Ending stays.\r\n")
+def test_crlf_and_final_newline_survive_rewrapping_with_explicit_newline():
+    form = comment_at(
+        "m.rs@a1", "//! Keep. Move.\r\n//! Ending stays.\r\n", newline="\r\n"
+    )
     changed = form.without_once("Move.")
     assert changed is not None
     assert changed.endswith("\r\n")
     assert "\n" not in changed.replace("\r\n", "")
+
+
+def test_unterminated_crlf_block_comment_closer_moves_up_without_lone_cr():
+    form = comment_at("m.rs@b1", "/* a\r\n * b\r\n * c */ /* d */", newline="\r\n")
+    changed = form.without_once("c")
+    assert changed == "/* a\r\n * b */ /* d */"
+    assert "\r" not in changed.replace("\r\n", "")
+    single = comment_at("m.rs@b1", "/* a\r\n * b\r\n * c */", newline="\r\n")
+    cut = single.fragments[0].cut(4, 5)
+    assert cut == "/* a\r\n * b */"
 
 
 @pytest.mark.parametrize(
@@ -1062,18 +1074,33 @@ def test_a_drop_in_a_colon_comment_run_keeps_every_prefix():
     assert lines[0] == "#: Exit codes a caller branches on. The"
 
 
-def test_a_removal_rewritten_across_lines_keeps_crlf_on_every_line():
+def test_a_removal_rewritten_across_lines_keeps_crlf_with_explicit_newline():
     raw = (
         "# The first sentence here stays. Remove this one. The\r\n"
         "# second line runs on to a long and wordy end of the comment.\r\n"
     )
-    changed = comment_at("m.py@b1", raw).without_once("Remove this one. The second")
+    changed = comment_at("m.py@b1", raw, newline="\r\n").without_once(
+        "Remove this one. The second"
+    )
     assert changed is not None
     assert changed.count("\n") == changed.count("\r\n")
-    assert comment_at("m.py@b1", changed).text == (
+    assert comment_at("m.py@b1", changed, newline="\r\n").text == (
         "The first sentence here stays. line runs on to a long and wordy end of the"
         " comment."
     )
+
+
+def test_comment_form_does_not_guess_crlf_without_newline_argument():
+    from pathlib import Path
+
+    from comment_review.reading.comment import comment_form
+    from comment_review.reading.series import Series
+
+    raw = '    """first\r\n    second"""; x = 1\r\n'
+    inferred = comment_form(Path("m.py"), Series.DECLARED, raw)
+    assert inferred.fragments[0].suffix == "\n    x = 1\r\n"
+    explicit = comment_form(Path("m.py"), Series.DECLARED, raw, newline="\r\n")
+    assert explicit.fragments[0].suffix == "\r\n    x = 1\r\n"
 
 
 def test_a_drop_of_a_block_comments_first_line_brings_the_next_line_up():

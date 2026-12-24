@@ -59,7 +59,7 @@ def test_completed_read_projects_documentation_from_source_positions(python_defi
         "class Container:\r\n    pass\r\n"
     )
     result = import_module("comment_review.reading.python").read_python(
-        text, python_definition
+        text, python_definition, newline="\r\n"
     )
     assert isinstance(result, PythonRead)
     reduced = PythonRead(result.source, result.payloads, result.protected)
@@ -3684,6 +3684,17 @@ def test_a_docstring_sharing_its_line_reads_as_its_broken_source(shared, broken)
     assert [(p.address, p.kind, p.raw_text, p.anchor) for p in page] == [
         (p.address, p.kind, p.raw_text, p.anchor) for p in expected
     ]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_broken_lines_uses_explicit_newline_argument(python_definition, newline):
+    from comment_review.reading.python import read_python
+
+    read = read_python(
+        'def f(): "doc"; return 1\r\n', python_definition, newline=newline
+    )
+    assert not isinstance(read, ReadFailure)
+    assert read.source.text == f'def f():{newline}    "doc"{newline}    return 1\r\n'
 
 
 def test_a_lost_or_moved_mark_is_protected_source():

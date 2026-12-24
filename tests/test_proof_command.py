@@ -117,8 +117,8 @@ def test_standalone_cli_preserves_exact_mixed_unicode_snapshots(
     from comment_review.commands import prove_unchanged as command
     from comment_review.flows import page_for
 
-    before = "# caf\u00e9\r\nx = '\u03bb'\r\nx += 'e\u0301'\n"
-    after = "# changed\r\nx = '\u03bb'\r\nx += 'e\u0301'\n"
+    before = "# caf\u00e9\r\nx = '\u03bb'\r\nx += 'e\u0301'\r\n"
+    after = "# changed\r\nx = '\u03bb'\r\nx += 'e\u0301'\r\n"
     repo, target = proof_repository(tmp_path, before, ".py")
     draft_of(repo, target).write_bytes(after.encode("utf-8"))
     real_page_for = page_for.page_for
@@ -329,6 +329,49 @@ def test_a_sibling_with_other_line_endings_does_not_fail_the_page(
     )
     assert code == 0, out
     assert "line endings" not in out and "sibling" not in out
+
+
+def test_crlf_file_beside_lf_sibling_fails_when_draft_uses_lf(
+    tmp_path, monkeypatch, capsys
+):
+    from comment_review.commands import prove_unchanged as command
+
+    repo, target = proof_repository(tmp_path, "const value = 1; // old\r\n", ".rs")
+    (target.parent / "sibling.rs").write_bytes(b"const other = 2;\n")
+    draft_of(repo, target).write_bytes(b"const value = 1; // new\n")
+    code, out = run_command(
+        monkeypatch, capsys, command, *prove_args(repo), str(target)
+    )
+    assert code == 1, out
+    assert "line endings changed (CRLF -> LF)" in out
+
+
+def test_lf_file_beside_crlf_sibling_proves_when_draft_keeps_lf(
+    tmp_path, monkeypatch, capsys
+):
+    from comment_review.commands import prove_unchanged as command
+
+    repo, target = proof_repository(tmp_path, "const value = 1; // old\n", ".rs")
+    (target.parent / "sibling.rs").write_bytes(b"const other = 2;\r\n")
+    draft_of(repo, target).write_bytes(b"const value = 1; // new\n")
+    code, out = run_command(
+        monkeypatch, capsys, command, *prove_args(repo), str(target)
+    )
+    assert code == 0, out
+    assert "PROVEN    pkg/source.rs" in out
+
+
+def test_mixed_line_endings_outside_git_fail_prove_unchanged(
+    tmp_path, monkeypatch, capsys
+):
+    from comment_review.commands import prove_unchanged as command
+
+    repo, target = proof_repository(tmp_path, "x = 1\r\ny = 2\n", ".py")
+    code, out = run_command(
+        monkeypatch, capsys, command, *prove_args(repo), str(target)
+    )
+    assert code == 1, out
+    assert "decode/mixed-line-endings" in out
 
 
 def a_copy_on_disk(tmp_path, binder):
@@ -1181,3 +1224,23 @@ def test_a_failing_python_file_beside_a_freeform_one_exits_1(
     assert code == 1, out
     assert "UNCHECKED  pkg/note.js: no reader" in out
     assert "UNCHECKED (no reader)" not in out
+
+
+@pytest.mark.parametrize(
+    ("after", "expected_code"),
+    [
+        ("x = 1  # a\rb\n", "decode/lone-cr"),
+        ("x = 1  # a\r\ny = 2\n", "decode/mixed-line-endings"),
+    ],
+    ids=["lone-cr", "mixed-line-endings"],
+)
+def test_prove_refuses_altered_line_endings_instead_of_defaulting_to_lf(
+    tmp_path, after, expected_code
+):
+    from comment_review.flows.proof_setter import Refusal, _prove
+
+    target = tmp_path / "m.py"
+    target.write_bytes(b"x = 1  # old\n")
+    refusal = _prove("m.py", "x = 1  # old\n", after, target)
+    assert isinstance(refusal, Refusal)
+    assert expected_code in refusal.why

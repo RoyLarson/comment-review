@@ -173,7 +173,9 @@ def binding(**changes: Any) -> Any:
     values = {
         "reader": "example-reader",
         "capabilities": ("comments",),
-        "read": lambda path, text, lang: pytest.fail("the binding is not read"),
+        "read": lambda path, text, definition, newline="\n": pytest.fail(
+            "the binding is not read"
+        ),
         "validate": lambda value: None,
     }
     values.update(changes)
