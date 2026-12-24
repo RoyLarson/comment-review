@@ -2,7 +2,7 @@
 
 ```
 Status:   decision-needed
-Progress: 7 of 11 tasks closed
+Progress: 10 of 11 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-18 (Roy, 2026-08-18: keep track of these and have a place to decide on
@@ -129,21 +129,25 @@ focus for them gets a lot easier. ! The dependency is discharged: `cue` emits fo
       with no enforcing line. Verify: it is in the role file with its currency,
       or refused.
         > 2026-11-22 Outcome: check a bound on its own terms (Process #356)
+        > 2026-12-24 Currency: CATCHES unenforced bound errors (+2L/+98B; 89L/5037B)
 - [x] T2 | Ruled: raise the split as a code concern; a-role-with-no-code-out T13-T15 carry it; Process #357 | 64c5bca36a4119955b32e896ca956fc61e4d00f4 | T2
       -- * RULE ON THE `module-context` ENTRY -- the VERDICT a module announcing
       more than one subject earns. Verify: the role file names it and the eval
       case passes.
         > 2026-11-22 Outcome: raise the split as a code concern (Process #357)
+        > 2026-12-24 Currency: CATCHES multi-subject splits (+8L/+674B; 116L/7361B)
 - [-] T3 | SUPERSEDED by #231 and #272: doc-kind-unresolved is retired | e0a31457 | T3
       -- * RULE ON THE every-role ENTRY -- what to do with a paragraph marked
       `doc-kind-unresolved`. Verify: it is in the role files or the brief,
       currency named.
+        > 2026-12-24 Currency: SAVES search (0L/0B; retired by #231/#272)
 - [-] T4 | No start is owed: a role reads every place it is handed; Process #330 | 460c35607e0322ef9f1bfdae36a82157fb2a8c00 | T4
       -- * RULE where `function-context` and `module-context` START now the
       a-series has landed. Verify: each names its starting series, and says
       ORDER not filter.
         > 2026-11-22 Outcome: every place is read; no start owed (Process #330)
-- [ ] T5 | T5 -- Record which currency each candidate above pays in -- CATCHES,
+        > 2026-12-24 Currency: SAVES context (0L/0B; every handed place read, #330)
+- [~] T5 | T5 -- Record which currency each candidate above pays in -- CATCHES,
       or the search it SAVES. Verify: T1..T4 each carry that line, citing the
       measured cost table.
 - [x] T6 | Ruled: the #358 sentence, filed as T10 and T11; Process #358 | 64c5bca36a4119955b32e896ca956fc61e4d00f4 | Rule
@@ -158,12 +162,15 @@ focus for them gets a lot easier. ! The dependency is discharged: `cue` emits fo
       SKILL.md stage 5 so the copy chief sweeps dialect, review labels, wrap and
       templates (#302)
         > 2026-11-10 #310: the chief recasts a settled place for style
-- [ ] T9 | Add block-context's rule for a bound no line enforces under
+- [x] T9 | Added unenforced-bound units/whole-numbers/sign check in block-context | 7f44386f6736fd0712b495587a1631a04a5a6298 | Add
+      block-context's rule for a bound no line enforces under
       block-context.md:58
         > 2026-11-22 Check: the role file checks such a bound's units and sign
-- [ ] T10 | Add Process #358's count-and-actor sentence to
+- [x] T10 | Added Process #358 count-and-actor patch sentence in module-context | 7f44386f6736fd0712b495587a1631a04a5a6298 | Add
+      Process #358's count-and-actor sentence to
       comment-review-module-context.md
         > 2026-11-22 Check: module-context.md holds the #358 sentence
-- [ ] T11 | Add Process #358's count-and-actor sentence to
+- [x] T11 | Added Process #358 count-and-actor patch sentence in function-context | 7f44386f6736fd0712b495587a1631a04a5a6298 | Add
+      Process #358's count-and-actor sentence to
       comment-review-function-context.md
         > 2026-11-22 Check: function-context.md holds the #358 sentence

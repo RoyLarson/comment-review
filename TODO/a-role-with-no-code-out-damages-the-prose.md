@@ -2,7 +2,7 @@
 
 ```
 Status:   decision-needed
-Progress: 11 of 15 tasks closed
+Progress: 14 of 15 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-23 (2026-08-23, Roy: 'we can't tell the agents to review all of this
@@ -199,11 +199,13 @@ is open, so *"effectiveness unchanged"* has no grader.
 - [x] T12 | Smoke plants a code concern answered add a TODO; the TODO lands at fib.py@c5; smoke exits 0 | 8cc885142d075e1c177464188ecb6f9124fb5348 | Implement
       a smoke plant of a code concern answered add a TODO; verify the smoke
       lands the TODO line and exits 0
-- [ ] T13 | Say what verdict module-context.md:48's unrelated-responsibilities
-      docstring earns
-        > 2026-11-22 Check: that trigger names its verdict
-- [ ] T14 | Say what verdict module-context.md:49's chapter-break banners earn
-        > 2026-11-22 Check: that trigger names its verdict
-- [ ] T15 | Say what verdict module-context.md:50's half-the-file summary line
+- [x] T13 | Named prose and code-concern query instructions for multi-subject docstring | 7f44386f6736fd0712b495587a1631a04a5a6298 | Say
+      what verdict module-context.md:48's unrelated-responsibilities docstring
       earns
+        > 2026-11-22 Check: that trigger names its verdict
+- [x] T14 | Named drop and code-concern query instructions for chapter-break banners | 7f44386f6736fd0712b495587a1631a04a5a6298 | Say
+      what verdict module-context.md:49's chapter-break banners earn
+        > 2026-11-22 Check: that trigger names its verdict
+- [x] T15 | Named correct/patch and code-concern query for partial summary line | 7f44386f6736fd0712b495587a1631a04a5a6298 | Say
+      what verdict module-context.md:50's half-the-file summary line earns
         > 2026-11-22 Check: that trigger names its verdict
