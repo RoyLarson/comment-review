@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 85 of 88 tasks closed
+Progress: 86 of 100 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-09-04 (Roy, 2026-09-04, superseding the-flow-lives-in-the-command T4)
@@ -187,8 +187,8 @@ The agents files name the new CLI and say how to use it.
       `CLAUDE.md:81` to `--from-docket`
 - [x] T48 | FINISHED -- the brief withdraws one mark by --instruction | 258d7a3f | Update
       reviewer-brief.md's withdraw line so it takes back one mark, per #276
-- [ ] T49 | Replace write.md's git worktree with a copy of the gathered files,
-      per #104
+- [-] T49 | Superseded by Process #432: keep git worktree --detach with manuscript overlay | 52c0301234ba8854aa3cb0b546b294e608d3e382 | Replace
+      write.md's git worktree with a copy of the gathered files, per #104
         > 2026-11-22 Waits on lexical-code-identity.md T16, which removes --base
 - [x] T50 | FINISHED -- stage 1 records where code concerns go | 21cc283e | Update
       the brief's add-a-TODO answer for a repo that keeps its TODOs on a board
@@ -331,3 +331,27 @@ The agents files name the new CLI and say how to use it.
 - [ ] T88 | Replace the bare `python` in SKILL.md's commands
         > 2026-11-23 Other interpreter: every sheet refused, reading context differs
         > 2026-11-23 The 2026-11-23 run worked only with uv run
+- [ ] T89 | Filter deleted paths out of Stage 1 git diff commands in SKILL.md
+        > 2026-12-24 Check: SKILL.md passes --diff-filter=d on Stage 1 git diff
+- [ ] T90 | Include untracked source files in Stage 1 default scope in SKILL.md
+        > 2026-12-24 Check: SKILL.md lists git ls-files --others --exclude-standard
+- [ ] T91 | Filter unsupported extensions before Stage 2 gather in SKILL.md
+        > 2026-12-24 Check: SKILL.md drops excluded suffixes before first gather
+- [ ] T92 | Remove temporary stage worktrees on early stop in SKILL.md
+        > 2026-12-24 Check: SKILL.md, write.md remove root worktrees on every exit
+- [ ] T93 | Separate f-place approvals from query hand-backs in SKILL.md
+        > 2026-12-24 Check: approved f-place copies skip query withdrawal
+- [ ] T94 | Pass complete vocabulary packets in Stages 5, 6, 8 of SKILL.md
+        > 2026-12-24 Check: Turn, Stage 6, Stage 8 dispatches include vocabulary
+- [ ] T95 | Update vocabulary.toml header comment, series f definition
+        > 2026-12-24 Check: vocabulary.toml drops scripts/vocabulary.py, names f
+- [ ] T96 | Update shipped prose commands to quote resolved Python 3.11 paths
+        > 2026-12-24 Check: SKILL.md probes Python >= 3.11; commands quote paths
+- [ ] T97 | Put run-dir on the repository drive in SKILL.md per Process #431
+        > 2026-12-24 Check: SKILL.md creates run-dir on the repository filesystem
+- [ ] T98 | Apply manuscript untracked files onto detached Stage 7 worktrees
+        > 2026-12-24 Check: SKILL.md, write.md use --detach plus manuscript overlay
+- [ ] T99 | Drop Stage 6 condenser dispatch when zero places exceed the cap
+        > 2026-12-24 Check: SKILL.md closes Stage 6 with no agent on 0 places
+- [ ] T100 | Update sentinel arguments in SKILL.md, compact.md with quotes
+        > 2026-12-24 Check: <module>, <eof>, @file, drop flags are quoted

@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 1 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-26 (Roy, 2026-11-26 run review)
@@ -79,7 +79,8 @@ composed text closely.
 
 ## Tasks
 
-- [ ] T1 | Record the ruling that reverses decision-log #418
+- [x] T1 | Reversal of #418 recorded in Process #429 | 52c0301234ba8854aa3cb0b546b294e608d3e382 | Record
+      the ruling that reverses decision-log #418
 - [ ] T2 | Restore differences.diff3 from before f81ad323
 - [ ] T3 | Render the DiffMark view of each changed paragraph in proof
 - [ ] T4 | Render the diff3 view of each composed paragraph in proof

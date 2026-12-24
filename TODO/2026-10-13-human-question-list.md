@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 4 tasks closed
+Progress: 1 of 5 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-13 (user)
@@ -25,3 +25,5 @@ Expose human questions across edit copies.
 - [ ] T4 | Match approval of a matter correction to the text the author saw in
       flows/human.py
         > 2026-11-23 corrections_to_matter keys on mark reason; new text inherits OK
+- [ ] T5 | Refuse an unwithdrawn matter edit whose human answer declines it
+        > 2026-12-24 Check: answer = "no" in human.toml exits 1 until withdrawn

@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 8 tasks closed
+Progress: 3 of 9 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-17 (referrers.py's FIRST real exercise, the redacted_corpus
@@ -125,6 +125,8 @@ was expected to behave.
 - [ ] T7 | Drop a token by its measured match count, with the threshold derived
       from the run
 - [ ] T8 | Print each dropped token with its match count
+- [ ] T9 | Resolve directory targets with walk_files in commands/referrers.py
+        > 2026-12-24 Check: referrers --repo . src/comment_review harvests files
 ## Related
 
 - [`ownership-is-read-first`](ownership-is-read-first-but-nothing-makes-it-so.md) -- carries the

@@ -1,0 +1,43 @@
+# Close shipped gate coverage holes and plugin.json overclaim
+
+```
+Status:   open
+Progress: 0 of 6 tasks closed
+Owner:    systems
+Requires-Roy: false
+Raised:   2026-12-24 (deployability review 2026-12-24)
+```
+
+## Objective
+
+Deployability review on 2026-12-24 uncovered four gate coverage holes and an
+inaccurate `plugin.json` verification description:
+
+1. `tests/gates/test_shipped_cli_encoding.py` uses non-recursive `PKG.glob`,
+   scanning 1 file (`__main__.py`) and missing `commands/*.py` and
+   `src/comment-review.py`.
+2. `tests/gates/test_shipped_imports.py` omits `src/comment-review.py`.
+3. `AGENT_FACING` in `test_skill_commands.py` and `test_vocabulary.py` omits
+   `references/compact.md` and `references/freeform.md`.
+4. `scripts/check_vocabulary.py` discovers references only via backticked
+   filenames in agent files and hardcodes `TASK_AGENT_READS`, skipping
+   `references/freeform.md` and masking 5 missing role entries in
+   `vocabulary.toml`.
+5. `src/plugin/.claude-plugin/plugin.json` uses prose all-caps (`FOR`, `DOES`,
+   `WRITE`) and claims byte-identical verification across all files, whereas
+   freeform files are `UNCHECKED` by `prove_unchanged`.
+
+## Tasks
+
+- [ ] T1 | Sweep shipped Python recursively in test_shipped_cli_encoding.py
+        > 2026-12-24 Check: rglob plus src/comment-review.py runs in encoding gate
+- [ ] T2 | Add src/comment-review.py to test_shipped_imports.py
+        > 2026-12-24 Check: third-party import in src/comment-review.py fails gate
+- [ ] T3 | Add compact.md, freeform.md to AGENT_FACING gate tuples
+        > 2026-12-24 Check: test_skill_commands, test_vocabulary scan all 6 files
+- [ ] T4 | Add references/freeform.md to scripts/check_vocabulary.py
+        > 2026-12-24 Check: check_vocabulary checks freeform.md against its 5 roles
+- [ ] T5 | Assign the five missing freeform terms in vocabulary.toml
+        > 2026-12-24 Check: check_vocabulary exits 0 with freeform.md enabled
+- [ ] T6 | State reader-backed vs freeform proof scope in plugin.json
+        > 2026-12-24 Check: plugin.json has no prose all-caps; validate exits 0
