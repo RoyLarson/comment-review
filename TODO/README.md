@@ -272,7 +272,7 @@ that changed a published name or rule:
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 
-### in-progress  (10)
+### in-progress  (9)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -283,7 +283,6 @@ that changed a published name or rule:
 | [page-and-addresser-scans](page-and-addresser-scans.md) | backend | -- | 7/14 | page.py and addresser.py carry four scans that grow with the file and one CLI that contradicts the gate |
 | [record-verdict-desk-findings](record-verdict-desk-findings.md) | backend | -- | 14/15 | Round-4 findings in record/verdict/desk, including two that certify a run at exit 0 |
 | [the-census-is-mostly-intervals-nobody-rules-on](the-census-is-mostly-intervals-nobody-rules-on.md) | backend | -- | 27/29 | **The census is 67% of what it costs to start a reviewer, and 966 of its 1,120 blocks are intervals nobody rules on.** 131,353 bytes of 195,243, paid four times. Roy ruled the design 2026-08-18: the census stays fully enumerated ON DISK, the agents get a FILTERED view, and a destination outside their set comes from a TOOL answering one question -- what is the ADDRESS of this line of code. ! It does not reverse the 2026-08-17 enumeration; it is a projection of it, and `add` was not expressible before it. ! Rule 4 buys a check as well as bytes: `move`'s `to` is free text nothing resolves, and an index is resolvable exactly as an address already is |
-| [the-read-only-contract-is-enforced-by-nothing](the-read-only-contract-is-enforced-by-nothing.md) | agents | -- | 9/11 | The read-only contract is enforced by nothing, and four reviewers wrote files |
 | [the-shipped-python-does-not-pass-its-own-review](the-shipped-python-does-not-pass-its-own-review.md) | backend | -- | 8/27 | **Our own scripts spend a sixth of their prose on what the code does NOT do.** ! **Roy's reason, 2026-08-16: *"I don't want the system picking up bad cues from the documentation in the code."*** An agent reads these files and then writes in them. Re-measured after that day's rewrites: **136 of 697 (20%)** comment and docstring lines carry `cannot` / `never` / `does not` / `is not` / `nothing` -- UP from 123/714, because the prose written that day carries the same defect -- `census.py` worst at 52/284. Roy: *"census.py creates the pCST and that is it. Comments about 'cannot answer OWNERSHIP' are not helpful."* ! Not every negative is wrong -- an output (*"reports UNPROVABLE rather than passing"*) and a refusal aimed at a future editor both earn their place -- so the first task is writing the test that tells them apart !! **The hand-pass rule is STRUCK, 2026-08-18.** It told itself not to run `/comment-review` on this repo; Roy: *"By definition the code has to go through the review to state that it has passed."* A hand pass produces a rewrite, and this file's title is a claim about what the review RETURNS -- so it now closes on a run graded from the diff. ! The harness does not gate that: running the skill needs the skill |
 | [lexer-and-language-findings](lexer-and-language-findings.md) | backend | -- | 69/84 | Ten findings in lexer.py and language.py, from three review rounds |
 
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [command-entry-points](completed/command-entry-points.md) | 3 finished |
 | [sheet-rename-gate-cannot-see-the-source](completed/sheet-rename-gate-cannot-see-the-source.md) | 2 finished |
 | [deployable-gate-coverage](completed/deployable-gate-coverage.md) | 6 finished |
+| [the-read-only-contract-is-enforced-by-nothing](completed/the-read-only-contract-is-enforced-by-nothing.md) | 6 finished, 5 superseded |
