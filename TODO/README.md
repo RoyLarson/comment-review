@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (92)
+### open  (91)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -258,7 +258,6 @@ that changed a published name or rule:
 | [one-obvious-way](one-obvious-way.md) | backend | yes | 7/40 | One obvious way |
 | [page-defects](page-defects.md) | backend | -- | 3/4 | binder/page.py carries unread names and a branch nothing reaches |
 | [addresser-defects](addresser-defects.md) | backend | -- | 3/4 | reading/addresser.py answers a miss with a real position |
-| [command-entry-points](command-entry-points.md) | backend | -- | 0/3 | The commands keep entry points of their own beside __main__ |
 | [concordance-module](concordance-module.md) | backend | -- | 0/1 | Keep concordance logic in concordance/ |
 | [commands-reach-past-flows](commands-reach-past-flows.md) | backend | -- | 0/2 | Commands import only flows and the leaves |
 | [answers-file-defects](answers-file-defects.md) | backend | -- | 2/4 | Answers files are admitted with answers a turn drops or refuses |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [lexical-code-identity](completed/lexical-code-identity.md) | 21 finished, 5 superseded |
 | [lost-splits-wrapped-lines](completed/lost-splits-wrapped-lines.md) | 2 finished |
 | [census-walks-and-flushes](completed/census-walks-and-flushes.md) | 4 finished, 4 superseded |
+| [command-entry-points](completed/command-entry-points.md) | 3 finished |
