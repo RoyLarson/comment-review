@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 10 of 17 tasks closed
+Progress: 11 of 17 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, a code review of `results/differences.py` that
@@ -121,11 +121,11 @@ containment. Each showed 0 behavioural differences over 104,088 cases.
       for this one. Verify: the sentence exists and a test asserts the
       identical- edit refusal, so a reader is not left to read *no composition
       exists* as a claim about disagreement.
-- [ ] T9 | Update `diff3`'s `Returns` block so it says the `\|\|\|\|\|\|\| base`
-      section is legitimately EMPTY for a pure insert. Verify: the sentence is
-      there and a test renders a pure insert and asserts the empty base section,
-      so a reader or an agent parsing the format can tell an insert from a
-      truncated render.
+- [x] T9 | Documented and tested empty base section on pure inserts in diff3 | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Update
+      `diff3`'s `Returns` block so it says the `\|\|\|\|\|\|\| base` section is
+      legitimately EMPTY for a pure insert. Verify: the sentence is there and a
+      test renders a pure insert and asserts the empty base section, so a reader
+      or an agent parsing the format can tell an insert from a truncated render.
 - [-] T10 | SUPERSEDED by T15: unified now splits its inputs at differences.py:44-45, not lines 48-49 | 22c3a0abcbc86509c74296319ce5b719a43338ca | Update
       the sentence *`difflib.unified_diff` reads two strings, not two commits*,
       which reads two SEQUENCES OF LINES that this function splits at lines

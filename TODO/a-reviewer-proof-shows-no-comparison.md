@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 6 tasks closed
+Progress: 5 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-26 (Roy, 2026-11-26 run review)
@@ -81,8 +81,12 @@ composed text closely.
 
 - [x] T1 | Reversal of #418 recorded in Process #429 | 52c0301234ba8854aa3cb0b546b294e608d3e382 | Record
       the ruling that reverses decision-log #418
-- [ ] T2 | Restore differences.diff3 from before f81ad323
-- [ ] T3 | Render the DiffMark view of each changed paragraph in proof
-- [ ] T4 | Render the diff3 view of each composed paragraph in proof
+- [x] T2 | Restored differences.diff3 with autojunk=False and restored round-trip tests | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Restore
+      differences.diff3 from before f81ad323
+- [x] T3 | Rendered per-page .diff DiffMark views beside set pages in proof | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Render
+      the DiffMark view of each changed paragraph in proof
+- [x] T4 | Rendered per-page .diff3 views for composed paragraphs in proof | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Render
+      the diff3 view of each composed paragraph in proof
 - [ ] T5 | Make proof a required reviewer step after check
-- [ ] T6 | Set a proof for a copy that holds a human query
+- [x] T6 | Set proof --copy comparison views marking open human queries as pending | a8dc59d9330237cd8c49a42e5aabf4efe027cbfc | Set
+      a proof for a copy that holds a human query

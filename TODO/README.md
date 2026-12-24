@@ -234,7 +234,7 @@ that changed a published name or rule:
 | [binder-defects](binder-defects.md) | backend | -- | 31/53 | Eighteen defects in binder.py, and `read` admits four shapes it exists to refuse |
 | [docket-defects](docket-defects.md) | backend | -- | 15/16 | Six defects in docket.py, and one discards an approved page at exit 0 |
 | [collate-command-defects](collate-command-defects.md) | backend | -- | 27/31 | Sixteen defects in `commands/collate.py`, measured by running it |
-| [differences-defects](differences-defects.md) | backend | -- | 10/17 | Ten defects in `results/differences.py`, none of them in its arithmetic |
+| [differences-defects](differences-defects.md) | backend | -- | 11/17 | Ten defects in `results/differences.py`, none of them in its arithmetic |
 | [local-annotation-false-positive](local-annotation-false-positive.md) | systems | -- | 0/1 | check_shipped_syntax reads a local variable annotation as a forward reference |
 | [stage-4b-is-undefined](stage-4b-is-undefined.md) | agents | -- | 11/12 | the 4a/4c split promises a resolved placement that nothing produces |
 | [citations-resolve-to-no-object](citations-resolve-to-no-object.md) | systems | -- | 0/1 | Find the four commit citations that resolve to no object |
@@ -272,7 +272,7 @@ that changed a published name or rule:
 | [names-persist-before-they-settle](names-persist-before-they-settle.md) | systems | -- | 0/2 | Names reach four persisted layers before their meaning settles |
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
-| [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 1/6 | A reviewer proof shows no comparison |
+| [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [lost-splits-wrapped-lines](lost-splits-wrapped-lines.md) | backend | -- | 0/2 | Lost splits wrapped comment lines instead of joined sentences |
 | [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 0/6 | Close shipped gate coverage holes and plugin.json overclaim |
