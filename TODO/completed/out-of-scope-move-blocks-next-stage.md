@@ -1,8 +1,8 @@
 # A move into an out-of-scope file blocks the next stage from opening
 
 ```
-Status:   open
-Progress: 0 of 2 tasks closed
+Status:   closed
+Progress: 2 of 2 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-12 (broken (comment-review run, 2026-12-12))
@@ -36,6 +36,7 @@ edits.
 
 ## Tasks
 
-- [ ] T1 | Deal a page a decided move brings into scope to the later stages'
-      dispatches
-- [ ] T2 | Test a cross-file move to an unscoped file through stage open of 4c
+- [x] T1 | write_dealt/dealt/partition deal decided unscoped move arrivals onto lightest shards | cfaa70a80fee6854eb21293006e885bac4df5fd3 | Deal
+      a page a decided move brings into scope to the later stages' dispatches
+- [x] T2 | pytest tests/test_stage.py -k unscoped_move passed (47 passed across narrow suite) | cfaa70a80fee6854eb21293006e885bac4df5fd3 | Test
+      a cross-file move to an unscoped file through stage open of 4c

@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (99)
+### open  (98)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -278,7 +278,6 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 1/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [out-of-scope-move-blocks-next-stage](out-of-scope-move-blocks-next-stage.md) | backend | -- | 0/2 | A move into an out-of-scope file blocks the next stage from opening |
 | [lost-splits-wrapped-lines](lost-splits-wrapped-lines.md) | backend | -- | 0/2 | Lost splits wrapped comment lines instead of joined sentences |
 | [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 0/6 | Close shipped gate coverage holes and plugin.json overclaim |
 
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [prove-unchanged-compares-raw-line-endings](completed/prove-unchanged-compares-raw-line-endings.md) | 1 finished, 1 superseded |
 | [instructions-load-by-scope](completed/instructions-load-by-scope.md) | 12 finished |
 | [multi-harness-instructions](completed/multi-harness-instructions.md) | 8 finished |
+| [out-of-scope-move-blocks-next-stage](completed/out-of-scope-move-blocks-next-stage.md) | 2 finished |
