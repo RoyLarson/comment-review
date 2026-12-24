@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (94)
+### open  (93)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -274,7 +274,6 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [lost-splits-wrapped-lines](lost-splits-wrapped-lines.md) | backend | -- | 0/2 | Lost splits wrapped comment lines instead of joined sentences |
 | [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 0/6 | Close shipped gate coverage holes and plugin.json overclaim |
 
 ### in-progress  (10)
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [one-line-ending-per-file](completed/one-line-ending-per-file.md) | 7 finished, 2 superseded |
 | [empty-comment-gets-a-drop](completed/empty-comment-gets-a-drop.md) | 1 finished |
 | [lexical-code-identity](completed/lexical-code-identity.md) | 21 finished, 5 superseded |
+| [lost-splits-wrapped-lines](completed/lost-splits-wrapped-lines.md) | 2 finished |

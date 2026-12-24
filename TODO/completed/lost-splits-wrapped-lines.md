@@ -1,8 +1,8 @@
 # Lost splits wrapped comment lines instead of joined sentences
 
 ```
-Status:   open
-Progress: 0 of 2 tasks closed
+Status:   closed
+Progress: 2 of 2 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-24 (deployability review 2026-12-24)
@@ -24,9 +24,9 @@ sentence splitting and survival matching.
 
 ## Tasks
 
-- [ ] T1 | Fold wrapped paragraph prose before sentence splitting in
-      flows/lost.py
+- [x] T1 | Folded wrapped paragraph prose within structural boundaries in flows/lost.py | 2af667267cc5aed6f807d839bc09f9d4a00768e0 | Fold
+      wrapped paragraph prose before sentence splitting in flows/lost.py
         > 2026-12-24 Check: re-wrapping a Python docstring reports 0 lost sentences
-- [ ] T2 | Strip comment leaders from freeform runs before matching in
-      flows/lost.py
+- [x] T2 | Stripped suffix-scoped freeform comment leaders before sentence matching | 2af667267cc5aed6f807d839bc09f9d4a00768e0 | Strip
+      comment leaders from freeform runs before matching in flows/lost.py
         > 2026-12-24 Check: re-wrapping a freeform // comment reports 0 lost sentences
