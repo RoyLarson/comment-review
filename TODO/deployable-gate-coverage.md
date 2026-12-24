@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 6 tasks closed
+Progress: 3 of 6 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-24 (deployability review 2026-12-24)
@@ -35,7 +35,8 @@ inaccurate `plugin.json` verification description:
 - [x] T2 | Included src/comment-review.py in shipped imports gate; verified | 3ac937c311927062b04c1382009279ef6a2cd7dc | Add
       src/comment-review.py to test_shipped_imports.py
         > 2026-12-24 Check: third-party import in src/comment-review.py fails gate
-- [ ] T3 | Add compact.md, freeform.md to AGENT_FACING gate tuples
+- [x] T3 | AGENT_FACING scans all 6 skill and reference files; verified | b7178cb564dc3b8873659496b67347eb9172ee30 | Add
+      compact.md, freeform.md to AGENT_FACING gate tuples
         > 2026-12-24 Check: test_skill_commands, test_vocabulary scan all 6 files
 - [ ] T4 | Add references/freeform.md to scripts/check_vocabulary.py
         > 2026-12-24 Check: check_vocabulary checks freeform.md against its 5 roles

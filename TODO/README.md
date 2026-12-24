@@ -271,7 +271,7 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [a-reviewer-proof-shows-no-comparison](a-reviewer-proof-shows-no-comparison.md) | backend | -- | 5/6 | A reviewer proof shows no comparison |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 2/6 | Close shipped gate coverage holes and plugin.json overclaim |
+| [deployable-gate-coverage](deployable-gate-coverage.md) | systems | -- | 3/6 | Close shipped gate coverage holes and plugin.json overclaim |
 
 ### in-progress  (10)
 
@@ -306,7 +306,7 @@ that changed a published name or rule:
 | [the-harness-cannot-run-the-system-it-grades](the-harness-cannot-run-the-system-it-grades.md) | testing | -- | 20/37 | **Nothing in this repo runs the documented eval format, and no measurement exists that a human did not perform.** `grade_hazards.py` scores worktrees a person built by hand against twelve planted defects, from a base hardcoded to another repository. Ruled 2026-08-18: a reduced role set is supported with `ownership-context` never dropped, and a fixture is a CHECKOUT AT A HASH -- this repo's own history included, since a fix commit is an answer key. ! NOT a release candidate: nothing here is under `plugins/`. * Unruled: the suite layout, which the fixture model narrows to one option |
 | [the-strongest-precedence-has-the-weakest-support](the-strongest-precedence-has-the-weakest-support.md) | agents | -- | 4/5 | The role with verdict precedence has the least mechanical support |
 | [two-live-runs-proposed-fifteen-changes](two-live-runs-proposed-fifteen-changes.md) | agents | -- | 21/23 | Two live runs proposed fifteen changes |
-| [task-agent-vocabulary-home](task-agent-vocabulary-home.md) | agents (the instructions) - backend (the enum they derive from) | -- | 4/9 | The task agent has no vocabulary home and is never told the command set |
+| [task-agent-vocabulary-home](task-agent-vocabulary-home.md) | agents (the instructions) - backend (the enum they derive from) | -- | 7/10 | The task agent has no vocabulary home and is never told the command set |
 | [move-is-a-composite-mark](move-is-a-composite-mark.md) | backend | -- | 53/58 | A move is a composite mark and the code cannot express one |
 
 ### in flight  (0)
