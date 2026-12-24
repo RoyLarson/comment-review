@@ -1,8 +1,8 @@
 # census.py walks the whole repo, runs git twice, and its run-flush never fires
 
 ```
-Status:   open
-Progress: 7 of 8 tasks closed
+Status:   closed
+Progress: 8 of 8 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-22 (/simplify rounds 1 and 2 and /code-review high round 3,
@@ -107,6 +107,6 @@ will shift.
       -- Batch referrers.py's git grep -- the loop at :126-127 calls `_grep`
       once per token. Verify: one `git grep` runs for the whole token set, with
       repeated `-e`.
-- [ ] T8 | Batch flows/referrers.files_naming into one git grep for the whole
-      token set
+- [x] T8 | Batched files_naming into single git grep union call; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Batch
+      flows/referrers.files_naming into one git grep for the whole token set
         > 2026-11-22 Check: one git grep with repeated -e runs per referrers call

@@ -178,14 +178,14 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (93)
+### open  (92)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
 | [a-role-can-reverse-itself-between-runs](a-role-can-reverse-itself-between-runs.md) | agents | -- | 4/7 | A role can reverse itself between runs, and nothing measures it |
 | [a-scope-declaration-costs-as-much-as-a-finding](a-scope-declaration-costs-as-much-as-a-finding.md) | agents | -- | 5/8 | A scope declaration costs as much as a finding |
 | [block-comment-markers-survive-into-the-prose](block-comment-markers-survive-into-the-prose.md) | backend | -- | 11/12 | Block-comment markers survive into the prose the reviewers read |
-| [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | backend | -- | 3/9 | `referrers.py` matches on any public name, and surfaced the whole repo |
+| [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | backend | -- | 6/9 | `referrers.py` matches on any public name, and surfaced the whole repo |
 | [stage-5-is-the-only-stage-with-no-independent-reader](stage-5-is-the-only-stage-with-no-independent-reader.md) | agents | -- | 15/19 | Stage 5 is the only stage whose writer is also its checker |
 | [the-emitted-vocabulary-can-collide-with-the-repo](the-emitted-vocabulary-can-collide-with-the-repo.md) | agents | yes | 4/8 | The emitted vocabulary can collide with the reviewed repo's own terms |
 | [docstrings-need-their-own-address-series](docstrings-need-their-own-address-series.md) | backend | -- | 11/13 | A docstring needs its own address series, and it names what it documents |
@@ -196,11 +196,10 @@ that changed a published name or rule:
 | [bom-is-read-as-source](bom-is-read-as-source.md) | backend | -- | 8/12 | A UTF-8 BOM is censused as a line of code |
 | [unaddressed-is-quadratic](unaddressed-is-quadratic.md) | backend | -- | 4/6 | unaddressed() groups by path for a question that needs one flat pass |
 | [stale-claims-after-the-envelope](stale-claims-after-the-envelope.md) | backend | -- | 13/20 | Shipped prose still describes formats and flags this branch deleted |
-| [census-walks-and-flushes](census-walks-and-flushes.md) | backend | -- | 7/8 | census.py walks the whole repo, runs git twice, and its run-flush never fires |
 | [galley-and-compositor-write-path](galley-and-compositor-write-path.md) | backend | -- | 87/92 | The galley can overwrite the file under review, and the compositor reads through a normaliser |
 | [exception-hierarchy](exception-hierarchy.md) | backend | -- | 5/16 | Named tuples give us the seam; the hierarchy that catches our own types is not built |
 | [language-rows-in-toml](language-rows-in-toml.md) | backend | -- | 18/20 | 18 rows of pure data sit in shipped Python; references/vocabulary.toml is the pattern |
-| [computed-and-never-read](computed-and-never-read.md) | backend | -- | 18/37 | The insert line, the matter branch, the paragraph index and two repeated full-file scans -- each needs more than a comment fix |
+| [computed-and-never-read](computed-and-never-read.md) | backend | -- | 19/37 | The insert line, the matter branch, the paragraph index and two repeated full-file scans -- each needs more than a comment fix |
 | [dangling-links-resolve-nowhere](dangling-links-resolve-nowhere.md) | systems | -- | 6/7 | 31 relative links resolve nowhere, and two of them are in a live TODO |
 | [drop-the-column](drop-the-column.md) | backend | -- | 9/10 | the column is len(anchor)+1 everywhere; the address system answers what it was added for |
 | [the-roles-are-named-for-what-they-read](the-roles-are-named-for-what-they-read.md) | agents | -- | 3/10 | block-context etc. become the editorial desks; unlike `block` these ARE on the wire |
@@ -209,7 +208,7 @@ that changed a published name or rule:
 | [nothing-runs-the-whole-chain](nothing-runs-the-whole-chain.md) | backend | -- | 4/7 | Every stage of the backend has its own tests and nothing runs census -> seed -> record -> join -> galley -> compositor -> prove in one pass. So the redesign phase has no measurement to hold constant, and a defect that lives BETWEEN two stages is invisible to every gate this repo has. |
 | [the-flow-lives-in-the-command](the-flow-lives-in-the-command.md) | backend | -- | 14/18 | Lifting main() out showed the orchestration was always inside it: commands/census.py took 446 lines and calls page_for, while flows/census.py kept 261 lines of helpers. A command is meant to EXPOSE a flow, not be one. |
 | [two-areas-have-no-tests](two-areas-have-no-tests.md) | backend | -- | 1/5 | tests/ mirrors the package, so an area with no directory is a visible hole. machine/ (repo, constants, exceptions) and commands/ (all ten) have none. repo is exercised only through flows/test_census_names.py, which tests something else. |
-| [concordance-gaps-stated-twice](concordance-gaps-stated-twice.md) | backend | -- | 5/13 | Both encode 'a gap is not a pass' and spell it differently: code_names returns unread rows keyed by NO_HARVESTER/WALKED_TREE, referrers collects unreadable and unsearched under NOT CHECKED. Three states, one idea, two vocabularies. The EXTRACTIONS stay separate -- code_names must be structural so a comment mentioning a symbol cannot prove it exists, and referrers must be textual to see mentions in files nothing parses. |
+| [concordance-gaps-stated-twice](concordance-gaps-stated-twice.md) | backend | -- | 8/13 | Both encode 'a gap is not a pass' and spell it differently: code_names returns unread rows keyed by NO_HARVESTER/WALKED_TREE, referrers collects unreadable and unsearched under NOT CHECKED. Three states, one idea, two vocabularies. The EXTRACTIONS stay separate -- code_names must be structural so a comment mentioning a symbol cannot prove it exists, and referrers must be textual to see mentions in files nothing parses. |
 | [two-filters-for-one-fence-rule](two-filters-for-one-fence-rule.md) | backend | -- | 3/5 | binder.bind() filters fences with 'if b.address' and flows.census.carried() filters them with the same predicate. Two statements of one rule: removing either leaves the binder correct, which is how a mutation removing carried() changed nothing an agent receives. One of them owns the rule; the other should call it or go. |
 | [render-page-imports-flat-names](render-page-imports-flat-names.md) | systems | yes | 4/10 | scripts/render_page.py dies at import: ModuleNotFoundError: No module named 'lexer'. It imports lexer, page and addresser as flat top-level modules, which is what src/ looked like before the 2026-08-24 move to src/comment_review/ with sub-packages. Nothing runs it, so nothing noticed. CLAUDE.md documents it as an INPUT to the-census-is-mostly-intervals-nobody-rules-on, where a decision is meant to be made -- so a tool that cannot run is a decision that cannot be informed. Found while updating its page_for call for the sha parameter: the call edit landed, but the file was already dead above it. |
 | [coverage-is-not-measured](coverage-is-not-measured.md) | backend | -- | 2/5 | coverage is not a pinned dev dependency and is not installed -- pytest, ruff and ty are. So nothing answers which lines the 789 tests actually execute. Roy, 2026-08-25: cleaning up the tests also allows us to use coverage to verify the tests cover everything and to delete that which we do not need. TWO USES, and the second is the one no other instrument here provides: uncovered code is a DELETION candidate. dead_sweep.py answers a different question -- it finds names nothing POINTS AT, statically. Coverage finds code nothing RUNS. A function called only by another dead function is invisible to the first and obvious to the second. THE ORDER MATTERS AND IS WHY THIS WAS NOT FILED EARLIER: a suite holding tests orphaned by a cut reports coverage on the code those tests touch, so dead code reads as live and the number argues for keeping it. The cleanup has to come first or the instrument lies in the direction of keeping everything. |
@@ -256,7 +255,7 @@ that changed a published name or rule:
 | [freeform-run-findings](freeform-run-findings.md) | agents | -- | 22/26 | What the first live freeform run showed |
 | [topology-defects](topology-defects.md) | backend | -- | 4/10 | Topology defects |
 | [reading-settings-have-no-setting](reading-settings-have-no-setting.md) | backend | -- | 4/5 | Reading settings have no setting |
-| [one-obvious-way](one-obvious-way.md) | backend | yes | 4/40 | One obvious way |
+| [one-obvious-way](one-obvious-way.md) | backend | yes | 7/40 | One obvious way |
 | [page-defects](page-defects.md) | backend | -- | 3/4 | binder/page.py carries unread names and a branch nothing reaches |
 | [addresser-defects](addresser-defects.md) | backend | -- | 3/4 | reading/addresser.py answers a miss with a real position |
 | [command-entry-points](command-entry-points.md) | backend | -- | 0/3 | The commands keep entry points of their own beside __main__ |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [empty-comment-gets-a-drop](completed/empty-comment-gets-a-drop.md) | 1 finished |
 | [lexical-code-identity](completed/lexical-code-identity.md) | 21 finished, 5 superseded |
 | [lost-splits-wrapped-lines](completed/lost-splits-wrapped-lines.md) | 2 finished |
+| [census-walks-and-flushes](completed/census-walks-and-flushes.md) | 4 finished, 4 superseded |

@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 9 tasks closed
+Progress: 6 of 9 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-17 (referrers.py's FIRST real exercise, the redacted_corpus
@@ -122,10 +122,13 @@ was expected to behave.
 - [ ] T6 | T6 -- Re-run referrers against the same 24 files and compare. Verify:
       the two mirror docs still appear and the returned count is workable, taken
       from the run.
-- [ ] T7 | Drop a token by its measured match count, with the threshold derived
-      from the run
-- [ ] T8 | Print each dropped token with its match count
-- [ ] T9 | Resolve directory targets with walk_files in commands/referrers.py
+- [x] T7 | Tokens above run-derived 10% tracked-file threshold dropped | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Drop
+      a token by its measured match count, with the threshold derived from the
+      run
+- [x] T8 | Dropped tokens printed with match counts in DROPPED section | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Print
+      each dropped token with its match count
+- [x] T9 | Directory targets expanded via walk_files against --repo | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Resolve
+      directory targets with walk_files in commands/referrers.py
         > 2026-12-24 Check: referrers --repo . src/comment_review harvests files
 ## Related
 

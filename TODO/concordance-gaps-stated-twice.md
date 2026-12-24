@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 5 of 13 tasks closed
+Progress: 8 of 13 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-24 (Roy, 2026-08-24: are referrers and code_names one workflow?)
@@ -37,10 +37,12 @@ The concordance states its gaps twice, in two vocabularies.
       gather's NOT CHECKED gap rows, printing repo-relative paths, as FREEFORM
       is capped
         > 2026-11-22 Check: a one-file gather prints at most the cap, no absolute path
-- [ ] T11 | Bound gather's NOT CHECKED gap rows the way FREEFORM rows are
-      bounded
+- [x] T11 | Bounded NOT CHECKED and NO HARVESTER rows to FREEFORM cap | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Bound
+      gather's NOT CHECKED gap rows the way FREEFORM rows are bounded
         > 2026-11-22 Check: one gather prints at most the FREEFORM cap of gap rows
-- [ ] T12 | Print gather's NOT CHECKED gap paths relative to the repo
+- [x] T12 | Formatted NOT CHECKED and NO HARVESTER paths relative to repo | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Print
+      gather's NOT CHECKED gap paths relative to the repo
         > 2026-11-22 Check: no gap row carries an absolute path
-- [ ] T13 | Print gather's NO_HARVESTER rows apart from its unreadable-file rows
+- [x] T13 | Separated NO HARVESTER from NOT CHECKED in gather output | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Print
+      gather's NO_HARVESTER rows apart from its unreadable-file rows
         > 2026-11-23 One "until this list is empty" warning; never clears multi-lang

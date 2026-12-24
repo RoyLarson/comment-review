@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 4 of 40 tasks closed
+Progress: 7 of 40 tasks closed
 Owner:    backend
 Requires-Roy: true
 Raised:   2026-11-05 (Process #281 and the three flow audits, 2026-11-05)
@@ -62,18 +62,20 @@ evidence is checked when the task is worked.
 - [ ] T23 | Convert the flows that raise a refusal to return (result, reasons),
       as Process #353 rules
         > 2026-11-22 Check: no flow raises CannotTranscribe or AddressesMoved
-- [ ] T24 | Resolve path arguments against --repo, not the cwd, in
-      commands/referrers.py:51, prove_unchanged, compositor, taken_in
+- [x] T24 | Positional paths resolved against --repo or --original; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Resolve
+      path arguments against --repo, not the cwd, in commands/referrers.py:51,
+      prove_unchanged, compositor, taken_in
         > 2026-11-22 Check (M4): referrers from outside the root lists the 8 referrers
         > 2026-11-23 comment-review 2026-11-23: every path outside --repo from elsewhere
 - [ ] T25 | Fold the address half like the page name in binder/addresses.py:46
       addresses resolve
         > 2026-11-22 Check (M25): addresses resolve M.py@b1 names the real place
-- [ ] T26 | Pass the copy's read_from root to fill when mark runs without
-      --repo, at commands/mark.py:248
+- [x] T26 | mark without --repo resolves cite from copy read_from; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Pass
+      the copy's read_from root to fill when mark runs without --repo, at
+      commands/mark.py:248
         > 2026-11-22 Check (M30): compact.md:36-38 as written exits 0
-- [ ] T27 | Make constants.py:134 utf8_console set stderr to UTF-8 as it does
-      stdout
+- [x] T27 | utf8_console reconfigures stdout and stderr to UTF-8; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Make
+      constants.py:134 utf8_console set stderr to UTF-8 as it does stdout
         > 2026-11-22 Check (M32): piped stderr of a non-ASCII NOT GATHERED line is UTF-8
 - [ ] T28 | Refuse a POSIX name holding a backslash at flows/gather.py:198,
       which flattens it onto the slash path's address
