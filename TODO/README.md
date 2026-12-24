@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (96)
+### open  (95)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -251,16 +251,15 @@ that changed a published name or rule:
 | [r2-preexisting-prose](r2-preexisting-prose.md) | backend | -- | 0/2 | Correct pre-existing move and fold-helper prose |
 | [mark-stance-metadata-prose](mark-stance-metadata-prose.md) | backend | -- | 0/2 | Clarify mark stance and reading metadata prose |
 | [lexical-code-identity](lexical-code-identity.md) | backend | -- | 20/26 | Use lexical code identity at both proof boundaries |
-| [empty-comment-gets-a-drop](empty-comment-gets-a-drop.md) | backend | -- | 0/1 | An empty comment gets a drop mark |
 | [paragraph-is-a-passage](paragraph-is-a-passage.md) | backend | -- | 0/9 | The addressed unit of prose is a passage, not a paragraph |
-| [edit-path-isolation](edit-path-isolation.md) | backend | -- | 2/7 | Isolate the edit path from comment reading |
+| [edit-path-isolation](edit-path-isolation.md) | backend | -- | 6/7 | Isolate the edit path from comment reading |
 | [one-reader-builder](one-reader-builder.md) | backend | -- | 6/16 | One reader builder from each language's definition |
 | [freeform-run-findings](freeform-run-findings.md) | agents | -- | 22/26 | What the first live freeform run showed |
 | [topology-defects](topology-defects.md) | backend | -- | 4/10 | Topology defects |
 | [reading-settings-have-no-setting](reading-settings-have-no-setting.md) | backend | -- | 4/5 | Reading settings have no setting |
 | [one-obvious-way](one-obvious-way.md) | backend | yes | 4/40 | One obvious way |
 | [page-defects](page-defects.md) | backend | -- | 3/4 | binder/page.py carries unread names and a branch nothing reaches |
-| [addresser-defects](addresser-defects.md) | backend | -- | 0/4 | reading/addresser.py answers a miss with a real position |
+| [addresser-defects](addresser-defects.md) | backend | -- | 3/4 | reading/addresser.py answers a miss with a real position |
 | [command-entry-points](command-entry-points.md) | backend | -- | 0/3 | The commands keep entry points of their own beside __main__ |
 | [concordance-module](concordance-module.md) | backend | -- | 0/1 | Keep concordance logic in concordance/ |
 | [commands-reach-past-flows](commands-reach-past-flows.md) | backend | -- | 0/2 | Commands import only flows and the leaves |
@@ -564,3 +563,4 @@ the reason is inside the file.
 | [out-of-scope-move-blocks-next-stage](completed/out-of-scope-move-blocks-next-stage.md) | 2 finished |
 | [2026-10-13-human-question-list](completed/2026-10-13-human-question-list.md) | 5 finished |
 | [one-line-ending-per-file](completed/one-line-ending-per-file.md) | 7 finished, 2 superseded |
+| [empty-comment-gets-a-drop](completed/empty-comment-gets-a-drop.md) | 1 finished |

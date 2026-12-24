@@ -1,8 +1,8 @@
 # An empty comment gets a drop mark
 
 ```
-Status:   open
-Progress: 0 of 1 tasks closed
+Status:   closed
+Progress: 1 of 1 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-16 (lexer-python corpus verification, 2026-10-16)
@@ -36,7 +36,7 @@ on `mark-defects`.
 
 ## Tasks
 
-- [ ] T1 | Seed a drop mark at every comment or docstring paragraph whose prose
-      is empty
+- [x] T1 | distribute.seed seeds DropMark at empty comment/docstring paragraphs; proof writes them removed | 7c077255707577e032d155a5a3dfe8511c301abd | Seed
+      a drop mark at every comment or docstring paragraph whose prose is empty
         > 2026-10-16 Check: the f(): "" page seeds a drop at a1; proof writes it removed
         > 2026-10-16 Reason: decision-log Process #210, Roy 2026-10-16
