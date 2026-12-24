@@ -276,7 +276,7 @@ that changed a published name or rule:
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
-| [stage-1-is-re-derived-every-run](stage-1-is-re-derived-every-run.md) | agents | -- | 11/20 | Stage 1 is re-derived every run, asks one question twice, and knows one structure source |
+| [stage-1-is-re-derived-every-run](stage-1-is-re-derived-every-run.md) | agents | -- | 19/20 | Stage 1 is re-derived every run, asks one question twice, and knows one structure source |
 | [corpora-are-all-python](corpora-are-all-python.md) | testing | -- | 10/11 | The corpora are nine Python projects, so every per-language rule is measured on Python and C alone |
 | [b-addresser-uninitialised](b-addresser-uninitialised.md) | backend | -- | 17/19 | The b addresser is never initialised at the module trigger, and computes its cue from line numbers |
 | [census-owns-addressing](census-owns-addressing.md) | backend | -- | 5/8 | The census owns addressing, and four modules share one subject between them |

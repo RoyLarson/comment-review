@@ -2,7 +2,7 @@
 
 ```
 Status:   in-progress
-Progress: 11 of 20 tasks closed
+Progress: 19 of 20 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-17 (two full runs in one session, on two repos; stage 1 was established
@@ -167,39 +167,47 @@ ways -- a cap published since the last run, a `docs/` tree deleted since.
       -- Name `.claude/comment-review/` in `SKILL.md` 1.5 as where a sheet is
       found and written. Verify: `grep -rn "\.claude/comment-review" plugins/`
       returns that line.
-- [ ] T8 | T8 -- Widen the sheet's own format to carry the REPO-side rows of the
-      table above, marked as repo facts. Verify: the format lists them and says
-      which are repo facts.
-- [ ] T9 | T9 -- State in the sheet's format that LSP state is NEVER recorded,
+- [x] T8 | Repo facts marked as persisted in SKILL.md Stage 1 step 4 | 58f440b6 | T8
+      -- Widen the sheet's own format to carry the REPO-side rows of the table
+      above, marked as repo facts. Verify: the format lists them and says which
+      are repo facts.
+- [x] T9 | Language-server machine-fact exclusion stated in SKILL.md | 58f440b6 | T9
+      -- State in the sheet's format that LSP state is NEVER recorded, with the
+      reason. Verify: the exclusion and its reason are both in the format.
+- [x] T10 | Agent-resolution session-fact exclusion stated in SKILL.md | 58f440b6 | T10
+      -- State in the sheet's format that agent resolution is NEVER recorded,
       with the reason. Verify: the exclusion and its reason are both in the
       format.
-- [ ] T10 | T10 -- State in the sheet's format that agent resolution is NEVER
-      recorded, with the reason. Verify: the exclusion and its reason are both
-      in the format.
 - [-] T11 | SUPERSEDED by T19 (the decision) and T20 (the SKILL.md change) | 12128409 | T11
       -- Decide what stage 1 does when a persisted answer is now WRONG. Verify:
       `SKILL.md` states what a run does with a stale answer.
-- [ ] T12 | T12 -- Record in the sheet the ref it was measured at, so T11's rule
-      is computable. Verify: the sheet format carries the ref.
-- [ ] T13 | T13 -- Re-measure the stage-1 tool-call cost after the collapse.
+- [x] T12 | measured_ref recorded in style sheet format in SKILL.md | 58f440b6 | T12
+      -- Record in the sheet the ref it was measured at, so T11's rule is
+      computable. Verify: the sheet format carries the ref.
+- [~] T13 | T13 -- Re-measure the stage-1 tool-call cost after the collapse.
       Verify: a dated count in this file, taken from a run made after the
       collapse landed.
+        > 2026-12-24 2026-12-24: 25 pre-collapse -> 7 cold, 3-4 warm Stage-1 calls
 - [x] T14 | FINISHED | unknown | T14 -- RULED 2026-08-17, in the Objective:
       `.claude/comment-review/` in the repo under review, Roy's words. The
       ruling is made; implementing it is T7.
 - [-] T15 | The 1.7/1.8 collapse happened in c68a61a4 | c68a61a4 | Collapse 1.7
       and 1.8 into one substep named for what it does, once T1 rules it
-- [ ] T16 | Name `.claude/comment-review/` in SKILL.md stage 1 step 4 as the
-      style sheet's home
+- [x] T16 | Named .claude/comment-review/style-sheet.md in Stage 1 step 4 | 58f440b6 | Name
+      `.claude/comment-review/` in SKILL.md stage 1 step 4 as the style sheet's
+      home
         > 2026-11-22 Check: grep .claude/comment-review src/plugin returns that line
-- [ ] T17 | Add a CodeGraph probe to SKILL.md stage 1, recording tool and index
-      beside LANGUAGE SERVERS
+- [x] T17 | Added CodeGraph tool and index probe to Stage 1 and packet | 58f440b6 | Add
+      a CodeGraph probe to SKILL.md stage 1, recording tool and index beside
+      LANGUAGE SERVERS
         > 2026-11-22 Check: the packet names whether CodeGraph is available
-- [ ] T18 | State in reviewer-brief.md that CodeGraph's no-caller is a lead a
-      grep confirms before filing
+- [x] T18 | Required grep confirmation behind CodeGraph no-caller leads | 58f440b6 | State
+      in reviewer-brief.md that CodeGraph's no-caller is a lead a grep confirms
+      before filing
         > 2026-11-22 Check: the brief requires a grep behind a CodeGraph no-caller
 - [x] T19 | Ruled 1A; outcome recorded in Process #430 | 52c0301234ba8854aa3cb0b546b294e608d3e382 | Decide
       what stage 1 does when a persisted answer no longer holds
         > 2026-12-24 Outcome: re-measure facts touched since sheet ref (Process #430)
-- [ ] T20 | Update SKILL.md stage 1 to state what a run does with a stale
-      persisted answer, as T19 decides
+- [x] T20 | Specified measured_ref incremental re-measurement and fallback | 58f440b6 | Update
+      SKILL.md stage 1 to state what a run does with a stale persisted answer,
+      as T19 decides
