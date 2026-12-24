@@ -203,6 +203,10 @@ MODULE = "<module>"
 #: another. So every series meets EOF and decides, exactly as it does at MODULE.
 EOF = "<eof>"
 
+#: Returned by `Cues.anchor_num` when a cue was emitted by no addresser.
+#: Distinct from 0, which names the `MODULE` trigger.
+NO_ANCHOR = -1
+
 
 def triggers(code: list[int]) -> list[int | str]:
     """What an addresser walks: the MODULE, every line of code, then EOF.
@@ -363,6 +367,10 @@ class Cues:
         ! The gap above the FIRST code line at or after `line`. Past the last
         one it is the closing gap, which is the place with no line below it --
         the `b` fired at the EOF trigger.
+
+        An `a` docstring inside a gap emits no `b` trigger of its own, so
+        comments directly above and below that docstring fall in the same `b`
+        gap and are coalesced by `binder.page.page_for` and `fill_the_gaps`.
         """
         gaps = self._gaps
         for step, trigger in enumerate(self.triggers):
@@ -472,7 +480,10 @@ class Cues:
         """
         if not self.triggers:
             return None
-        trigger = self.triggers[self.anchor_num(cue)]
+        at = self.anchor_num(cue)
+        if not 0 <= at < len(self.triggers):
+            return None
+        trigger = self.triggers[at]
         return trigger if isinstance(trigger, int) else None
 
     def anchor_num(self, cue: str) -> int:
@@ -500,16 +511,15 @@ class Cues:
         checkable: 0 for the `MODULE`, 1..N for the lines of code, N+1 for
         `EOF`.
 
-        0 is the module, which is a real position -- and also what a cue no
-        addresser emitted answers, so the two cannot be told apart here. It is
-        the first trigger every addresser steps past. `a0` and `f0` answer it
-        because a licence header and a module docstring sit above everything the
-        file declares.
+        0 is the module -- the first trigger every addresser steps past. `a0`
+        and `f0` answer it because a licence header and a module docstring sit
+        above everything the file declares. `NO_ANCHOR` (-1) is returned for a
+        cue no addresser emitted, so a miss cannot be mistaken for the module.
         """
         walker = self.addressers.get(cue[:1])
         if walker is None:
-            return 0
-        return walker.trigger.get(cue, 0)
+            return NO_ANCHOR
+        return walker.trigger.get(cue, NO_ANCHOR)
 
     def gap_bounds(self, cue: str) -> tuple[int, int]:
         """The two lines of code around this gap; 0 for the file's own edge.
@@ -811,8 +821,15 @@ class Address(NamedTuple):
         return self.cue[0]
 
 
+def holds_carriage_return(address: str) -> bool:
+    """Whether an address holds a carriage return."""
+    return "\r" in address
+
+
 def cue_of(address: str) -> Address:
     """An address split into its flattened path and its cue, or two blanks."""
+    if holds_carriage_return(address):
+        return Address("", "")
     path, sep, where = address.rpartition("@")
     return Address(path, where) if sep else Address("", "")
 

@@ -14,7 +14,13 @@ from comment_review.binder.page import Page
 from comment_review.constants import text_lines
 from comment_review.flows.on_the_page import no_page, page_named, printed_name
 from comment_review.flows.read_diagnostics import format_failure
-from comment_review.reading.addresser import DECLARED, address_for, cue_of, flatten
+from comment_review.reading.addresser import (
+    DECLARED,
+    address_for,
+    cue_of,
+    flatten,
+    holds_carriage_return,
+)
 from comment_review.reading.diagnostics import ReadFailure
 
 
@@ -103,6 +109,10 @@ def lines_of(repo: Path, address: str) -> list[Place] | Refused:
     neighbour's paragraph and read at another address, and `page_of` refuses a
     page where two paragraphs hold one address, so at most one matches.
     """
+    if holds_carriage_return(address):
+        return Refused(
+            2, (f"{address!r} is not an address -- it holds a carriage return",)
+        )
     name, where = cue_of(address)
     if not name or not where:
         return Refused(

@@ -45,7 +45,11 @@ from typing import Any, ClassVar, Self, TypeGuard, TypeVar
 from comment_review import constants
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.reading.addresser import cue_of, folded
+from comment_review.reading.addresser import (
+    cue_of,
+    folded,
+    holds_carriage_return,
+)
 
 
 class Instruction(StrEnum):
@@ -287,6 +291,11 @@ class Mark:
         if cls.substantive and not filled(address):
             out.append(
                 f"{where}: {cls.instruction} needs the `address`, copied from the row"
+            )
+        elif holds_carriage_return(address):
+            out.append(
+                f"{where}: {cls.instruction}'s address {address!r} holds a"
+                " carriage return"
             )
         elif cls.substantive and not _names_a_place(address):
             out.append(
@@ -598,6 +607,8 @@ class MoveMark(Amendment):
         destination = claim.get(key)
         if not isinstance(destination, str):
             return []
+        if holds_carriage_return(destination):
+            return [f"{where}: `claim.{key}` {destination!r} holds a carriage return"]
         # Folded, not compared as typed: a destination differing from the origin
         # only in case or surrounding whitespace names the same paragraph on a
         # file system that ignores case.

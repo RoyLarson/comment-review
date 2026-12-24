@@ -56,7 +56,12 @@ from comment_review.flows.on_the_page import (
 )
 from comment_review.flows.places import bases_and_anchors, places_of
 from comment_review.flows.reading_context import admit_pages
-from comment_review.reading.addresser import address_for, cue_of, folded
+from comment_review.reading.addresser import (
+    address_for,
+    cue_of,
+    folded,
+    holds_carriage_return,
+)
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -355,6 +360,8 @@ def _unresolved(
         cache: shared across the stage's copies, keyed by real path.
         imprints: the identity table admitted for this load.
     """
+    if holds_carriage_return(address):
+        return "it holds a carriage return"
     addr = cue_of(address)
     if not addr.path or not addr.cue:
         return "it is not a `path@cue` address"

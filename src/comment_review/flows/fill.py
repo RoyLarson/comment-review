@@ -92,7 +92,7 @@ from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
 from comment_review.flows.verify import admit
 from comment_review.machine.repo import can_escape, read_raw
-from comment_review.reading.addresser import cue_of, unflatten
+from comment_review.reading.addresser import cue_of, holds_carriage_return, unflatten
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -176,6 +176,8 @@ def place_on_the_page(
         page, there is no checkout, the page cannot be read, or the page
         carries no such place.
     """
+    if holds_carriage_return(address):
+        return None, {}, [f"{address!r} holds a carriage return"]
     found = next(
         (
             (marks, rel)
@@ -397,6 +399,8 @@ def fill(
     address = entry.get("address")
     if not filled(address):
         return None, ["names no `address`"]
+    if holds_carriage_return(address):
+        return None, [f"{address!r} holds a carriage return"]
     named = entry.get("instruction")
     if not isinstance(named, str) or named not in INSTRUCTIONS:
         return None, [f"`instruction` must be one of {', '.join(sorted(INSTRUCTIONS))}"]

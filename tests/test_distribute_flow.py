@@ -215,3 +215,63 @@ def test_no_module_outside_binder_imports_read_and_mentions_sha_in_one_file():
             offenders.append(str(path.relative_to(SRC)))
 
     assert offenders == []
+
+
+def test_empty_docstring_seeds_a_drop_and_proof_removes_it(tmp_path):
+    from helpers import returned
+
+    from comment_review.desk.proof.mark import read_mark
+    from comment_review.flows import proof_setter
+    from comment_review.flows.transcribe import docket_of
+
+    source = 'def f():\n    ""\n    return 1\n'
+    (tmp_path / "m.py").write_text(source, encoding="utf-8", newline="\n")
+    binder = binder_of(tmp_path)
+    copy = seed(binder, "block-context")
+    marks = copy["sheets"][0]["marks"]
+    assert len(marks) == 1
+    entry = marks[0]
+    assert entry["address"] == "m.py@a1"
+    assert entry["instruction"] == "drop"
+    assert entry["claim"] == {"drop": '""'}
+    assert entry["change"] == ""
+    assert entry["sources"] == [{"cite": "m.py:2", "verbatim": '""'}]
+    parsed, problems = read_mark(entry["address"], entry)
+    assert parsed is not None and problems == []
+    docket = docket_of(returned(copy), tmp_path)
+    drafted, refused = proof_setter.run(docket, tmp_path, tmp_path.parent / "draft")
+    assert refused == [] and len(drafted) == 1
+    assert drafted[0].draft.read_text(encoding="utf-8") == "def f():\n    return 1\n"
+
+
+def test_empty_comment_seeds_a_drop_when_stage_admits_drop(tmp_path):
+    source = "def f():\n    #   \n    return 1\n"
+    (tmp_path / "m.py").write_text(source, encoding="utf-8", newline="\n")
+    binder = binder_of(tmp_path)
+    admitting = Stage(
+        name="4c",
+        kind=Kind.EDITORIAL,
+        reads="original",
+        admits=("drop", "clean"),
+    )
+    copy = seed(binder, "block-context", admitting)
+    entry = copy["sheets"][0]["marks"][0]
+    assert entry["instruction"] == "drop"
+    assert entry["claim"] == {"drop": "#"}
+    assert entry["change"] == ""
+    assert entry["sources"] == [{"cite": "m.py:2", "verbatim": "#"}]
+
+
+def test_empty_docstring_stays_blank_when_stage_excludes_drop(tmp_path):
+    source = 'def f():\n    ""\n    return 1\n'
+    (tmp_path / "m.py").write_text(source, encoding="utf-8", newline="\n")
+    no_drop = Stage(
+        name="4a",
+        kind=Kind.EDITORIAL,
+        reads="original",
+        admits=("move", "clean", "query"),
+    )
+    copy = seed(binder_of(tmp_path), "ownership-context", no_drop)
+    entry = copy["sheets"][0]["marks"][0]
+    assert entry["address"] == "m.py@a1"
+    assert entry["instruction"] is None
