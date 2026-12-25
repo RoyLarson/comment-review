@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 13 of 21 tasks closed
+Progress: 14 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-21 (the /code-review xhigh of 2026-08-21, focused on the file-to-
@@ -119,6 +119,6 @@ and the brief is a reviewer's only spec for the shape this branch changed.
       contradicts
 - [ ] T20 | Correct test_binder.py's redaction docstring, which names Paragraph
       fields that are gone
-- [ ] T21 | Update proof_setter.py:400-402 comment claiming no agent declares
-      tools:
+- [x] T21 | Updated proof_setter.py comment for explicit agent tools: list | 65c74378 | Update
+      proof_setter.py:400-402 comment claiming no agent declares tools:
         > 2026-12-24 Check: proof_setter.py:400-402 reflects explicit tools: frontmatter

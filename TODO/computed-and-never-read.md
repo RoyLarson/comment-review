@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 19 of 40 tasks closed
+Progress: 22 of 40 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-22 (simplify round 7, 2026-08-22 -- found by Pyright and by reading,
@@ -217,9 +217,12 @@ page.py:793-794 for `_SHEBANG`/`_CODING`, which round 7 deleted; those citations
 - [x] T37 | Removed discarded AST symbol harvesting in gather; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Stop
       building the discarded name set in flows/gather.py
         > 2026-11-29 Check: flows/gather.py:217 builds no discarded AST symbol set
-- [ ] T38 | Delete flows.transcribe.docket_of, which only tests call
+- [x] T38 | Deleted unused docket_of; migrated tests to transcribe_copy | 65c74378 | Delete
+      flows.transcribe.docket_of, which only tests call
         > 2026-12-24 Check: dead_sweep.py --names reports no docket_of
-- [ ] T39 | Delete machine.repo.source_from_bytes, which only tests call
+- [x] T39 | Deleted unused source_from_bytes; migrated tests | 65c74378 | Delete
+      machine.repo.source_from_bytes, which only tests call
         > 2026-12-24 Check: dead_sweep.py --names reports no source_from_bytes
-- [ ] T40 | Delete reading.source.reconstruct, which only tests call
+- [x] T40 | Deleted unused SourceStructure.reconstruct and its dead tests | 65c74378 | Delete
+      reading.source.reconstruct, which only tests call
         > 2026-12-24 Check: dead_sweep.py --names reports no reconstruct
