@@ -161,7 +161,11 @@ def shard_batches(
             origin_path = cue_of(str(slot.get("address") or "")).path
             dest_path = cue_of(str(slot.get("to") or "")).path if slot.get("to") else ""
             target = next(
-                (i for i, names in enumerate(sheet_sets) if origin_path in names),
+                (
+                    i
+                    for i, names in enumerate(sheet_sets)
+                    if origin_path and origin_path in names
+                ),
                 next(
                     (
                         i

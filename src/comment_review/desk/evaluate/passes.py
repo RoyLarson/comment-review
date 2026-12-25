@@ -528,16 +528,18 @@ _FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 def _starts_new_run(
     has_runs: bool,
     prev_stripped: str,
+    prev_verbatim: bool,
     prev_name_indent: int | None,
     in_fence: str | None,
     in_doctest: bool,
+    is_verbatim: bool,
     stripped: str,
     indent: int,
 ) -> bool:
     """Whether `stripped` opens a new structural prose run."""
     if not has_runs or prev_stripped.endswith(":"):
         return True
-    if in_fence is not None or in_doctest:
+    if prev_verbatim or is_verbatim or in_fence is not None or in_doctest:
         return True
     if _STRUCTURAL_START.match(stripped):
         return True
@@ -569,13 +571,17 @@ def _next_fence(in_fence: str | None, fence_match: re.Match[str] | None) -> str 
 def _section_runs(section: str) -> tuple[str, ...]:
     """Structural prose runs inside one non-blank comment section.
 
-    Soft line breaks inside a run collapse with single spaces; structural
-    breaks (headers ending in `:`, bullets, numbered items, doctests, code
-    fences, table rows, and `name:` entries at `<=` the previous `name:`
-    indent) start a new run so differing layouts never unify across them.
+    Soft line breaks inside a prose run collapse with single spaces; verbatim
+    lines (code fences, lines inside fences, `>>>` / `...` doctests and lines
+    following a doctest in the same section, and `|` table rows) keep their
+    indentation and internal spacing intact. Structural breaks (headers ending
+    in `:`, bullets, numbered items, verbatim lines, and `name:` entries at
+    `<=` the previous `name:` indent) start a new run so differing layouts
+    never unify across them.
     """
-    runs: list[list[str]] = []
+    runs: list[tuple[bool, list[str]]] = []
     prev_stripped = ""
+    prev_verbatim = False
     prev_name_indent: int | None = None
     in_fence: str | None = None
     in_doctest = False
@@ -584,25 +590,40 @@ def _section_runs(section: str) -> tuple[str, ...]:
             continue
         stripped = line.strip()
         indent = len(line) - len(line.lstrip(" \t"))
+        fence_match = _FENCE.match(stripped)
+        is_verbatim = (
+            in_fence is not None
+            or fence_match is not None
+            or in_doctest
+            or stripped.startswith((">>>", "..."))
+            or stripped.startswith("|")
+        )
         if _starts_new_run(
             bool(runs),
             prev_stripped,
+            prev_verbatim,
             prev_name_indent,
             in_fence,
             in_doctest,
+            is_verbatim,
             stripped,
             indent,
         ):
-            runs.append([stripped])
-            if _NAME_ENTRY.match(stripped):
+            text = line.rstrip("\r\n") if is_verbatim else stripped
+            runs.append((is_verbatim, [text]))
+            if not is_verbatim and _NAME_ENTRY.match(stripped):
                 prev_name_indent = indent
         else:
-            runs[-1].append(stripped)
+            runs[-1][1].append(stripped)
         if stripped.startswith(">>>"):
             in_doctest = True
-        in_fence = _next_fence(in_fence, _FENCE.match(stripped))
+        in_fence = _next_fence(in_fence, fence_match)
         prev_stripped = stripped
-    return tuple(" ".join(" ".join(run).split()) for run in runs)
+        prev_verbatim = is_verbatim
+    return tuple(
+        "\n".join(lines) if verbatim else " ".join(" ".join(lines).split())
+        for verbatim, lines in runs
+    )
 
 
 def _scanned_delimiter(
@@ -733,7 +754,7 @@ def _wrap_key(address: str, anchor: str, text: str) -> tuple:
         fragment_keys = tuple(
             (
                 _docstring_fragment_opener(part),
-                comment.suffix,
+                (comment.suffix, part.suffix),
                 tuple(_section_runs(p) for p in part.paragraphs if p.strip()),
             )
             for part in comment.fragments

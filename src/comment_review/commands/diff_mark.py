@@ -160,7 +160,12 @@ def main() -> int:
     if args.show:
         matched = matching_slots(slots, address=args.address, to=args.to)
         if not matched:
-            target = f"{args.address} -> {args.to}" if args.to else (args.address or "")
+            if args.address and args.to:
+                target = f"{args.address} -> {args.to}"
+            elif args.to:
+                target = f"to {args.to}"
+            else:
+                target = args.address or ""
             print(f"{args.sent}: no slot for {args.role} matching {target}")
             return BROKEN
         print("\n\n".join(format_slot(slot) for slot in matched))

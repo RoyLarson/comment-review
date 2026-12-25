@@ -7,8 +7,8 @@ The work is `flows.stage.replay` and `flows.revise.pull`; this is only the
 console face of them.
 
 `--jacket` sets the whole run: `flows.stage.replay` builds the manuscript's
-tree and sets every stage's closed proof over it in topology order. `--only`
-is the author's partial approval, each accepted place named as
+tree and sets every stage's closed copy-chief edit copy over it in topology
+order. `--only` is the author's partial approval, each accepted place named as
 `<stage>:<address>`, and nothing set anywhere else. `--out` then holds one
 draft per page a proof set, and `imprimatur.json`, the `a` places (docstrings)
 and `f0` (approved interpreter-line changes) each page's proof admitted, which
@@ -50,8 +50,8 @@ def main() -> int:
         "--repo", default=".", help="repo root the addresses resolve against"
     )
     # The two inputs are exclusive and one is required: `--jacket` sets every
-    # stage's closed proof, and `--copy` enters at the top of the flow and
-    # transcribes one role's edit_copy.
+    # stage's closed copy-chief edit copy, and `--copy` enters at the top of the
+    # flow and transcribes one role's edit_copy.
     source = ap.add_mutually_exclusive_group(required=True)
 
     # The flow's first step transcribes an `edit_copy` into a docket --
@@ -64,7 +64,8 @@ def main() -> int:
     )
     source.add_argument(
         "--jacket",
-        help="the run's jacket.json -- every stage's closed proof, set in order",
+        help="the run's jacket.json -- every stage's closed copy-chief edit"
+        " copy, set in order",
     )
     # `--only` is the partial approval. The author approves some decided places
     # and not others, and what they ruled is a set of addresses over the closed
@@ -86,11 +87,15 @@ def main() -> int:
     args = ap.parse_args()
 
     repo = Path(args.repo).resolve()
-    # `--only` filters places, and only a closed proof has any. A copy holds
-    # marks, so the flag has nothing to filter there -- an input error rather
-    # than a refusal further down, where it would read as a fact about the file.
+    # `--only` filters places, and only a closed copy-chief edit copy has any.
+    # A copy holds marks, so the flag has nothing to filter there -- an input
+    # error rather than a refusal further down, where it would read as a fact
+    # about the file.
     if args.only and not args.jacket:
-        print("REFUSED: --only names places of the closed proofs, so it needs --jacket")
+        print(
+            "REFUSED: --only names places of the closed copy-chief edit copies,"
+            " so it needs --jacket"
+        )
         return 2
     out, why = revise.validate_revise_out(Path(args.out), repo)
     if out is None:

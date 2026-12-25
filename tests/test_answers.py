@@ -902,6 +902,7 @@ def test_shard_batches_routes_by_origin_then_destination_then_first_shard():
             {"address": "pkg:b.py@b1"},
             {"address": "pkg:c.py@b1", "to": "pkg:b.py@b2"},
             {"address": "pkg:z.py@b1"},
+            {"address": ""},
         ],
         "function-context": [{"address": "pkg:a.py@b1"}],
     }
@@ -911,7 +912,11 @@ def test_shard_batches_routes_by_origin_then_destination_then_first_shard():
             "block-context",
             1,
             2,
-            [{"address": "pkg:a.py@b1"}, {"address": "pkg:z.py@b1"}],
+            [
+                {"address": "pkg:a.py@b1"},
+                {"address": "pkg:z.py@b1"},
+                {"address": ""},
+            ],
         ),
         (
             "block-context",

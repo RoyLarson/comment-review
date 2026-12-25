@@ -35,30 +35,11 @@ from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.source import Source
 from comment_review.differences import CannotCompose, compose
-from comment_review.exceptions import READ_ERRORS
 from comment_review.flows.bus import unclosed
 from comment_review.flows.reading_context import admit_proof
 from comment_review.flows.transcribe import CannotAdmit, CannotTranscribe
 from comment_review.flows.verify import admit
-from comment_review.machine.repo import read_raw
 from comment_review.reading.addresser import cue_of, flatten
-
-
-def _first_line_source(root: Path, rel: str) -> Source:
-    """Fallback `{cite, verbatim}` pointing at the first non-blank line of `rel`."""
-    try:
-        text = read_raw(root / rel)
-    except READ_ERRORS as err:
-        raise CannotTranscribe(
-            (f"{CHIEF} {rel}: cannot read file to synthesize source: {err}",)
-        ) from err
-    for lineno, line in enumerate(constants.text_lines(text), 1):
-        stripped = line.strip()
-        if stripped:
-            return {"cite": f"{rel}:{lineno}", "verbatim": stripped}
-    raise CannotTranscribe(
-        (f"{CHIEF} {rel}: cannot synthesize source from an empty file",)
-    )
 
 
 def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
@@ -83,12 +64,11 @@ def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
 
 def _sources_for(
     place: Place,
-    root: Path,
-    rel: str,
     *,
     extra_places: tuple[Place, ...] = (),
+    fallback_sources: tuple[Source, ...] = (),
 ) -> tuple[Source, ...]:
-    """Collect sources from ruling, filed marks, and turn answers, or fall back."""
+    """Collect sources from ruling, filed marks, and turn answers, or refuse."""
     collected: list[Source] = []
     for target in (place, *extra_places):
         if isinstance(target.disposition, RecastRuling) and target.disposition.sources:
@@ -104,7 +84,12 @@ def _sources_for(
     deduped = _dedupe_sources(collected)
     if deduped:
         return deduped
-    return (_first_line_source(root, rel),)
+    fallback = _dedupe_sources(list(fallback_sources))
+    if fallback:
+        return fallback
+    raise CannotTranscribe(
+        (f"{place.address}: copy-chief mark has no cited sources -- rule with --cite",)
+    )
 
 
 def _reason_for(place: Place, default: str) -> str:
@@ -447,46 +432,49 @@ def _vacate_and_append_origin_marks(
                 change=complement,
             )
         )
-    if text_o_lf:
-        sep = "" if base_o_lf.endswith("\n") else "\n"
-        candidates = [f"{base_o_lf}{sep}{text_o_lf}"]
-        if sep:
-            candidates.append(f"{base_o_lf}{text_o_lf}")
-        pos = base_o_lf.find("\n")
-        while pos != -1:
-            candidates.append(f"{base_o_lf[:pos]}{text_o_lf}{base_o_lf[pos:]}")
-            pos = base_o_lf.find("\n", pos + 1)
-        for appended in dict.fromkeys(candidates):
-            patch = PatchMark(
-                address=origin_place.address,
-                anchor=origin_place.anchor,
-                raw_text=base_o,
-                reason=reason,
-                sources=sources,
-                from_=base_o,
-                to=appended,
-                change=appended,
-            )
-            candidate_marks = [*marks, patch]
-            sides = {
-                "0": rem_text,
-                **{str(idx + 1): m.change for idx, m in enumerate(candidate_marks)},
-            }
-            try:
-                if _norm_eol(compose(base_o, sides)) == text_o_lf:
-                    return candidate_marks
-            except CannotCompose:
-                continue
-        return None
-    if not marks:
-        return None
-    sides = {"0": rem_text, **{str(idx + 1): m.change for idx, m in enumerate(marks)}}
-    try:
-        if _norm_eol(compose(base_o, sides)) != text_o_lf:
+    if not text_o_lf:
+        if not marks:
             return None
-    except CannotCompose:
-        return None
-    return marks
+        sides = {
+            "0": rem_text,
+            **{str(idx + 1): m.change for idx, m in enumerate(marks)},
+        }
+        try:
+            if _norm_eol(compose(base_o, sides)) != text_o_lf:
+                return None
+        except CannotCompose:
+            return None
+        return marks
+    sep = "" if base_o_lf.endswith("\n") else "\n"
+    candidates = [f"{base_o_lf}{sep}{text_o_lf}"]
+    if sep:
+        candidates.append(f"{base_o_lf}{text_o_lf}")
+    pos = base_o_lf.find("\n")
+    while pos != -1:
+        candidates.append(f"{base_o_lf[:pos]}{text_o_lf}{base_o_lf[pos:]}")
+        pos = base_o_lf.find("\n", pos + 1)
+    for appended in dict.fromkeys(candidates):
+        patch = PatchMark(
+            address=origin_place.address,
+            anchor=origin_place.anchor,
+            raw_text=base_o,
+            reason=reason,
+            sources=sources,
+            from_=base_o,
+            to=appended,
+            change=appended,
+        )
+        candidate_marks = [*marks, patch]
+        sides = {
+            "0": rem_text,
+            **{str(idx + 1): m.change for idx, m in enumerate(candidate_marks)},
+        }
+        try:
+            if _norm_eol(compose(base_o, sides)) == text_o_lf:
+                return candidate_marks
+        except CannotCompose:
+            continue
+    return None
 
 
 def _narrow_move_clauses(change: str, text_d: str) -> list[str]:
@@ -665,8 +653,6 @@ def _try_move_marks(
 def _marks_for_move(
     move: Move,
     by_address: dict[str, Place],
-    root: Path,
-    rel_by_flat: dict[str, str],
 ) -> tuple[list[Mark], dict[str, list[Mark]], set[str], set[str]]:
     """Build `MoveMark` and any composable origin/destination marks."""
     origin_place = by_address.get(move.origin)
@@ -682,14 +668,11 @@ def _marks_for_move(
         mover_mark = move.movers[origin_place.disposition.side]
     else:
         mover_mark = move.movers[sorted(move.movers)[0]]
-    origin_rel = rel_by_flat[cue_of(move.origin).path]
     dest_flat = cue_of(move.destination).path
-    sources = _sources_for(origin_place, root, origin_rel, extra_places=(dest_place,))
+    sources = _sources_for(origin_place, extra_places=(dest_place,))
     reason = _reason_for(origin_place, "moved")
     dest_reason = _reason_for(dest_place, reason)
-    dest_sources = _sources_for(
-        dest_place, root, rel_by_flat[dest_flat], extra_places=(origin_place,)
-    )
+    dest_sources = _sources_for(dest_place, extra_places=(origin_place,))
     text_o = origin_place.text if origin_place.text is not None else origin_place.base
     text_d = dest_place.text if dest_place.text is not None else dest_place.base
     direct = _try_move_marks(
@@ -736,7 +719,9 @@ def _marks_for_move(
     return [], {}, set(), set()
 
 
-def _mark_for_place(place: Place, root: Path, rel: str) -> Mark | None:
+def _mark_for_place(
+    place: Place, *, fallback_sources: tuple[Source, ...] = ()
+) -> Mark | None:
     """Build the single `Mark` representing a non-move `place`, or None if blank."""
     if not place.changed:
         if place.base == "":
@@ -746,11 +731,11 @@ def _mark_for_place(place: Place, root: Path, rel: str) -> Mark | None:
             anchor=place.anchor,
             raw_text=place.base,
             reason=_reason_for(place, "unchanged"),
-            sources=_sources_for(place, root, rel),
+            sources=_sources_for(place, fallback_sources=fallback_sources),
         )
     text = place.text if place.text is not None else place.base
     reason = _reason_for(place, "settled")
-    sources = _sources_for(place, root, rel)
+    sources = _sources_for(place)
     if place.base != "" and text == "":
         return DropMark(
             address=place.address,
@@ -832,15 +817,33 @@ def synthesize_chief_copy(proof: MasterProof, root: Path) -> EditCopy:
         move = moves[key]
         if move.placement is not Placement.AGREED:
             continue
-        emitted, extra_by_flat, origins, dests = _marks_for_move(
-            move, by_address, root, rel_by_flat
-        )
+        emitted, extra_by_flat, origins, dests = _marks_for_move(move, by_address)
         origin_flat = cue_of(move.origin).path
         marks_by_flat.setdefault(origin_flat, []).extend(emitted)
         for flat, extra in extra_by_flat.items():
             marks_by_flat.setdefault(flat, []).extend(extra)
         covered.update(origins)
         covered.update(dests)
+
+    withdrawn_keys = {
+        (move.origin, move.destination)
+        for move in moves.values()
+        if move.placement is Placement.WITHDRAWN
+    }
+    withdrawn_sources: dict[str, list[Source]] = {}
+    if withdrawn_keys:
+        for copy in proof.edit_copies:
+            for sheet in copy.sheets:
+                for mark in sheet.marks:
+                    if (
+                        isinstance(mark, MoveMark)
+                        and (mark.address, mark.to) in withdrawn_keys
+                        and mark.sources
+                    ):
+                        withdrawn_sources.setdefault(mark.address, []).extend(
+                            mark.sources
+                        )
+                        withdrawn_sources.setdefault(mark.to, []).extend(mark.sources)
 
     for place in proof.places:
         if place.address in covered:
@@ -851,7 +854,9 @@ def synthesize_chief_copy(proof: MasterProof, root: Path) -> EditCopy:
             raise CannotTranscribe(
                 (f"{CHIEF} {place.address}: page missing from proof readings",)
             )
-        mark = _mark_for_place(place, root, rel)
+        mark = _mark_for_place(
+            place, fallback_sources=tuple(withdrawn_sources.get(place.address, ()))
+        )
         if mark is not None:
             marks_by_flat.setdefault(flat, []).append(mark)
 

@@ -677,3 +677,81 @@ def test_unignored_run_dir_inside_repo_excludes_itself_and_checks_when_equal_to_
     (repo / "a.py").write_text("# changed\n", encoding="utf-8", newline="\n")
     with pytest.raises(_Refused, match="a.py: changed since the run started"):
         _verify_checkout_unchanged(repo, repo, jacket, jacket_file=jacket_file)
+
+
+def test_stage_of_downstream_readers_accounts_for_series_and_cap(
+    tmp_path: Path,
+) -> None:
+    from comment_review.flows.stage import stage_of
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+    initial = gather(repo.resolve(), [repo / "a.py"])
+    assert not initial.unreadable, initial.unreadable
+
+    # 4a (series ["f"]) -> 4c (all series) -> 6 (cap > 0)
+    topology = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+            ("6", [("block-context", 1), ("function-context", 1)]),
+        ],
+        initial.binder,
+        keys={
+            "4a": {"series": ["f"]},
+            "6": {"cap": 5, "series": ["b", "c"]},
+        },
+    )
+    run_dir = tmp_path / "run_full"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("a.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    _lines, reasons = open_stage(jacket_file, "4a", repo)
+    assert reasons == []
+    s_4a, why = stage_of(jacket_file, "4a")
+    assert s_4a is not None and not why
+    assert s_4a.downstream_readers is True
+
+    # Simulate 4c open directly with a 2-stage topology: 4c -> 6 (cap > 0)
+    topo_capped = compose(
+        [
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+            ("6", [("block-context", 1), ("function-context", 1)]),
+        ],
+        initial.binder,
+        keys={"6": {"cap": 5, "series": ["b", "c"]}},
+    )
+    run_capped = tmp_path / "run_capped"
+    run_capped.mkdir()
+    assert put_topology(run_capped, topo_capped, "HEAD", ("a.py",), repo) == []
+    jacket_capped = run_capped / JACKET_FILE
+    _lines, reasons = open_stage(jacket_capped, "4c", repo)
+    assert reasons == []
+    s_4c, why = stage_of(jacket_capped, "4c")
+    assert s_4c is not None and not why
+    assert s_4c.downstream_readers is False
+
+    # Downstream multi-role stage narrows series to exclude part of current series
+    topo_narrow = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+        ],
+        initial.binder,
+        keys={
+            "4a": {"series": ["a", "b"]},
+            "4c": {"series": ["a"]},
+        },
+    )
+    run_narrow = tmp_path / "run_narrow"
+    run_narrow.mkdir()
+    assert put_topology(run_narrow, topo_narrow, "HEAD", ("a.py",), repo) == []
+    jacket_narrow = run_narrow / JACKET_FILE
+    _lines, reasons = open_stage(jacket_narrow, "4a", repo)
+    assert reasons == []
+    s_narrow, why = stage_of(jacket_narrow, "4a")
+    assert s_narrow is not None and not why
+    assert s_narrow.downstream_readers is False

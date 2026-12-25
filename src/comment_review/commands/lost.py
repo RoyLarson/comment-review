@@ -27,15 +27,17 @@ def main() -> int:
 
     Returns:
         0 when the list was printed; 1 when a stage of the jacket has not
-        closed, or a closed proof changed since its stage closed; 2 when an
-        overlay is not a directory, the jacket or a proof will not load, or
-        git cannot list the tracked files under `--repo`.
+        closed, or a closed copy-chief edit copy changed since its stage closed;
+        2 when an overlay is not a directory, the jacket or a proof will not
+        load, or git cannot list the tracked files under `--repo`.
     """
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("overlays", nargs="+", help="directories of drafts")
     ap.add_argument("--repo", default=".", help="repo root")
     ap.add_argument(
-        "--jacket", required=True, help="the run's jacket.json -- its closed proofs"
+        "--jacket",
+        required=True,
+        help="the run's jacket.json -- its closed copy-chief edit copies",
     )
     args = ap.parse_args()
 

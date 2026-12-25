@@ -718,3 +718,49 @@ class TestFilingMode:
         )
         assert code == report.BROKEN, out
         assert "no answer placed" in out
+
+    def test_show_with_to_and_no_address_formats_destination_without_none(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        _, _, batch_path = _write_placement(tmp_path)
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--role",
+            "module-context",
+            "--to",
+            "m.py@b99",
+            "--show",
+        )
+        assert code == report.BROKEN, out
+        assert "matching to m.py@b99" in out
+        assert "None ->" not in out
+
+    def test_invalid_instruction_with_stray_claim_flag_reports_not_an_answer(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        _, _, batch_path = _write_escalation(tmp_path)
+        ans = tmp_path / "block.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(ans),
+            "--role",
+            "block-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "clean",
+            "--side",
+            "function-context",
+        )
+        assert code == report.BROKEN, out
+        assert "clean is not an answer to escalation" in out
+        assert not ans.exists()

@@ -106,6 +106,8 @@ def _build_entry(
         question = Question(str(slot.get("question")))
     except ValueError:
         return None, [f"{address}: unknown slot question {slot.get('question')!r}"]
+    if (question, instruction) not in ANSWERS:
+        return None, [f"{instruction} is not an answer to {question}"]
     allowed_keys = _allowed_claim_keys(question, instruction)
     given = {key: value for key, value in claim_values.items() if value is not None}
     stray = sorted(set(given) - set(allowed_keys))

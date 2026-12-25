@@ -24,6 +24,7 @@ from comment_review.commands.report import (
     BROKEN,
     OK,
     code_for,
+    expand_args,
     print_report,
     refused,
 )
@@ -33,7 +34,6 @@ from comment_review.flows.answers import (
     returned_slots_of,
     slot_key,
 )
-from comment_review.flows.fill import read_at_value
 from comment_review.flows.human import (
     HumanAnswer,
     HumanQuery,
@@ -67,21 +67,6 @@ _AT_FIELDS = ("answer", "question", "recast_prose", "reason")
 
 def _never_sent(_address: str) -> str:
     return "never sent to this role"
-
-
-def _expand_args(args: argparse.Namespace) -> list[str]:
-    """Expand `@path` values on `_AT_FIELDS`; return any read problems."""
-    problems: list[str] = []
-    for field in _AT_FIELDS:
-        value = getattr(args, field)
-        if not isinstance(value, str):
-            continue
-        text, why = read_at_value(value)
-        if text is None:
-            problems.append(why)
-        else:
-            setattr(args, field, text)
-    return problems
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -205,6 +190,7 @@ def _queries_from_turn_answers(
     if why:
         return [], [], refused(why)
     by_role: dict[str, list] = {}
+    seen_keys: dict[str, dict[str, str]] = {}
     for spec in specs:
         role, sep, path = spec.partition("=")
         if not sep or not role or not path:
@@ -219,6 +205,21 @@ def _queries_from_turn_answers(
         if not batch_slots_of(batch, role):
             print(f"{sent_path}: no slots were sent to {role}")
             return [], [], BROKEN
+        file_keys = {key for entry in entries if (key := slot_key(entry))}
+        prior = seen_keys.setdefault(role, {})
+        overlap = sorted(file_keys & prior.keys())
+        if overlap:
+            for key in overlap:
+                print(
+                    refusal_line(
+                        role,
+                        key,
+                        f"answered in both {prior[key]} and {path}",
+                    )
+                )
+            return [], [], BROKEN
+        for key in file_keys:
+            prior[key] = path
         by_role.setdefault(role, []).extend(entries)
     given = {}
     notes: list[str] = []
@@ -296,13 +297,21 @@ def main() -> int:
     """Show pending human questions, or record/update one answer in `human.toml`."""
     ap = _build_parser()
     args = ap.parse_args()
-    why = _expand_args(args)
+    _validate_args(ap, args)
+    why = expand_args(args, _AT_FIELDS)
     if why:
         return refused(why)
-    _validate_args(ap, args)
     if not args.show and not args.answer.strip():
         print("--answer must not be empty or whitespace")
         return BROKEN
+    for flag, value in (
+        ("--question", args.question),
+        ("--recast-prose", args.recast_prose),
+        ("--reason", args.reason),
+    ):
+        if value is not None and not value.strip():
+            print(f"{flag} must not be empty or whitespace")
+            return BROKEN
 
     existing, why = _load_existing_human(args.human)
     if why:

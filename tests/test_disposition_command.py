@@ -625,6 +625,46 @@ class TestTheChiefRecastsAnAdd:
         assert code == report.OK, out
         assert place_on(_closed(tmp_path), EMPTY_PLACE)["text"] == RECAST_THERE
 
+    @pytest.mark.parametrize("prose", [RECAST_THERE, ""])
+    def test_sourceless_recast_on_empty_place_without_cite_is_BROKEN(
+        self, tmp_path, monkeypatch, capsys, prose
+    ):
+        deal(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            texts=GAPPED,
+            placed={
+                "block-context": [_CLEAN_ABOVE, _CLEAN_BELOW, THE_ADD],
+                "function-context": [_CLEAN_ABOVE, _CLEAN_BELOW],
+            },
+        )
+        proof_path = tmp_path / "proof0.json"
+        wire = json.loads(proof_path.read_text(encoding="utf-8"))
+        for place in wire["places"]:
+            if place["address"] == EMPTY_PLACE:
+                place["filed"] = []
+                place["answers"] = {}
+                place["state"] = "contested"
+                place["owed"] = []
+        proof_path.write_text(json.dumps(wire), encoding="utf-8")
+        code, out = disposition(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            [
+                {
+                    "address": EMPTY_PLACE,
+                    "answer": "recast",
+                    "reason": "no sources here",
+                    "prose": prose,
+                }
+            ],
+            proof="proof0.json",
+        )
+        assert code == report.BROKEN, out
+        assert "recast needs --cite when this place has no contributing sources" in out
+
 
 class TestRefusals:
     def test_an_unruled_place_is_BROKEN_naming_it_and_its_roles(

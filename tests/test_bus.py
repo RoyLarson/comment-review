@@ -1643,6 +1643,30 @@ def test_a_recast_at_a_place_riding_to_the_human_is_refused(tmp_path):
     assert ("copy-chief", PLACE, "not carried forward") in _refusals(out)
 
 
+@pytest.mark.parametrize("prose", [RECAST, ""])
+def test_sourceless_recast_without_message_root_is_refused(tmp_path, prose):
+    proof = deepcopy(_settled(tmp_path))
+    assert proof.read_from.get("root")
+    (place,) = [one for one in proof.places if one.address == PLACE]
+    place.filed = []
+    place.answers = {}
+    place.state = State.CONTESTED
+    place.owed = ()
+    place.text = None
+    out, result = handle(
+        DispositionsWritten(
+            proof,
+            [{"address": PLACE, "answer": "recast", "prose": prose, "reason": STYLE}],
+        )
+    )
+    assert result is None
+    assert (
+        "copy-chief",
+        PLACE,
+        "recast needs --cite when this place has no contributing sources",
+    ) in _refusals(out)
+
+
 def test_a_human_question_answered_at_a_place_rolls_the_turn_back(tmp_path):
     """`decision-log.md Process: #197`: a human-review query is asked before
     the fold, whether a role raises it on its first reading or in a turn. The

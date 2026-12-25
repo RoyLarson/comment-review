@@ -285,11 +285,10 @@ on that place alone, like any other.
 **`correct` and `patch` owe a `change`, and `correct`, `patch` and `clean` owe a source** --
 `decision-log.md Process: #306`. Each is a class attribute of the answer's type in
 `desk/proof/answer.py` (`owes_change`, `owes_sources`), and a `query` owes the claim keys
-`shape`, `attempted` and `settles`. `check --contract` prints what `flows.answers.contracts`
-generates from the tables and the types: the shape of a stage-4c mark (`stage_4c_mark`), the
-chief's rulings (`chief`, from `desk.proof.disposition.contract`), and for each question the
-answers it admits, which owe a change and which a source, the claim keys each owes, and what
-each field is.
+`shape`, `attempted` and `settles`. `diff_mark` validates turn answers against the sent batch slot's question and
+`desk.answers.table.ANSWERS`, and `disposition` validates and applies chief
+rulings against `desk.proof.disposition.read_disposition` and
+`desk.dispositions.table.DISPOSITIONS`.
 
 **An unanswered slot is not an inferred `withdraw`.** The null answer must be written by a
 hand -- `decision-log.md Process: #22` -- so `flows.answers.answers_of` refuses every sent slot
@@ -645,7 +644,7 @@ updated paragraph as raw text ([`the-mark.md`](the-mark.md)). The chief can take
 | a human question | `flows.human`, reported as `AsksTheHuman` by `flows.bus._asks` |
 | the chief's own final ruling | `desk/proof/disposition.py`, `desk/dispositions/`, `desk.evaluate.passes.dispositions_pass`, `flows.bus._on_dispositions` |
 | the record of how each place was ruled | the place itself -- `state`, `text`, `sides`, `disposition` -- serialized onto the master proof |
-| the console commands | `collate`, `turn`, `disposition`, sharing `commands/report.py`; `check --answers` and `check --contract`; the proof on disk is `flows/proof_io.py` |
+| the console commands | `collate`, `turn`, `disposition`, sharing `commands/report.py`; `diff_mark` and `check --answers`; the proof on disk is `flows/proof_io.py` |
 | what `SKILL.md` tells the task agent about a turn | the `agents` lane's, and it is written |
 
 ---

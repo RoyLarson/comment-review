@@ -2174,3 +2174,145 @@ class TestWrapEquivalence:
         got = _from_sides(place, {"a": doc_a, "b": doc_b})
         assert got.state is State.AGREED
         assert got.sides["a"] == got.sides["b"] == got.text
+
+    @pytest.mark.parametrize(
+        ("address", "anchor", "base", "side_a", "side_b"),
+        [
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old."""\n',
+                (
+                    '    """Intro prose that wraps\n'
+                    "    across two lines.\n"
+                    "\n"
+                    "    ```python\n"
+                    "    if True:\n"
+                    "        return 1\n"
+                    "    ```\n"
+                    "\n"
+                    "    Outro prose that wraps\n"
+                    '    across two lines."""\n'
+                ),
+                (
+                    '    """Intro prose that wraps across\n'
+                    "    two lines.\n"
+                    "\n"
+                    "    ```python\n"
+                    "    if True:\n"
+                    "      return 1\n"
+                    "    ```\n"
+                    "\n"
+                    "    Outro prose that wraps across\n"
+                    '    two lines."""\n'
+                ),
+                id="code-fence-indent-differs",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old."""\n',
+                (
+                    '    """Intro wraps\n'
+                    "    here.\n"
+                    "\n"
+                    "    ```python\n"
+                    "    return 1\n"
+                    "    ```\n"
+                    "\n"
+                    "    Outro wraps\n"
+                    '    here."""\n'
+                ),
+                (
+                    '    """Intro wraps here.\n'
+                    "\n"
+                    "    ```python\n"
+                    "    return  1\n"
+                    "    ```\n"
+                    "\n"
+                    '    Outro wraps here."""\n'
+                ),
+                id="code-fence-internal-spacing-differs",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old."""\n',
+                (
+                    '    """Intro wraps\n'
+                    "    here.\n"
+                    "\n"
+                    "    >>> f(1)\n"
+                    "    2\n"
+                    "\n"
+                    "    Outro wraps\n"
+                    '    here."""\n'
+                ),
+                (
+                    '    """Intro wraps here.\n'
+                    "\n"
+                    "    >>> f( 1)\n"
+                    "    2\n"
+                    "\n"
+                    '    Outro wraps here."""\n'
+                ),
+                id="doctest-internal-spacing-differs",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old."""\n',
+                '    """Example:\n    >>> f(1)\n    2\n    """\n',
+                '    """Example:\n      >>> f(1)\n    2\n    """\n',
+                id="doctest-indent-differs",
+            ),
+        ],
+    )
+    def test_verbatim_code_fence_and_doctest_whitespace_stays_contested(
+        self, address, anchor, base, side_a, side_b
+    ):
+        place = Place(
+            address=address,
+            anchor=anchor,
+            base=base,
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": side_a, "b": side_b})
+        assert got.state is State.CONTESTED
+        assert got.question is Question.ESCALATION
+
+    def test_prose_around_identical_code_fence_unifies_when_soft_wrapped(self):
+        base = '    """Old."""\n'
+        doc_a = (
+            '    """Intro prose that wraps\n'
+            "    across two lines.\n"
+            "\n"
+            "    ```python\n"
+            "    if True:\n"
+            "        return 1\n"
+            "    ```\n"
+            "\n"
+            "    Outro prose that wraps\n"
+            '    across two lines."""\n'
+        )
+        doc_b = (
+            '    """Intro prose that wraps across\n'
+            "    two lines.\n"
+            "\n"
+            "    ```python\n"
+            "    if True:\n"
+            "        return 1\n"
+            "    ```\n"
+            "\n"
+            "    Outro prose that wraps across\n"
+            '    two lines."""\n'
+        )
+        place = Place(
+            address="m.py@a1",
+            anchor="def f():",
+            base=base,
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": doc_a, "b": doc_b})
+        assert got.state is State.AGREED
+        assert got.sides["a"] == got.sides["b"] == got.text

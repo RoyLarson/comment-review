@@ -60,7 +60,7 @@ TRANSCRIBE_PATH = ROOT / "src" / "comment_review" / "flows" / "transcribe.py"
 
 
 def _references_master_proof(source: str) -> list[str]:
-    """Return AST descriptions for any import or Name reference to MasterProof."""
+    """Return AST descriptions for imports, names, attrs, or strings of MasterProof."""
     tree = ast.parse(source)
     hits: list[str] = []
     for node in ast.walk(tree):
@@ -76,6 +76,14 @@ def _references_master_proof(source: str) -> list[str]:
                     hits.append(f"import {alias.name}")
         elif isinstance(node, ast.Name) and node.id == "MasterProof":
             hits.append("name MasterProof")
+        elif isinstance(node, ast.Attribute) and node.attr == "MasterProof":
+            hits.append("attr MasterProof")
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value == "MasterProof"
+        ):
+            hits.append("const MasterProof")
     return hits
 
 
@@ -89,8 +97,9 @@ def test_master_proof_gate_itself_fires():
         "from comment_review.desk.proof.master_proof import MasterProof\n"
         "x = MasterProof\n"
     )
-    hits = _references_master_proof(bad)
-    assert hits
+    assert _references_master_proof(bad)
+    assert _references_master_proof("x = mod.MasterProof\n") == ["attr MasterProof"]
+    assert _references_master_proof('x = "MasterProof"\n') == ["const MasterProof"]
 
 
 def _make_repo(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -1151,3 +1160,34 @@ def test_synthesize_chief_copy_keeps_move_mark_on_inline_unterminated_recasts(
     assert (pulled.root / "n.py").read_text(
         encoding="utf-8"
     ) == f"v0 = 0\n{reads}\nv1 = 1\n"
+
+
+def test_synthesize_chief_copy_refuses_uncited_synthetic_proof(tmp_path: Path):
+    from copy import deepcopy
+    from dataclasses import replace
+
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+    from comment_review.flows.transcribe import CannotTranscribe
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE})
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}}
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    uncited_place = deepcopy(collated.proof.places[0])
+    uncited_place.filed = []
+    uncited_place.answers = {}
+    uncited_place.disposition = None
+    uncited_place.state = State.STANDS
+    uncited_place.text = "# changed without sources\n"
+    synthetic = replace(collated.proof, places=(uncited_place,))
+    with pytest.raises(
+        CannotTranscribe,
+        match=r"m\.py@b1: copy-chief mark has no cited sources -- rule with --cite",
+    ):
+        synthesize_chief_copy(synthetic, repo)

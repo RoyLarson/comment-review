@@ -521,11 +521,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                         for msg in cited
                     ]
                     continue
-            elif (
-                message.root is not None
-                and disposition.prose != ""
-                and not _has_contributing_sources(place)
-            ):
+            elif not _has_contributing_sources(place):
                 problems.append(
                     Problem(
                         CHIEF,

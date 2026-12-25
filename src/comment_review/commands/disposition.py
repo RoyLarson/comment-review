@@ -118,7 +118,10 @@ def _validate_args(ap: argparse.ArgumentParser, args: argparse.Namespace) -> Non
         if stray:
             ap.error("ruling flags require --address")
         if not args.out:
-            ap.error("pass --address to apply a ruling, or --out for a closed proof")
+            ap.error(
+                "pass --address to apply a ruling, or --out for a closed"
+                " copy-chief edit copy"
+            )
         return
     if not args.proof_out:
         ap.error("--proof-out is required when applying a ruling")

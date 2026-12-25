@@ -26,9 +26,10 @@ manuscript over it, removing the tracked files the checkout had deleted, so the
 tree is the checkout as the run started. It verifies the checkout directly
 against `original_binder.json` (and grows `original_binder.json` when an earlier
 stage's docket touches an out-of-scope file after verifying that file against
-its recorded sha). It then sets each earlier stage's closed proof over that in
-chain order through `revise.pull`, so the docket's sha refusal and the address
-gate run on every stage tree, and last copies in each file under
+its recorded sha). It then sets each earlier stage's closed copy-chief edit
+copy over that in chain order through `revise.pull`, so the docket's sha
+refusal and the address gate run on every stage tree, and last copies in each
+file under
 `<run-dir>/freeform/draft/`. A root already on disk is refused and left as it
 is; a build that refuses removes its root. Once the stage is recorded, removing
 its root is the caller's.
@@ -54,9 +55,9 @@ The jacket records the proof's path and the sha256 of its bytes, and
 whose bytes changed since.
 
 A run is set once every stage has closed. `replay` builds a tree as a root is
-built, without the freeform drafts, and sets each stage's closed proof over it
-in topology order, restricted to the places the author accepted where they
-named any.
+built, without the freeform drafts, and sets each stage's closed copy-chief
+edit copy over it in topology order, restricted to the places the author
+accepted where they named any.
 
 `UnreadableInput` is raised where the jacket or a proof will not read,
 apart from the refusals each function returns; `stage`, `collate`, `proof`
@@ -125,6 +126,7 @@ from comment_review.machine.repo import (
 )
 from comment_review.reading.addresser import cue_of, flatten
 from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.series import ADDRESSED
 
 #: Where the run's baseline binder sits, under the run dir.
 ORIGINAL_BINDER = "original_binder.json"
@@ -1227,10 +1229,12 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
             Dispatched(stored, copy, received_binder_of(copy), str(dispatch.role))
         )
     idx = next(i for i, r in enumerate(rows) if r.name == name)
-    downstream_readers = any(
-        not later.cap and len({d.role for d in later.dispatches}) >= 2
-        for later in rows[idx + 1 :]
-    )
+    current_series = set(row.series) if row.series else set(ADDRESSED)
+    covered_downstream: set[str] = set()
+    for later in rows[idx + 1 :]:
+        if not later.cap and len({d.role for d in later.dispatches}) >= 2:
+            covered_downstream.update(later.series if later.series else ADDRESSED)
+    downstream_readers = current_series <= covered_downstream
     return (
         OpenStage(
             row,

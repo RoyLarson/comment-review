@@ -81,13 +81,6 @@ def _mark_sides(place: Place) -> dict[str, str] | None:
     }
 
 
-def _composed_sides(place: Place) -> dict[str, str] | None:
-    """Role sides when two or more roles hold sides, else per-mark sides."""
-    if len(place.sides) >= 2:
-        return {role: (text or "") for role, text in place.sides.items()}
-    return _mark_sides(place)
-
-
 def _write_diff_entries(
     out: Path,
     rel: str,
@@ -211,7 +204,7 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
                 diffs[key] = [place.base, after]
             else:
                 diffs[key][1] = after
-            sides = _composed_sides(place)
+            sides = _mark_sides(place)
             if sides is not None:
                 diff3_by_rel.setdefault(rel, []).append(
                     (place.address, place.base, sides, after)

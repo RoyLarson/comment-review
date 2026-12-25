@@ -6,6 +6,7 @@ import tomllib
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from conftest import run_command
 from helpers import (
     TYPOS,
@@ -756,3 +757,116 @@ def test_ambiguous_queries_unknown_at_empty_answer_and_corrupt_toml(
     assert corrupt.read_text(encoding="utf-8") == "[[answer\n"
 
     assert cli_main.Command.HUMAN in cli_main.COMMANDS
+
+
+def test_show_with_answer_refuses_before_expanding_at_path(
+    tmp_path, monkeypatch, capsys
+):
+    _root, binder = _repo_with_matter(tmp_path)
+    copy = copies_over(binder, {"block-context": {"m.py@b0": a_clean("m.py@b0")}})[0]
+    copy_path = _write_json(tmp_path / "copy.json", copy)
+    missing = tmp_path / "does-not-exist.txt"
+
+    with pytest.raises(SystemExit) as exc:
+        run_command(
+            monkeypatch,
+            capsys,
+            human_command,
+            "--from-copy",
+            str(copy_path),
+            "--show",
+            "--answer",
+            f"@{missing}",
+            with_stderr=True,
+        )
+    assert exc.value.code == report.UNREADABLE
+    assert "--show reads questions; it takes no --answer" in capsys.readouterr().err
+
+
+def test_blank_question_recast_prose_and_reason_are_broken(
+    tmp_path, monkeypatch, capsys
+):
+    _root, binder = _repo_with_matter(tmp_path)
+    copy = copies_over(binder, {"block-context": {"m.py@b0": a_clean("m.py@b0")}})[0]
+    copy["sheets"][0]["marks"].append(a_correct_setting(F0, LICENCE, SAMPLE))
+    copy_path = _write_json(tmp_path / "copy.json", copy)
+    human_path = tmp_path / "human.toml"
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--human",
+        str(human_path),
+        "--from-copy",
+        str(copy_path),
+        "--at",
+        F0,
+        "--question",
+        "   ",
+        "--answer",
+        "yes",
+    )
+    assert code == report.BROKEN, out
+    assert "--question must not be empty or whitespace" in out
+
+    for flag, extra in (
+        ("--recast-prose", ("--recast-prose", "  ", "--reason", "valid reason")),
+        ("--reason", ("--recast-prose", RECAST, "--reason", "\t\n")),
+    ):
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            human_command,
+            "--human",
+            str(human_path),
+            "--at",
+            F0,
+            *extra,
+            "--answer",
+            "yes",
+        )
+        assert code == report.BROKEN, out
+        assert f"{flag} must not be empty or whitespace" in out
+    assert not human_path.exists()
+
+
+def test_duplicate_slot_keys_across_repeated_from_answers_are_broken(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "repo"
+    binder = a_real_binder_over(root, {"m.py@b1": TYPOS})
+    copies = [returned(wire) for wire in copies_over(binder, patched("m.py@b1"))]
+    out, result = handle(CopiesReturned("4c", copies, binder, root))
+    assert result is not None and result.batch, out
+    batch_path = tmp_path / "batch.json"
+    save_batch(batch_path, result.batch)
+    entry = a_typed_answer(
+        address="m.py@b1",
+        anchor="v0 = 0",
+        name="query",
+        reason="needs author",
+        claim={
+            "shape": str(Shape.HUMAN_REVIEW_NECESSARY),
+            "attempted": "checked",
+            "settles": "the author",
+        },
+        question=Question.COMPOSITION,
+    ).serialize()
+    a1 = _write_json(tmp_path / "a1.json", {"block-context": [entry]})
+    a2 = _write_json(tmp_path / "a2.json", {"block-context": [entry]})
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--sent",
+        str(batch_path),
+        "--from-answers",
+        f"block-context={a1}",
+        "--from-answers",
+        f"block-context={a2}",
+        "--show",
+    )
+    assert code == report.BROKEN, out
+    assert "answered in both" in out

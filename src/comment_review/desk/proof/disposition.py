@@ -76,7 +76,7 @@ class Disposition:
         return ()
 
     def serialize(self) -> dict:
-        """This ruling as a docket carries it; its name is `answer` on the wire."""
+        """This ruling as a ruling carries it; its name is `answer` on the wire."""
         wire: dict[str, Any] = {
             "address": self.address,
             "side": self.side,
@@ -195,10 +195,6 @@ class RecastRuling(Disposition):
         if why:
             return {}, why
         return {"prose": values["prose"], "sources": checked(listed)}, []
-
-    @classmethod
-    def _own(cls, values: dict[str, str]) -> dict[str, Any]:
-        return {"prose": values["prose"], "sources": ()}
 
 
 #: The ruling types, for the message that names what the chief may give.
