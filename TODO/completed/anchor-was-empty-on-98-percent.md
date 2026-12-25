@@ -2,7 +2,7 @@
 
 ```
 Status:   closed
-Progress: 3 of 4 tasks closed
+Progress: 4 of 4 tasks closed
 Owner:    session
 Requires-Roy: false
 Raised:   2026-08-19 (Roy's anchor ruling, 2026-08-19)
@@ -14,6 +14,12 @@ Ruled:    2026-08-19 — Roy, 2026-08-19: 'anchor -- the line of code that an ad
           no line of code and keeps <module>, the language's own name for module-level
           code; every other language gets its declared module name wherever that line
           sits.
+Outcome-was: 2026-12-25 -- SOLVED and the sweep it asked for found one. MEASURED
+             2026-08-23: 0 of 687 prose paragraphs carry no anchor, against 98 percent
+             when this was filed. ! The last task -- look for the same shape in the
+             other SEEDED fields -- ran in simplify round 7 and found `Finding.anchor`:
+             filled from the record and read by neither `desk` nor the collator. It was
+             cut
 ```
 
 ## Objective
@@ -76,7 +82,8 @@ Everything below is what remains.
       declaration LINE too? It would make the field one meaning, and it would
       change what `--anchor NAME --series a\|b\|c` is asked with -- the brief
       teaches asking by name.
-- [ ] T4 | The lesson, not the fix: a field threaded end to end, a test
-      asserting the KEY rather than the value, and a producer DOCUMENTING the
-      hole as intended behaviour. Look for the same shape in the other SEEDED
-      fields and in every '! NO x carries a y' line in the shipped scripts.
+- [x] T4 | SEEDED field sweep ran in simplify round 7; Finding.anchor cut | d3664277 | The
+      lesson, not the fix: a field threaded end to end, a test asserting the KEY
+      rather than the value, and a producer DOCUMENTING the hole as intended
+      behaviour. Look for the same shape in the other SEEDED fields and in every
+      '! NO x carries a y' line in the shipped scripts.

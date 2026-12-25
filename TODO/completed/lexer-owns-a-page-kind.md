@@ -2,7 +2,7 @@
 
 ```
 Status:   closed
-Progress: 4 of 5 tasks closed
+Progress: 5 of 5 tasks closed
 Owner:    session
 Requires-Roy: false
 Raised:   2026-08-20 (the ownership-context sweep, 2026-08-20)
@@ -12,6 +12,10 @@ Done:     2026-08-20 — the lexer reports `declarations(text, lang)` -- (line, 
           4 of census-degrades-silently: the old generator skipped a node with an EMPTY
           BODY, so an empty `__init__.py` had no `a0`. It now carries three places --
           a0, b0 and b1 -- where it had none.
+Outcome-was: 2026-12-25 -- SOLVED, and the last task CHECKED rather than assumed:
+             `OCCUPIES_NOTHING` no longer appears in `lexer.py` at all, and `code_lines`
+             appears only in four comment prose references, never as an import. The
+             docstring's one-sibling claim holds
 ```
 
 ## Objective
@@ -39,7 +43,7 @@ The lexer emits a page kind, and its own docstring says it does not.
       from `census-degrades- silently`: `body[0].lineno` is the `def` line, so
       the insert point is OUTSIDE the declaration. Both are the same missing
       fact.
-- [ ] T5 | ! `lexer.py` also names `code_lines` and `OCCUPIES_NOTHING`, both
-      defined in `page.py`, while its docstring says it imports no sibling.
-      Those are cross- references and may be fine; check them once the kind is
-      moved.
+- [x] T5 | Checked: OCCUPIES_NOTHING absent and code_lines never imported in lexer | d3664277 | !
+      `lexer.py` also names `code_lines` and `OCCUPIES_NOTHING`, both defined in
+      `page.py`, while its docstring says it imports no sibling. Those are
+      cross- references and may be fine; check them once the kind is moved.
