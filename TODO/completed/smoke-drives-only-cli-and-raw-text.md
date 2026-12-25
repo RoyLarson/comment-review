@@ -1,8 +1,8 @@
 # Restrict smoke_middle to CLI commands and raw text inputs
 
 ```
-Status:   open
-Progress: 0 of 7 tasks closed
+Status:   closed
+Progress: 7 of 7 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -37,17 +37,24 @@ fixture writes happy-path JSON or TOML containers directly.
 
 ## Tasks
 
-- [ ] T1 | Gate smoke_middle against happy-path structured container writes
+- [x] T1 | AST and PS1 container gate added with negative witnesses | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Gate
+      smoke_middle against happy-path structured container writes
         > 2026-12-25 Check: gate fails when happy-path smoke steps write JSON or TOML
-- [ ] T2 | Route smoke_middle copy-chief rulings through CLI commands
+- [x] T2 | Chief rulings routed via disposition CLI and stage close --chief | 7639aaede512e5295fa41fd9d39429ae9951692c | Route
+      smoke_middle copy-chief rulings through CLI commands
         > 2026-12-25 Check: smoke_fixture writes zero dispositions JSON files
-- [ ] T3 | Route smoke_middle turn answers through CLI commands
+- [x] T3 | Turn answers routed via diff_mark CLI; escalation agree planted | 7639aaede512e5295fa41fd9d39429ae9951692c | Route
+      smoke_middle turn answers through CLI commands
         > 2026-12-25 Check: smoke_fixture writes zero turn-answer JSON files
-- [ ] T4 | Route smoke_middle human answers through CLI commands
+- [x] T4 | Human answers recorded via human CLI without raw TOML writes | 7639aaede512e5295fa41fd9d39429ae9951692c | Route
+      smoke_middle human answers through CLI commands
         > 2026-12-25 Check: smoke_fixture writes no raw human.toml tables
-- [ ] T5 | Run mark CLI calls in the ungathered smoke sub-plant
+- [x] T5 | Ungathered sub-plant driven via mark CLI and raw .txt files | 7639aaede512e5295fa41fd9d39429ae9951692c | Run
+      mark CLI calls in the ungathered smoke sub-plant
         > 2026-12-25 Check: ungathered plant invokes mark instead of json.dumps
-- [ ] T6 | Extend smoke_middle to a 4a -> 4c -> 6 set-proof topology
+- [x] T6 | set_proof section exercises 4a->4c(/2)->6 set proofs and format | 7639aaede512e5295fa41fd9d39429ae9951692c | Extend
+      smoke_middle to a 4a -> 4c -> 6 set-proof topology
         > 2026-12-25 Check: smoke exercises diff3, sharded turn, set proofs, ruff format
-- [ ] T7 | Gate shipped files against retired container backdoors
+- [x] T7 | test_shipped_no_backdoors gates src/ against retired backdoors | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Gate
+      shipped files against retired container backdoors
         > 2026-12-25 Check: gate forbids dispositions.json plus docket_of_proof in src/

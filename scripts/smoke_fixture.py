@@ -23,18 +23,18 @@ those tables describe.
 `LANDINGS` names, per planted address, a `Landing`: what lands there and
 what decides it. `ADDRESSER_ROW` is the entry the smoke script finds through
 `addresses find` rather than by its address. `ANSWERS` and `ANSWERS2` are each
-role's answers to the batches of the two turns the smoke script runs, and
-`write_answers` and `write_answers2` write one file of them per role.
-`HUMAN` is the author's answers to the human questions the roles put, which
-`write_human` writes as the TOML answers file, and `REPLACED_MARKS` and
-`REPLACED_ANSWERS` are what each asking role files in place of its question
-once it is answered. `DISPOSITIONS` is the chief's own ruling over every
-place the turns leave carried forward, and `ENDS` its ruling over the ends a
-placement ruling in `DISPOSITIONS` agrees and leaves carried.
-`write_texts` writes the files the smoke script's `mark` calls read by
-`@path` -- a file for every text a `mark` call carries, one per clause where
-`mark` derives the change from a claim -- plus `dispositions.json`,
-`dispositions-ends.json` and `addresser-row.json`.
+role's answers to the batches of the two turns the smoke script runs, passed
+to `diff_mark` via `emit_turn_commands` and `.txt` files from `write_turn_texts`.
+`HUMAN` is the author's answers to the human questions the roles put, recorded
+through `human`, and `REPLACED_MARKS` and `REPLACED_ANSWERS` are what each
+asking role files in place of its question once it is answered. `DISPOSITIONS`
+is the chief's own ruling over every place the turns leave carried forward, and
+`ENDS` its ruling over the ends a placement ruling in `DISPOSITIONS` agrees and
+leaves carried, passed to `disposition` via `emit_disposition_commands` and
+recast `.txt` files from `write_disposition_texts`. `write_texts` writes the
+`.txt` files the smoke script's `mark` calls read by `@path` -- one for every
+text a `mark` call carries, and one per clause where `mark` derives the change
+from a claim.
 
 `EXPECTED`, `RATE_EXPECTED`, `STORE_EXPECTED` and `TALLY_EXPECTED` are the
 texts the proof's `fib.py`, `rate.py`, `store.py` and `tally.py` must read
@@ -47,8 +47,11 @@ what `proof --copy` drafts from `DRAFTED_ROLE`'s own copy before the fold, and
 `APPROVED` is the partial approval `proof --only` sets alone,
 `PARTIAL_EXPECTED` is the one page that run must leave, `ONE_END` is one end of
 an agreed move, whose approval alone is refused, and
-`write_approval` writes the addresses for the script to read rather than
-have it spell them itself.
+`write_approval` writes those addresses as `.txt` files.
+
+`SET_ALPHA_FIXTURE` and `SET_BETA_FIXTURE` drive the `4a -> 4c(/2) -> 6`
+set-proof section of the smoke script, written with `.txt` inputs by
+`write_set_proof_plant`.
 """
 
 import difflib
@@ -423,7 +426,7 @@ LANDINGS: dict[str, Landing] = {
     # hold their correction, so two texts still stand at the place and it is
     # carried forward again; disposition recasts it in the chief's own words
     # -- no mark call's --true and no turn answer carries this text, so it
-    # reaches the proof only inline in dispositions.json.
+    # reaches the proof only via `disposition --prose @path`.
     "fib.py@b9": Landing(
         "text",
         route="disposition",
@@ -440,9 +443,10 @@ LANDINGS: dict[str, Landing] = {
     # the empty remainder here (`Process: #388`); the text it carried now
     # lives at b0.
     "fib.py@b1": Landing("removed", route="disposition", filed=("move", "query")),
-    # collate escalates a3. In the turn block-context withdraws and the other
-    # two each hold, so two texts still stand at the place and it is carried
-    # forward; disposition keeps the original over both.
+    # collate escalates a3. In the turn block-context withdraws,
+    # function-context agrees with module-context's side, and module-context
+    # holds, so ownership-context is asked a composition in turn 2 and patches
+    # it; disposition keeps the original over both.
     "fib.py@a3": Landing("kept", route="disposition", filed=("correct", "clean")),
     # the code concern, `CODE_CONCERN`: block-context's human-review query,
     # settled by `code concern`, stops `check` and `collate` until the author
@@ -525,8 +529,8 @@ LANDINGS: dict[str, Landing] = {
     # the place's first mark, so the recast carries `add`, the instruction
     # the roles filed there (`desk.dispositions`). `marked` is the
     # add's own change, which its `mark` call carries; no mark call and no
-    # turn answer carries `text`, so it reaches the proof only inline in
-    # dispositions.json.
+    # turn answer carries `text`, so it reaches the proof only via
+    # `disposition --prose @path`.
     "fib.py@c3": Landing(
         "text",
         route="disposition",
@@ -1030,8 +1034,9 @@ ANSWERS: dict[str, dict[str, dict]] = {
             "change": LANDINGS["fib.py@c1"].text,
         },
         "fib.py@a3": {
-            "instruction": "withdraw",
-            "reason": "the signature is described well enough as it stands",
+            "instruction": "agree",
+            "claim": {"side": "module-context"},
+            "reason": "beginning at matches the module docstring's wording",
         },
         "fib.py@b8": {
             "instruction": "correct",
@@ -1305,8 +1310,8 @@ DISPOSITIONS = [
         "answer": "taken_in",
         "side": "original",
         "reason": (
-            "module-context alone still holds its rewording after the turn, "
-            "and it reads no more correctly than the wording already there"
+            "the rewording still standing after the turn reads no more"
+            " correctly than the wording already there"
         ),
     },
     {
@@ -1486,39 +1491,27 @@ def file_for(address: str, key: str = "") -> str:
 
 
 def write_texts(run: Path) -> dict[str, Path]:
-    """Write the plant's landing texts, both rulings files and addresser-row.json.
+    """Write the plant's landing text files for `mark --...@path`.
 
-    Every text a `mark` call carries gets a file that call passes as
+    Every text a `mark` call carries gets a `.txt` file that call passes as
     `@path`: one holding the text for an `add`, a move's snippet or a move's
     destination -- `marked` where the mark carries something other than what
-    lands, else `text` -- or one per
-    `claim` key -- `<stem>-<cue>-false.txt` and `<stem>-<cue>-true.txt` for
-    the three corrections, `<stem>-<cue>-from.txt` and
-    `<stem>-<cue>-to.txt` for the patch (`rate.py`'s `c3`) -- whose clauses
-    `mark` needs separately, matching its own rule that a whole paragraph is
-    passed by file while a one-line clause may go inline. `file_for` names
-    every one of them, by the page as well as the cue, so two landings
-    sharing a cue never write one file. A place whose text no
-    `mark` call carries is skipped: `fib.py`'s `b9`, which the chief
-    recasts in `DISPOSITIONS` in its own prose, and `rate.py`'s `b1`, which
-    the turn settles on the `change` its answers in `ANSWERS` carry. This
-    reads each disposition's `answer` and each answer's `change` to find
-    them rather than checking addresses by name. `dispositions.json` holds
-    `DISPOSITIONS` and `dispositions-ends.json` holds `ENDS`, the chief's
-    first and second rulings. `addresser-row.json` holds
-    `ADDRESSER_ROW` and its `line`, which the smoke script reads to ask
-    `addresses find` and to check what it answers.
+    lands, else `text` -- or one per `claim` key -- `<stem>-<cue>-false.txt`
+    and `<stem>-<cue>-true.txt` for the three corrections,
+    `<stem>-<cue>-from.txt` and `<stem>-<cue>-to.txt` for the patch
+    (`rate.py`'s `c3`). `file_for` names every one of them, by the page as well
+    as the cue, so two landings sharing a cue never write one file. A place
+    whose text no `mark` call carries is skipped: `fib.py`'s `b9`, which the
+    chief recasts via `write_disposition_texts`, and `rate.py`'s `b1`, which
+    the turn settles on the `change` its answers in `ANSWERS` carry.
 
     Args:
         run: the run directory the smoke script writes into. Not created
             here -- the caller's own run directory already exists.
 
     Returns:
-        one path per file written, keyed by the address (`"<address>:<key>"`
-        for each `claim` key), plus `"dispositions"` for `dispositions.json`,
-        `"ends"` for `dispositions-ends.json`, `"addresser-row"` for
-        `addresser-row.json` and `"code-concern"` for code-concern.json, which
-        holds `CODE_CONCERN`.
+        one path per `.txt` file written, keyed by the address
+        (`"<address>:<key>"` for each `claim` key).
     """
     paths: dict[str, Path] = {}
     recast = {d["address"] for d in DISPOSITIONS + ENDS if d["answer"] == "recast"}
@@ -1543,29 +1536,57 @@ def write_texts(run: Path) -> dict[str, Path]:
         path = run / file_for(address)
         path.write_text(carried, encoding="utf-8", newline="\n")
         paths[address] = path
+    return paths
 
-    dispositions_path = run / "dispositions.json"
-    dispositions_path.write_text(
-        json.dumps(DISPOSITIONS, indent=2) + "\n", encoding="utf-8", newline="\n"
+
+def _slug_key(key: str) -> str:
+    """Turn an address or move key into a filesystem-safe stem."""
+    return (
+        key.replace(MOVE_KEY, "-to-")
+        .replace("/", "-")
+        .replace("@", "-")
+        .replace(".", "-")
     )
-    paths["dispositions"] = dispositions_path
 
-    ends_path = run / "dispositions-ends.json"
-    ends_path.write_text(
-        json.dumps(ENDS, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
-    paths["ends"] = ends_path
 
-    row_path = run / "addresser-row.json"
-    row = {"address": ADDRESSER_ROW, "line": LANDINGS[ADDRESSER_ROW].line}
-    row_path.write_text(json.dumps(row) + "\n", encoding="utf-8", newline="\n")
-    paths["addresser-row"] = row_path
+def write_turn_texts(run: Path) -> dict[str, Path]:
+    """Write every turn answer's `change` text as a `.txt` file for `diff_mark`.
 
-    concern_path = run / "code-concern.json"
-    concern_path.write_text(
-        json.dumps(CODE_CONCERN) + "\n", encoding="utf-8", newline="\n"
-    )
-    paths["code-concern"] = concern_path
+    Args:
+        run: the run directory the smoke script writes into.
+
+    Returns:
+        `"<stage>:<role>:<key>"` -> the `.txt` path written.
+    """
+    paths: dict[str, Path] = {}
+    for stage, table in (("turn1", ANSWERS), ("turn2", ANSWERS2)):
+        for role, given in table.items():
+            for key, fields in given.items():
+                if "change" not in fields:
+                    continue
+                path = run / f"{stage}-{role}-{_slug_key(key)}-change.txt"
+                path.write_text(str(fields["change"]), encoding="utf-8", newline="\n")
+                paths[f"{stage}:{role}:{key}"] = path
+    return paths
+
+
+def write_disposition_texts(run: Path) -> dict[str, Path]:
+    """Write every `recast` ruling's prose as a `.txt` file for `disposition`.
+
+    Args:
+        run: the run directory the smoke script writes into.
+
+    Returns:
+        `address` -> the `.txt` path written.
+    """
+    paths: dict[str, Path] = {}
+    for entry in (*DISPOSITIONS, *ENDS):
+        if entry["answer"] != "recast":
+            continue
+        address = str(entry["address"])
+        path = run / file_for(address, "recast")
+        path.write_text(str(entry["prose"]), encoding="utf-8", newline="\n")
+        paths[address] = path
     return paths
 
 
@@ -1602,58 +1623,6 @@ def answers_for(role: str) -> list[dict]:
     ]
 
 
-def write_answers(run: Path) -> dict[str, Path]:
-    """Write each role's answers to the turn's batch, one file per role.
-
-    A role's file is `answers-<role>.json` and holds `answers_for(role)`.
-    `check --answers` refuses a file that leaves a sent slot unanswered or
-    answers one that was never sent.
-
-    Args:
-        run: the run directory the smoke script writes into. Not created
-            here -- the caller's own run directory already exists.
-
-    Returns:
-        role -> the path written.
-    """
-    paths: dict[str, Path] = {}
-    for role in ANSWERS:
-        path = run / f"answers-{role}.json"
-        path.write_text(
-            json.dumps(answers_for(role), indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        paths[role] = path
-    return paths
-
-
-def write_answers2(run: Path) -> dict[str, Path]:
-    """Write each role's answers to the second turn's batch, one file per role.
-
-    A role's file is `answers2-<role>.json` and holds `ANSWERS2[role]` as
-    written, with no `clean` filled in: the second turn asks about what the
-    first one left open, and every slot it sends is answered in that table by
-    name.
-
-    Args:
-        run: the run directory the smoke script writes into. Not created
-            here -- the caller's own run directory already exists.
-
-    Returns:
-        role -> the path written.
-    """
-    paths: dict[str, Path] = {}
-    for role, given in ANSWERS2.items():
-        answers = [slot_of(key, fields) for key, fields in given.items()]
-        path = run / f"answers2-{role}.json"
-        path.write_text(
-            json.dumps(answers, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
-        paths[role] = path
-    return paths
-
-
 #: The role that puts every human question in the plant.
 ASKER = "block-context"
 
@@ -1662,8 +1631,7 @@ ASKER = "block-context"
 #: `human-review-necessary` query on the paragraph the code sits with, its
 #: `settles` reading `code concern` and its `reason` the one line naming the
 #: problem. `logged` is a decorator any function may take, and every function
-#: it wraps adds to the one module-wide `CALLS`. `write_texts` writes it as
-#: code-concern.json, which the smoke script's `mark` call reads.
+#: it wraps adds to the one module-wide `CALLS`.
 CODE_CONCERN = {
     "address": "fib.py@a1",
     "shape": "human-review-necessary",
@@ -1721,8 +1689,8 @@ TODO_AT = "fib.py@c5"
 #: What the asking role files in place of each query it filed as a mark,
 #: once the author has answered it: `mark --withdraw` at the query's place,
 #: then each mark here, as its `mark` flags. A flag value `@<name>` is a file
-#: `write_texts` writes into the run, and `write_human` spells it as that
-#: file's path.
+#: `write_texts` writes into the run, and `emit_replaced_marks` spells it as
+#: that file's path.
 #:
 #: At the code concern, answered `add a TODO`: the `correct` that makes the
 #: docstring true of the code as it stands -- it counts into `CALLS` -- and an
@@ -1775,18 +1743,6 @@ REPLACED_ANSWERS: dict[str, dict[str, dict]] = {
 }
 
 
-def toml_string(value: str) -> str:
-    """One TOML basic string, for the values `HUMAN` holds.
-
-    Args:
-        value: ASCII prose, holding no control character.
-
-    Returns:
-        `value` quoted, with a backslash and a double quote escaped.
-    """
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def mark_args(run: Path, flags: dict[str, str]) -> list[str]:
     """One replacement mark's flags as `mark` takes them, in order.
 
@@ -1805,78 +1761,136 @@ def mark_args(run: Path, flags: dict[str, str]) -> list[str]:
     return args
 
 
-def write_human(run: Path, stage: str) -> Path:
-    """Write the author's answers file as it stands once `stage` has asked.
+def _print_records(records: list[list[str]]) -> None:
+    """Print argv token records, one token per line, blank line between records."""
+    print("\n\n".join("\n".join(record) for record in records))
 
-    The file grows as the run goes: at `collate` it holds that command's
-    answers, and at `turn` the turn's are added below them, so the earlier
-    ones stay as the record of questions already worked through. `human.toml`
-    holds one `[[answer]]` table per answer; `human-replaced.json` holds
-    `REPLACED_MARKS` as `[{"role", "query", "marks": [{"address", "args"}]}]`,
-    each `args` the flags in order with every `@<name>` spelled as its path
-    in `run`, which the smoke script reads to withdraw and replace each query
-    rather than spelling the places itself.
+
+def emit_human_rows(stage: str) -> None:
+    r"""Print `role\tat\tquestion\tanswer` lines for `HUMAN[stage]`."""
+    for one in HUMAN[stage]:
+        print(f"{one['role']}\t{one['at']}\t{one['question']}\t{one['answer']}")
+
+
+def emit_replaced_marks(run: Path) -> None:
+    """Print argv records `(query, role, address, *mark_flags)` for `REPLACED_MARKS`."""
+    records: list[list[str]] = []
+    for query, marks in REPLACED_MARKS.items():
+        for one in marks:
+            records.append(
+                [query, ASKER, str(one["address"]), *mark_args(run, one["flags"])]
+            )
+    _print_records(records)
+
+
+def _diff_mark_flags(key: str, fields: dict, change_path: Path | None) -> list[str]:
+    """CLI flags for one `diff_mark` invocation from an `ANSWERS` entry."""
+    origin, joined, destination = key.partition(MOVE_KEY)
+    flags = ["--address", origin]
+    if joined:
+        flags += ["--to", destination]
+    flags += ["--instruction", str(fields["instruction"])]
+    claim = fields.get("claim")
+    if isinstance(claim, dict):
+        for claim_key in ("side", "shape", "attempted", "settles"):
+            if claim_key in claim:
+                flags += [f"--{claim_key}", str(claim[claim_key])]
+    if change_path is not None:
+        flags += ["--change", f"@{change_path}"]
+    if "reason" in fields:
+        flags += ["--reason", str(fields["reason"])]
+    for source in fields.get("sources") or ():
+        flags += ["--cite", str(source["cite"])]
+        if "verbatim" in source:
+            flags += ["--verbatim", str(source["verbatim"])]
+    return flags
+
+
+def emit_turn_commands(run: Path, stage: str) -> None:
+    """Print argv records `(role, *diff_mark_flags)` for `stage`.
 
     Args:
-        run: the run directory the smoke script writes into.
-        stage: `"collate"` or `"turn"`, a key of `HUMAN`.
-
-    Returns:
-        The answers file's path.
+        run: the run directory `write_turn_texts` wrote `.txt` files into.
+        stage: `"turn1"`, `"replace-answers"`, or `"turn2"`.
     """
-    order = list(HUMAN)
-    tables = []
-    for asked in order[: order.index(stage) + 1]:
-        for one in HUMAN[asked]:
-            lines = ["[[answer]]"]
-            lines += [f"{key} = {toml_string(value)}" for key, value in one.items()]
-            tables.append("\n".join(lines) + "\n")
-    path = run / "human.toml"
-    path.write_text("\n".join(tables), encoding="utf-8", newline="\n")
-    replaced = [
-        {
-            "role": ASKER,
-            "query": query,
-            "marks": [
-                {"address": one["address"], "args": mark_args(run, one["flags"])}
-                for one in marks
-            ],
-        }
-        for query, marks in REPLACED_MARKS.items()
+    records: list[list[str]] = []
+    if stage == "turn1":
+        for role in ANSWERS:
+            for entry in answers_for(role):
+                key = (
+                    f"{entry['address']}{MOVE_KEY}{entry['to']}"
+                    if "to" in entry
+                    else str(entry["address"])
+                )
+                change_path = (
+                    run / f"turn1-{role}-{_slug_key(key)}-change.txt"
+                    if "change" in entry
+                    else None
+                )
+                records.append([role, *_diff_mark_flags(key, entry, change_path)])
+    elif stage == "replace-answers":
+        for role, replaced in REPLACED_ANSWERS.items():
+            for key, fields in replaced.items():
+                records.append([role, *_diff_mark_flags(key, fields, None)])
+    elif stage == "turn2":
+        for role, given in ANSWERS2.items():
+            for key, fields in given.items():
+                change_path = (
+                    run / f"turn2-{role}-{_slug_key(key)}-change.txt"
+                    if "change" in fields
+                    else None
+                )
+                records.append([role, *_diff_mark_flags(key, fields, change_path)])
+    else:
+        raise ValueError(f"unknown turn stage: {stage!r}")
+    _print_records(records)
+
+
+def _disposition_flags(entry: dict, run: Path) -> list[str]:
+    """CLI flags for one `disposition` invocation from a ruling table entry."""
+    flags = ["--address", str(entry["address"])]
+    if "to" in entry:
+        flags += ["--to", str(entry["to"])]
+    ruling = str(entry["answer"])
+    flags += ["--ruling", ruling]
+    if ruling == "taken_in":
+        flags += ["--side", str(entry["side"])]
+    else:
+        prose_path = run / file_for(str(entry["address"]), "recast")
+        flags += ["--prose", f"@{prose_path}"]
+    flags += ["--reason", str(entry["reason"])]
+    return flags
+
+
+def emit_disposition_commands(run: Path, stage: str) -> None:
+    """Print argv records for `disposition` rulings in `stage`.
+
+    Args:
+        run: the run directory `write_disposition_texts` wrote `.txt` files into.
+        stage: `"stage4"`, `"ends"`, `"second"`, or `"compacting"`.
+    """
+    tables = {
+        "stage4": DISPOSITIONS,
+        "ends": ENDS,
+        "second": SECOND_DISPOSITIONS,
+        "compacting": COMPACTING_DISPOSITIONS,
+    }
+    _print_records([_disposition_flags(entry, run) for entry in tables[stage]])
+
+
+def emit_compacting_topology_args() -> None:
+    """Print the `topology --build` flags for the compacting stage, one per line."""
+    args = [
+        "--stage",
+        f"{COMPACTING_STAGE}={COMPACTING_ROLE}",
+        "--cap",
+        f"{COMPACTING_STAGE}={COMPACTING_CAP}",
+        "--series",
+        f"{COMPACTING_STAGE}=b,c",
+        "--admits",
+        f"{COMPACTING_STAGE}=patch,drop,add,clean",
     ]
-    (run / "human-replaced.json").write_text(
-        json.dumps(replaced) + "\n", encoding="utf-8", newline="\n"
-    )
-    return path
-
-
-def replace_answers(run: Path) -> dict[str, Path]:
-    """Rewrite each asking role's first-turn answers with its replacements.
-
-    `answers-<role>.json` as `write_answers` wrote it, with the answer at each
-    place `REPLACED_ANSWERS` names swapped for the one there, in its place in
-    the list -- the role rewriting its own file, as it would.
-
-    Args:
-        run: the run directory `write_answers` wrote into.
-
-    Returns:
-        role -> the path rewritten.
-    """
-    paths: dict[str, Path] = {}
-    for role, replaced in REPLACED_ANSWERS.items():
-        answers = [
-            slot_of(one["address"], replaced[one["address"]])
-            if one["address"] in replaced and "to" not in one
-            else one
-            for one in answers_for(role)
-        ]
-        path = run / f"answers-{role}.json"
-        path.write_text(
-            json.dumps(answers, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
-        paths[role] = path
-    return paths
+    print("\n".join(args))
 
 
 #: The refusal sub-plant for `decision-log.md Process: #181`: one of
@@ -1893,29 +1907,62 @@ BAD_CITE_ROLE = "block-context"
 BAD_CITE_ADDRESS = "fib.py@a2"
 
 
-def write_bad_cite_answers(run: Path) -> Path:
-    """Write `BAD_CITE_ROLE`'s answers with one source cited past a file's end.
+def tamper_bad_cite_answers(answers_path: Path, out_path: Path) -> Path:
+    """Copy a role's `{role: [...]}` answers file with one cite past EOF.
 
-    Every other answer in the file is the one `write_answers` writes, so a
-    refusal of this file is a refusal of the cite and of nothing else.
+    Negative refusal helper: starts from the real `diff_mark`-written file so
+    only `BAD_CITE_ADDRESS`'s citation is tampered.
 
     Args:
-        run: the run directory the smoke script writes into.
+        answers_path: the valid `{BAD_CITE_ROLE: [...]}` file from `diff_mark`.
+        out_path: destination for the tampered JSON file.
 
     Returns:
-        The path written, `answers-<role>-bad-cite.json`.
+        `out_path`.
     """
-    answers = [
-        {**one, "sources": [dict(BAD_CITE)]}
-        if one["address"] == BAD_CITE_ADDRESS
-        else one
-        for one in answers_for(BAD_CITE_ROLE)
-    ]
-    path = run / f"answers-{BAD_CITE_ROLE}-bad-cite.json"
-    path.write_text(
-        json.dumps(answers, indent=2) + "\n", encoding="utf-8", newline="\n"
+    held = json.loads(answers_path.read_text(encoding="utf-8"))
+    for entry in held[BAD_CITE_ROLE]:
+        if entry.get("address") == BAD_CITE_ADDRESS and not entry.get("to"):
+            entry["sources"] = [dict(BAD_CITE)]
+    out_path.write_text(
+        json.dumps(held, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
-    return path
+    return out_path
+
+
+def tamper_parity_copy(copy: Path, original_dir: Path) -> Path:
+    """Tamper a copy's `fib.py@b14` slot to move to nonexistent `fib.py@b99`.
+
+    Negative refusal helper for the `check` parity plant, where `mark` refuses
+    the same move before placing it.
+
+    Args:
+        copy: the copied edit copy JSON rewritten in place.
+        original_dir: checkout holding `fib.py`.
+
+    Returns:
+        `copy`.
+    """
+    held = json.loads(copy.read_text(encoding="utf-8"))
+    line = (
+        (original_dir / "fib.py").read_text(encoding="utf-8").splitlines()[28].strip()
+    )
+    text = "    # Two calls per level, which is what the counter measures."
+    for sheet in held["sheets"]:
+        for slot in sheet["marks"]:
+            if slot["address"] == "fib.py@b14":
+                slot.update(
+                    {
+                        "instruction": "move",
+                        "claim": {"from": "fib.py@b14", "to": "fib.py@b99"},
+                        "change": text,
+                        "raw_text": text,
+                        "reason": "the counting note belongs with the counter",
+                        "sources": [{"cite": "fib.py:29", "verbatim": line}],
+                    }
+                )
+    copy.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return copy
 
 
 #: What the proof's `fib.py` must read once the chain closes, written out by
@@ -2616,7 +2663,7 @@ def write_wrap_plant(run: Path, expected: Path) -> tuple[Path, Path]:
 
 
 #: The second stage's label in the topology and the one role it dispatches.
-#: Its `reads` is `revise:4`, so `distribute` seeds it from the revise the
+#: Its `reads` is `revise:4`, so `stage open` seeds it from the revise the
 #: first stage's `proof` pulled rather than from the original -- the stage's
 #: own `reads` deciding which tree it is cut from
 #: (`desk.topology.seeded_from_problem`).
@@ -2664,13 +2711,12 @@ SECOND_CLEAN = (
 
 
 def write_second_plant(run: Path) -> dict[str, Path]:
-    """Write the second stage's clause files and its clean list.
+    """Write the second stage's `.txt` clause files and clean-address list.
 
     One file per key of `SECOND_CLAIM`, which the stage's `mark` call passes
-    by `@path` as every other clause in the plant is passed, and
-    `second-clean.json`, which the smoke script loops over. Named with the
-    stage's own prefix rather than through `file_for`, since the revise
-    spells its addresses the way the original does and a file named for
+    by `@path`, and `second-clean.txt`, holding one address per line. Named
+    with the stage's own prefix rather than through `file_for`, since the
+    revise spells its addresses the way the original does and a file named for
     `fib.py@a0` would be the first stage's to name.
 
     Args:
@@ -2678,25 +2724,16 @@ def write_second_plant(run: Path) -> dict[str, Path]:
 
     Returns:
         one path per file written, keyed by the `SECOND_CLAIM` key, plus
-        `"clean"` for `second-clean.json`.
+        `"clean"` for `second-clean.txt`.
     """
     paths = {}
     for key, value in SECOND_CLAIM.items():
         path = run / f"second-a0-{key}.txt"
         path.write_text(value, encoding="utf-8", newline="\n")
         paths[key] = path
-    clean = run / "second-clean.json"
-    clean.write_text(
-        json.dumps(list(SECOND_CLEAN)) + "\n", encoding="utf-8", newline="\n"
-    )
+    clean = run / "second-clean.txt"
+    clean.write_text("\n".join(SECOND_CLEAN) + "\n", encoding="utf-8", newline="\n")
     paths["clean"] = clean
-    dispositions = run / "second-dispositions.json"
-    dispositions.write_text(
-        json.dumps(SECOND_DISPOSITIONS, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    paths["dispositions"] = dispositions
     return paths
 
 
@@ -2840,24 +2877,10 @@ PARTIAL_EXPECTED = (
 #: The compacting stage: a third stage reading the revise the first stage's
 #: proof pulled, dealt the `b` and `c` places whose text runs over a cap of
 #: two lines, and admitting the edit instructions and `clean`
-#: (`decision-log.md Process: #193`). Its row is appended to the topology the
-#: `topology --build` call writes, which is where a run's author would type
-#: it.
+#: (`decision-log.md Process: #193`).
 COMPACTING_STAGE = "6"
 COMPACTING_ROLE = "block-context"
 COMPACTING_CAP = 2
-COMPACTING_ROW = (
-    "\n"
-    "[[stage]]\n"
-    f'name = "{COMPACTING_STAGE}"\n'
-    'kind = "editorial"\n'
-    'reads = "revise:4"\n'
-    f"cap = {COMPACTING_CAP}\n"
-    'series = ["b", "c"]\n'
-    'admits = ["patch", "drop", "add", "clean"]\n'
-    "  [[stage.dispatch]]\n"
-    f'  role = "{COMPACTING_ROLE}"\n'
-)
 
 #: `summary`'s five places, which the first stage's four roles clean and the
 #: compacting stage reads out of the revise. They carry the same addresses in
@@ -2932,56 +2955,21 @@ COMPACTING_DISPOSITIONS = [
 
 
 def write_compacting(run: Path) -> dict[str, Path]:
-    """Write the compacting stage's plant: its table, and the patch's clauses.
+    """Write the compacting stage's patch clause `.txt` files.
 
     Args:
         run: the run directory the smoke script writes into.
 
     Returns:
-        `{"table": compacting.json, "from": the paragraph as it stands,
-        "to": the condensed paragraph, "dispositions":
-        compacting-dispositions.json}`. The script reads the table for the
-        stage's row, the places it deals, and the places every role cleans in
-        the first stage; the two clause files are what its `mark` call passes
-        by `@path`, and the dispositions are what its `disposition` call reads.
+        `{"from": the paragraph as it stands, "to": the condensed paragraph}`.
     """
-    table = run / "compacting.json"
-    table.write_text(
-        json.dumps(
-            {
-                "stage": COMPACTING_STAGE,
-                "role": COMPACTING_ROLE,
-                "row": COMPACTING_ROW,
-                "untouched": list(UNTOUCHED),
-                "dealt": list(DEALT),
-                "patched": PATCHED,
-                "kept": KEPT,
-                "reason": KEPT_AT_LENGTH,
-                "rate_kept": RATE_KEPT,
-                "rate_reason": RATE_KEPT_AT_LENGTH,
-                "refused": REFUSED_INSTRUCTION,
-            }
-        ),
-        encoding="utf-8",
-        newline="\n",
-    )
     clauses = {
         "from": (run / "compacting-from.txt", OVER_THE_CAP),
         "to": (run / "compacting-to.txt", CONDENSED),
     }
     for path, text in clauses.values():
         path.write_text(text, encoding="utf-8", newline="\n")
-    dispositions = run / "compacting-dispositions.json"
-    dispositions.write_text(
-        json.dumps(COMPACTING_DISPOSITIONS, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    return {
-        "table": table,
-        **{key: path for key, (path, _t) in clauses.items()},
-        "dispositions": dispositions,
-    }
+    return {key: path for key, (path, _t) in clauses.items()}
 
 
 def widen(copy: Path, out: Path) -> Path:
@@ -2993,7 +2981,7 @@ def widen(copy: Path, out: Path) -> Path:
     stage's row instead (`decision-log.md Process: #193`).
 
     Args:
-        copy: the copy `distribute` dealt, as it stands.
+        copy: the copy `stage open` dealt, as it stands.
         out: where the widened copy is written. Never over `copy`: the smoke
             goes on to use that one.
 
@@ -3006,27 +2994,20 @@ def widen(copy: Path, out: Path) -> Path:
     return out
 
 
-def write_approval(run: Path) -> Path:
-    """Write the author's partial approval -- the addresses `--only` names.
-
-    The script reads the addresses from here rather than spelling them
-    itself, as it reads `second-clean.json` for the second stage's places,
-    so the plant and the invocation cannot come to name different places.
+def write_approval(run: Path) -> dict[str, Path]:
+    """Write the author's partial approval addresses as `.txt` files.
 
     Args:
         run: the run directory the smoke script writes into.
 
     Returns:
-        The path written, holding
-        `{"approved": [...], "one-end": <address>}`.
+        `{"approved": approved.txt, "one-end": one-end.txt}`.
     """
-    path = run / "approval.json"
-    path.write_text(
-        json.dumps({"approved": list(APPROVED), "one-end": ONE_END}),
-        encoding="utf-8",
-        newline="\n",
-    )
-    return path
+    approved = run / "approved.txt"
+    approved.write_text("\n".join(APPROVED) + "\n", encoding="utf-8", newline="\n")
+    one_end = run / "one-end.txt"
+    one_end.write_text(ONE_END + "\n", encoding="utf-8", newline="\n")
+    return {"approved": approved, "one-end": one_end}
 
 
 #: What the compacting stage's proof must hold as `store.py`: the revise's
@@ -3166,119 +3147,6 @@ _PROOF_VIEWS: dict[str, str] = {
             ),
         ]
     ),
-    "fib.py.diff3": "".join(
-        [
-            _diff3_entry(
-                "fib.py@a0",
-                '"""Fibonacci, counted so the recursion can be seen."""',
-                {
-                    role: str(LANDINGS["fib.py@a0"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["fib.py@a0"].text),
-            ),
-            _diff3_entry(
-                "fib.py@a1",
-                '    """Count each call and pass it through."""',
-                {
-                    role: str(LANDINGS["fib.py@a1"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["fib.py@a1"].text),
-            ),
-            _diff3_entry(
-                "fib.py@a2",
-                "",
-                {
-                    role: str(LANDINGS["fib.py@a2"].text)
-                    for role in (
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["fib.py@a2"].text),
-            ),
-            _diff3_entry(
-                "fib.py@b9",
-                "# The cache sits inside the decorator stack on purpose: logged sees\n"
-                "# every call, cache sees only the misses.",
-                {
-                    "1:correct": (
-                        "# The cache sits inside the decorator stack on purpose: "
-                        "logged watches\n"
-                        "# every call, cache sees only the misses."
-                    ),
-                    "2:correct": (
-                        "# The cache sits inside the decorator stack on purpose: "
-                        "logged tracks\n"
-                        "# every call, cache sees only the misses."
-                    ),
-                },
-                str(LANDINGS["fib.py@b9"].text),
-            ),
-            _diff3_entry(
-                "fib.py@b15",
-                "",
-                {
-                    role: str(LANDINGS["fib.py@b15"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["fib.py@b15"].text),
-            ),
-            _diff3_entry(
-                "fib.py@b17",
-                "",
-                {
-                    role: str(LANDINGS["fib.py@b17"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                    )
-                },
-                str(LANDINGS["fib.py@b17"].text),
-            ),
-            _diff3_entry(
-                "fib.py@c1",
-                "  # every entry, memoised or not",
-                {
-                    "1:correct": "  # every entry, cached or not",
-                    "2:correct": "  # every entry, computed or not",
-                },
-                str(LANDINGS["fib.py@c1"].text),
-            ),
-            _diff3_entry(
-                "fib.py@c5",
-                "",
-                {
-                    role: str(LANDINGS["fib.py@c5"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["fib.py@c5"].text),
-            ),
-        ]
-    ),
     "rate.py.diff": _unified_view(
         [
             ("rate.py@b1", COLLIDE_RATE_BASE, str(LANDINGS["rate.py@b1"].text)),
@@ -3289,15 +3157,6 @@ _PROOF_VIEWS: dict[str, str] = {
                 str(LANDINGS["rate.py@c3"].text),
             ),
         ]
-    ),
-    "rate.py.diff3": _diff3_entry(
-        "rate.py@b1",
-        COLLIDE_RATE_BASE,
-        {
-            "block-context": str(LANDINGS["rate.py@b1"].text),
-            "function-context": str(LANDINGS["rate.py@b1"].text),
-        },
-        str(LANDINGS["rate.py@b1"].text),
     ),
     "store.py.diff": _unified_view(
         [
@@ -3332,47 +3191,6 @@ _PROOF_VIEWS: dict[str, str] = {
             ),
         ]
     ),
-    "store.py.diff3": "".join(
-        [
-            _diff3_entry(
-                "store.py@b7",
-                "    # True when the store has answered nothing at all.",
-                {
-                    role: str(LANDINGS["store.py@b7"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["store.py@b7"].text),
-            ),
-            _diff3_entry(
-                "store.py@b8",
-                "",
-                {
-                    role: str(LANDINGS["store.py@b8"].text)
-                    for role in (
-                        "block-context",
-                        "function-context",
-                        "module-context",
-                        "ownership-context",
-                    )
-                },
-                str(LANDINGS["store.py@b8"].text),
-            ),
-            _diff3_entry(
-                "store.py@b9",
-                "    # The number of lookups the store has seen.",
-                {
-                    "1:move": "",
-                    "2:correct": "    # The count of lookups the store has seen.",
-                },
-                "",
-            ),
-        ]
-    ),
     "tally.py.diff": _unified_view(
         [
             (
@@ -3388,23 +3206,11 @@ _PROOF_VIEWS: dict[str, str] = {
             ),
         ]
     ),
-    "tally.py.diff3": _diff3_entry(
-        "tally.py@b3",
-        "    # The lookups that asked again.",
-        {
-            "1:correct": "    # The lookups that asked for a key again.",
-            "2:move": (
-                "    # The lookups that asked again.\n"
-                "    # A repeat asks for a key already counted."
-            ),
-        },
-        str(LANDINGS["tally.py@b3"].text),
-    ),
 }
 
 
 def write_proof_views(root: Path) -> list[Path]:
-    """Write the `.diff` and `.diff3` comparison views beside `proof`'s drafts.
+    """Write the `.diff` comparison views beside `proof`'s drafts.
 
     Args:
         root: the directory to write into. Not created here.
@@ -3443,9 +3249,9 @@ def write_partial_expected(root: Path) -> Path:
 
     One page and no other: a revise holds only the pages its docket
     schedules, and a partial approval over two places of `store.py`
-    schedules that page alone. `PARTIAL_IMPRIMATUR` and the `.diff`/`.diff3`
-    comparison views are written beside it, as `proof` writes its sidecars
-    beside its drafts.
+    schedules that page alone. `PARTIAL_IMPRIMATUR` and the `.diff`
+    comparison view are written beside it, as `proof` writes its sidecars
+    beside its drafts over closed `copy-chief` edit copies.
 
     Args:
         root: the directory to write into. Not created here -- the smoke
@@ -3473,24 +3279,6 @@ def write_partial_expected(root: Path) -> Path:
                     str(LANDINGS["store.py@c5"].text),
                 ),
             ]
-        ),
-        encoding="utf-8",
-        newline="\n",
-    )
-    (root / "store.py.diff3").write_text(
-        _diff3_entry(
-            "store.py@b7",
-            "    # True when the store has answered nothing at all.",
-            {
-                role: str(LANDINGS["store.py@b7"].text)
-                for role in (
-                    "block-context",
-                    "function-context",
-                    "module-context",
-                    "ownership-context",
-                )
-            },
-            str(LANDINGS["store.py@b7"].text),
         ),
         encoding="utf-8",
         newline="\n",
@@ -3536,70 +3324,131 @@ NOTES_PARAGRAPH = "# The count is kept here for the report."
 UNGATHERED_DESTINATION = "notes.py@b1"
 #: A line of `store.py`'s whose paragraph the planted move takes.
 UNGATHERED_SNIPPET_LINE = "    # True when the store has answered nothing at all."
-#: The line `collate` must print for the planted move (`decision-log.md
-#: Process: #187`): its destination text drops the last word of the paragraph
-#: already there. The copy is the only one folded, so no other role read
-#: either page and the fold agrees the move at once; the move stays filed at
-#: its destination (`Process: #205`), and its own row refuses the text there.
-UNGATHERED_REFUSAL = (
-    f"block-context {UNGATHERED_DESTINATION}: the destination text does not keep"
-    " 'report'"
+
+
+def write_ungathered_notes(root: Path, run_dir: Path) -> dict[str, Path]:
+    """Write `notes.py` and the `.txt` inputs for the ungathered-move sub-plant.
+
+    Writes no JSON container: the smoke script places every ruling through
+    `mark`, asserts the refusal on `bad_raw`, then places `good_raw` and closes
+    the stage through `collate`, `disposition`, and `stage close`.
+
+    Args:
+        root: the checkout directory receiving `notes.py`.
+        run_dir: the run directory receiving the `.txt` snippet and raw texts.
+
+    Returns:
+        `{"notes", "snippet", "bad_raw", "good_raw"}` -> paths written.
+    """
+    notes = root / "notes.py"
+    notes.write_text(NOTES_FIXTURE, encoding="utf-8", newline="\n")
+    snippet = run_dir / "ungathered-snippet.txt"
+    snippet.write_text(UNGATHERED_SNIPPET_LINE, encoding="utf-8", newline="\n")
+    bad_raw = run_dir / "ungathered-bad-raw.txt"
+    bad_raw.write_text(
+        NOTES_PARAGRAPH.removesuffix(" report.") + "\n" + UNGATHERED_SNIPPET_LINE,
+        encoding="utf-8",
+        newline="\n",
+    )
+    good_raw = run_dir / "ungathered-good-raw.txt"
+    good_raw.write_text(
+        NOTES_PARAGRAPH + "\n" + UNGATHERED_SNIPPET_LINE,
+        encoding="utf-8",
+        newline="\n",
+    )
+    return {
+        "notes": notes,
+        "snippet": snippet,
+        "bad_raw": bad_raw,
+        "good_raw": good_raw,
+    }
+
+
+#: Fixture pages for the `4a -> 4c(/2) -> 6` set-proof smoke section.
+#: `alpha.py` holds an `f0` shebang for stage `4a`, a four-line comment `b1`
+#: for two-width wrap agreement (and stage `6`'s cap of 2), an empty interior
+#: `b5` above `return total`, and a trailing `c6` for a contested place that
+#: settles in turn 1.
+SET_ALPHA_FIXTURE = (
+    "#!/usr/bin/env python3\n"
+    '"""Alpha helpers."""\n'
+    "\n"
+    "\n"
+    "def compute(values):\n"
+    '    """Sum values with a guard."""\n'
+    "    # Keep every positive value before summing, because negative entries\n"
+    "    # represent reversals that belong in a separate audit ledger rather\n"
+    "    # than inside this total, and callers rely on that separation when\n"
+    "    # reconciling daily totals against exported settlement reports.\n"
+    "    total = 0\n"
+    "    for value in values:\n"
+    "        if value > 0:\n"
+    "            total += value\n"
+    "    return total\n"
+    "\n"
+    "\n"
+    "def scale(value, factor):  # unit scaling\n"
+    "    return value * factor\n"
+)
+
+#: Second page for the `4a -> 4c(/2) -> 6` set-proof section so `/2` sharding
+#: deals `alpha.py` and `beta.py` to separate shards. `beta.py@b1` is contested
+#: and then withdrawn by both proposing roles in turn 1.
+SET_BETA_FIXTURE = (
+    '"""Beta helpers."""\n'
+    "\n"
+    "\n"
+    "def clamp(value, limit):\n"
+    "    # Cap value at limit.\n"
+    "    return min(value, limit)\n"
+)
+
+SET_ALPHA_B1_BASE = (
+    "    # Keep every positive value before summing, because negative entries\n"
+    "    # represent reversals that belong in a separate audit ledger rather\n"
+    "    # than inside this total, and callers rely on that separation when\n"
+    "    # reconciling daily totals against exported settlement reports."
+)
+
+SET_ALPHA_B1_60 = (
+    "    # Keep every positive value before summing, because\n"
+    "    # negative values represent reversals that belong in a\n"
+    "    # separate audit ledger rather than inside this total,\n"
+    "    # and callers rely on that separation when reconciling\n"
+    "    # daily totals against exported settlement reports."
+)
+
+SET_ALPHA_B1_80 = (
+    "    # Keep every positive value before summing, because negative values\n"
+    "    # represent reversals that belong in a separate audit ledger rather than\n"
+    "    # inside this total, and callers rely on that separation when reconciling\n"
+    "    # daily totals against exported settlement reports."
 )
 
 
-def write_ungathered_plant(copy: Path, root: Path) -> Path:
-    """Rule a seeded copy whole, with one move into a file the run did not gather.
-
-    Every slot is ruled `clean` but one, the `store.py` paragraph holding
-    `UNGATHERED_SNIPPET_LINE`, which moves to `UNGATHERED_DESTINATION`. Its
-    destination text keeps the snippet and drops the last word of
-    `NOTES_PARAGRAPH`, so the move is refused by its row only where the fold
-    measures it against the page's paragraph there. Written by hand, as a
-    role writes its copy with its file-write tool: `mark` reads the same page
-    and would refuse the move before it was placed.
+def write_set_proof_plant(repo: Path, run_dir: Path) -> dict[str, Path]:
+    """Write the `.py` fixtures and `.txt` inputs for the `set_proof` section.
 
     Args:
-        copy: a copy `distribute --seed` wrote over the smoke's binder,
-            rewritten in place.
-        root: the tree `collate --repo` reads, already holding the four
-            fixture files. `notes.py` is written into it here.
+        repo: checkout directory receiving `alpha.py` and `beta.py`.
+        run_dir: run directory receiving `.txt` prose files for `mark`.
 
     Returns:
-        The copy's path.
+        Logical name -> path written.
     """
-    (root / "notes.py").write_text(NOTES_FIXTURE, encoding="utf-8", newline="\n")
-    held = json.loads(copy.read_text(encoding="utf-8"))
-    line = STORE_FIXTURE.splitlines().index(UNGATHERED_SNIPPET_LINE) + 1
-    for sheet in held["sheets"]:
-        for slot in sheet["marks"]:
-            if slot["raw_text"] == UNGATHERED_SNIPPET_LINE:
-                slot.update(
-                    {
-                        "instruction": "move",
-                        "claim": {
-                            "from": slot["address"],
-                            "to": UNGATHERED_DESTINATION,
-                        },
-                        "reason": "the note belongs with the count it describes",
-                        "sources": [
-                            {
-                                "cite": f"store.py:{line}",
-                                "verbatim": UNGATHERED_SNIPPET_LINE.strip(),
-                            }
-                        ],
-                        "change": UNGATHERED_SNIPPET_LINE,
-                        "raw_text": NOTES_PARAGRAPH.removesuffix(" report.")
-                        + "\n"
-                        + UNGATHERED_SNIPPET_LINE,
-                    }
-                )
-            else:
-                slot.update(
-                    {
-                        "instruction": "clean",
-                        "reason": CLEAN_REASON,
-                        "sources": page_source(slot["address"]),
-                    }
-                )
-    copy.write_text(json.dumps(held, indent=2), encoding="utf-8", newline="\n")
-    return copy
+    alpha = repo / "alpha.py"
+    alpha.write_text(SET_ALPHA_FIXTURE, encoding="utf-8", newline="\n")
+    beta = repo / "beta.py"
+    beta.write_text(SET_BETA_FIXTURE, encoding="utf-8", newline="\n")
+    texts = {
+        "b1_base": ("set-alpha-b1-base.txt", SET_ALPHA_B1_BASE),
+        "b1_60": ("set-alpha-b1-60.txt", SET_ALPHA_B1_60),
+        "b1_80": ("set-alpha-b1-80.txt", SET_ALPHA_B1_80),
+        "b5_add": ("set-alpha-b5-add.txt", "    # Negative values are ignored here."),
+    }
+    out = {"alpha": alpha, "beta": beta}
+    for key, (name, body) in texts.items():
+        path = run_dir / name
+        path.write_text(body, encoding="utf-8", newline="\n")
+        out[key] = path
+    return out

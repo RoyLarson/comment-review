@@ -1,14 +1,16 @@
 """`scripts/smoke_fixture.py`: `fib.py`'s fixture yields every series, with
 more than one member in each -- a series of one never exercises its ordinals --
-the landing table agrees with all four fixture files, and `write_texts` and
-`write_answers` write what the smoke script reads.
+the landing table agrees with all four fixture files, and the plant writers
+emit only `.txt` and fixture source files for the CLI smoke script.
 
 The series are read off the real page builder, `flows/page_for.page_of` --
 see `docs/superpowers/specs/2026-09-08-the-middle-chain-smoke-design.md`,
 "The fixture" and "What it yields".
 """
 
+import ast
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -34,9 +36,7 @@ from comment_review.desk.marks.table import INSTRUCTIONS  # noqa: E402
 from comment_review.desk.proof.answer import Question  # noqa: E402
 from comment_review.desk.proof.disposition import ORIGINAL  # noqa: E402
 from comment_review.desk.proof.mark import Instruction, Shape  # noqa: E402
-from comment_review.flows.answers import slot_key  # noqa: E402
 from comment_review.flows.fill import marks_on  # noqa: E402
-from comment_review.flows.human import HumanAnswer, read_answers  # noqa: E402
 from comment_review.flows.page_for import page_of  # noqa: E402
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -295,7 +295,7 @@ class TestEveryRowOfTheThreeTablesIsPlanted(unittest.TestCase):
             for key, fields in given.items()
             if table is smoke_fixture.ANSWERS or smoke_fixture.MOVE_KEY in key
         }
-        # The `clean`s `write_answers` fills in are not in `ANSWERS` itself.
+        # The `clean`s `answers_for` fills in are not in `ANSWERS` itself.
         planted.add(("composition", "clean"))
         self.assertEqual(planted, {(str(q), name) for q, name in ANSWER_ROWS})
 
@@ -526,7 +526,7 @@ class TestTheCopiesFileWhatTheLandingTableSays(unittest.TestCase):
 
 
 class TestTheWholeSmokeRuns(unittest.TestCase):
-    """`scripts/smoke_middle.ps1` with no `-Stop`, gather through partial.
+    """`scripts/smoke_middle.ps1` with no `-Stop`, gather through set_proof.
 
     The smoke is the check that the stages work together, whatever each
     command's own tests say. Exit 0 alone would also pass a script that
@@ -552,6 +552,7 @@ class TestTheWholeSmokeRuns(unittest.TestCase):
         "compacting",
         "proof",
         "partial",
+        "set_proof",
     )
 
     def test_every_section_runs_and_the_run_exits_0(self):
@@ -612,24 +613,17 @@ class TestTheSecondStageRulesTheRevisesOwnPlaces(unittest.TestCase):
         self.assertNotIn(false, smoke_fixture.FIXTURE)
 
     def test_write_second_plant_writes_the_clauses_and_the_clean_list(self):
-        """The stage's `mark` call reads its clauses by `@path`, as every
-        other clause in the plant does, so the script spells no clause of its
-        own beside the table's."""
+        """The stage writes only `.txt` inputs: clause files for `mark` and
+        one address per line in `second-clean.txt`."""
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp)
             paths = smoke_second_plant(run)
-            self.assertEqual(
-                set(paths), {*smoke_fixture.SECOND_CLAIM, "clean", "dispositions"}
-            )
-            self.assertEqual(
-                json.loads(paths["dispositions"].read_bytes()),
-                smoke_fixture.SECOND_DISPOSITIONS,
-            )
+            self.assertEqual(set(paths), {*smoke_fixture.SECOND_CLAIM, "clean"})
             for key, value in smoke_fixture.SECOND_CLAIM.items():
                 self.assertEqual(paths[key], run / f"second-a0-{key}.txt", key)
                 self.assertEqual(paths[key].read_bytes().decode("utf-8"), value, key)
-            self.assertEqual(paths["clean"], run / "second-clean.json")
-            listed = json.loads(paths["clean"].read_bytes())
+            self.assertEqual(paths["clean"], run / "second-clean.txt")
+            listed = paths["clean"].read_text(encoding="utf-8").splitlines()
             self.assertEqual(listed, list(smoke_fixture.SECOND_CLEAN))
             self.assertEqual(
                 {p.name for p in run.iterdir()},
@@ -644,9 +638,7 @@ class TestTheSecondStageRulesTheRevisesOwnPlaces(unittest.TestCase):
 
 
 class TestWriteTextsWritesWhatTheScriptReads(unittest.TestCase):
-    """`write_texts` writes the files smoke_middle.ps1 names for its `mark`
-    calls, its addresser row and its disposition stage, each holding the
-    value the plant gives it, and nothing else."""
+    """Happy-path plant writers emit only `.txt` prose and `.py` fixture files."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -694,130 +686,35 @@ class TestWriteTextsWritesWhatTheScriptReads(unittest.TestCase):
             held = landing.marked or landing.text
             assert held is not None, address
             texts[address] = (f"{stem}-{cue}.txt", held)
-        others = {
-            "dispositions": "dispositions.json",
-            "ends": "dispositions-ends.json",
-            "addresser-row": "addresser-row.json",
-            "code-concern": "code-concern.json",
-        }
 
-        self.assertEqual(set(paths), set(texts) | set(others))
+        self.assertEqual(set(paths), set(texts))
         self.assertEqual(
             {p.name for p in self.run_dir.iterdir()},
-            {name for name, _ in texts.values()} | set(others.values()),
+            {name for name, _ in texts.values()},
         )
         for key, (name, text) in texts.items():
             self.assertEqual(paths[key], self.run_dir / name, key)
             self.assertEqual(paths[key].read_bytes().decode("utf-8"), text, key)
-        for key, name in others.items():
-            self.assertEqual(paths[key], self.run_dir / name, key)
+
+    def test_other_plant_writers_emit_only_text_and_fixture_files(self):
+        repo_dir = self.run_dir / "repo"
+        repo_dir.mkdir()
+        run_out = self.run_dir / "run"
+        run_out.mkdir()
+        written = [
+            *smoke_fixture.write_turn_texts(run_out).values(),
+            *smoke_fixture.write_disposition_texts(run_out).values(),
+            *smoke_fixture.write_compacting(run_out).values(),
+            *smoke_fixture.write_approval(run_out).values(),
+            *smoke_fixture.write_ungathered_notes(repo_dir, run_out).values(),
+            *smoke_fixture.write_set_proof_plant(repo_dir, run_out).values(),
+        ]
+        self.assertTrue(written)
+        for path in written:
+            self.assertIn(path.suffix, {".txt", ".py"}, str(path))
         self.assertEqual(
-            json.loads(paths["dispositions"].read_bytes()), smoke_fixture.DISPOSITIONS
+            list(run_out.glob("*.json")) + list(run_out.glob("*.toml")), []
         )
-        self.assertEqual(json.loads(paths["ends"].read_bytes()), smoke_fixture.ENDS)
-        self.assertEqual(
-            json.loads(paths["addresser-row"].read_bytes()),
-            {"address": "fib.py@b15", "line": 33},
-        )
-        self.assertEqual(
-            json.loads(paths["code-concern"].read_bytes()), smoke_fixture.CODE_CONCERN
-        )
-
-
-class TestWriteAnswersWritesWhatTheScriptReads(unittest.TestCase):
-    """`write_answers` writes one file per role the smoke script's turn stage
-    names, each holding that role's answers from `ANSWERS` and a `clean`
-    carrying `CLEAN_REASON` at every `PROPOSED` place those leave out, and
-    nothing else."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.run_dir = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_each_file_it_writes_and_what_it_holds(self):
-        paths = smoke_fixture.write_answers(self.run_dir)
-        roles = {
-            "ownership-context",
-            "block-context",
-            "function-context",
-            "module-context",
-        }
-
-        self.assertEqual(set(paths), roles)
-        self.assertEqual(
-            {p.name for p in self.run_dir.iterdir()},
-            {f"answers-{role}.json" for role in roles},
-        )
-        for role, given in smoke_fixture.ANSWERS.items():
-            self.assertEqual(paths[role], self.run_dir / f"answers-{role}.json", role)
-            written = json.loads(paths[role].read_bytes())
-            # A placement is written at its move's origin with the destination
-            # as `to`, so one role can answer a place and a move out of it.
-            by_address = {slot_key(entry): entry for entry in written}
-            for entry in written:
-                entry.pop("address")
-                entry.pop("to", None)
-            self.assertEqual(len(by_address), len(written), role)
-            cleans = {
-                address: {
-                    "instruction": "clean",
-                    "reason": smoke_fixture.CLEAN_REASON,
-                    "sources": smoke_fixture.page_source(address),
-                }
-                for address, proposer in smoke_fixture.PROPOSED.items()
-                if address not in given and role != proposer
-            }
-            self.assertEqual(by_address, {**given, **cleans}, role)
-
-
-class TestWriteHumanWritesWhatTheCommandsRead(unittest.TestCase):
-    """`write_human` writes the answers file `collate`, `turn` and `check`
-    read with `--human`, read here by the same `flows.human.read_answers`
-    they read it with, and grown one command's answers at a time; and
-    `replace_answers` swaps the asking role's query for its replacement and
-    nothing else."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.run_dir = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def read(self, path: Path) -> list[HumanAnswer]:
-        answers, problems = read_answers(path.read_text(encoding="utf-8"), str(path))
-        self.assertEqual(problems, [])
-        return answers
-
-    def test_each_stage_writes_its_own_answers_and_every_earlier_one(self):
-        wanted: list[HumanAnswer] = []
-        for stage, asked in smoke_fixture.HUMAN.items():
-            wanted += [HumanAnswer(**one) for one in asked]
-            path = smoke_fixture.write_human(self.run_dir, stage)
-            self.assertEqual(path, self.run_dir / "human.toml")
-            self.assertEqual(self.read(path), wanted, stage)
-        replaced = json.loads((self.run_dir / "human-replaced.json").read_bytes())
-        self.assertEqual(
-            [one["query"] for one in replaced], list(smoke_fixture.REPLACED_MARKS)
-        )
-        for one in replaced:
-            self.assertEqual(one["role"], smoke_fixture.ASKER)
-            planted = smoke_fixture.REPLACED_MARKS[one["query"]]
-            self.assertEqual(len(one["marks"]), len(planted), one["query"])
-            for written, mark in zip(one["marks"], planted, strict=True):
-                self.assertEqual(written["address"], mark["address"])
-                args = written["args"]
-                flags = dict(zip(args[::2], args[1::2], strict=True))
-                self.assertEqual(list(flags), list(mark["flags"]))
-                for flag, value in mark["flags"].items():
-                    if value.startswith("@"):
-                        path = Path(flags[flag][1:])
-                        self.assertEqual(path, self.run_dir / value[1:], flag)
-                    else:
-                        self.assertEqual(flags[flag], value, flag)
 
     def test_the_code_concern_is_answered_add_a_todo_and_replaced_by_a_todo(self):
         """`decision-log.md Process: #199`: the code concern is a
@@ -850,17 +747,322 @@ class TestWriteHumanWritesWhatTheCommandsRead(unittest.TestCase):
         self.assertTrue(todo.lstrip().startswith("# TODO: "), todo)
         self.assertIn("        global CALLS" + todo + "\n", smoke_fixture.EXPECTED)
 
-    def test_replace_answers_swaps_the_query_and_nothing_else(self):
-        smoke_fixture.write_answers(self.run_dir)
-        paths = smoke_fixture.replace_answers(self.run_dir)
-        for role, replaced in smoke_fixture.REPLACED_ANSWERS.items():
-            written = json.loads(paths[role].read_bytes())
-            before = smoke_fixture.answers_for(role)
-            self.assertEqual(len(written), len(before), role)
-            for now, was in zip(written, before, strict=True):
-                if slot_key(was) in replaced:
-                    self.assertEqual(
-                        now, {"address": was["address"], **replaced[slot_key(was)]}
+
+#: Expected comparison oracle helpers in `scripts/smoke_fixture.py` allowed to
+#: mention `.json` solely to write expected `imprimatur.json` files for
+#: `git diff --no-index`, never as inputs to any `comment-review.py` command.
+EXPECTED_ORACLE_HELPERS = frozenset(
+    {"write_proof_imprimatur", "write_partial_expected"}
+)
+
+#: Negative-refusal tamper helpers in `scripts/smoke_fixture.py` allowed to write
+#: malformed JSON inputs strictly for `-Expect 1` refusal checks.
+NEGATIVE_TAMPER_HELPERS = frozenset(
+    {"widen", "tamper_parity_copy", "tamper_bad_cite_answers"}
+)
+
+_PS1_CONVERT_TO_JSON = re.compile(r"\bConvertTo-Json\b", re.IGNORECASE)
+_PS1_JSON_DUMP = re.compile(r"\bjson\.dumps?\b", re.IGNORECASE)
+_PS1_FILE_WRITER = re.compile(r"\b(?:Set-Content|Out-File|WriteAllText)\b", re.I)
+_PS1_CONTAINER_EXT = re.compile(r"\.(?:json|toml)\b", re.IGNORECASE)
+_PS1_CONTAINER_VAR_DEF = re.compile(
+    r"^\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*=.*\.(?:json|toml)(?=['\"\s]|$)",
+    re.IGNORECASE,
+)
+
+
+def _json_import_aliases(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """Collect module aliases for `json` and direct aliases for `dump`/`dumps`."""
+    modules: set[str] = {"json"}
+    funcs: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "json":
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "json":
+            for alias in node.names:
+                if alias.name in {"dump", "dumps"}:
+                    funcs.add(alias.asname or alias.name)
+    return modules, funcs
+
+
+def _string_container_violation(
+    value: str, line: int, scope: str | None, *, allow_json_ext: bool
+) -> str | None:
+    lower = value.lower()
+    if not allow_json_ext and lower.endswith(".json"):
+        return (
+            f"smoke_fixture.py:{line} ({scope or '<module>'}): .json literal {value!r}"
+        )
+    if lower.endswith(".toml"):
+        return (
+            f"smoke_fixture.py:{line} ({scope or '<module>'}): .toml literal {value!r}"
+        )
+    if "[[answer]]" in value:
+        return (
+            f"smoke_fixture.py:{line} ({scope or '<module>'}): "
+            f"raw TOML table literal {value!r}"
+        )
+    return None
+
+
+def _scan_py_containers(py_text: str) -> list[str]:
+    tree = ast.parse(py_text)
+    json_modules, json_funcs = _json_import_aliases(tree)
+    violations: list[str] = []
+
+    def visit(node: ast.AST, scope: str | None) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                visit(dec, scope)
+            for default in node.args.defaults:
+                visit(default, scope)
+            for kw_default in node.args.kw_defaults:
+                if kw_default is not None:
+                    visit(kw_default, scope)
+            for stmt in node.body:
+                visit(stmt, node.name)
+            return
+
+        if scope in NEGATIVE_TAMPER_HELPERS:
+            # Still recurse so a nested function does not inherit the allowlist.
+            for child in ast.iter_child_nodes(node):
+                visit(child, scope)
+            return
+
+        allow_json_ext = scope in EXPECTED_ORACLE_HELPERS
+
+        if isinstance(node, ast.Call):
+            func = node.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in {"dump", "dumps"}
+                and isinstance(func.value, ast.Name)
+                and func.value.id in json_modules
+            ):
+                violations.append(
+                    f"smoke_fixture.py:{node.lineno} ({scope or '<module>'}): "
+                    f"forbidden {func.value.id}.{func.attr}() call"
+                )
+            elif isinstance(func, ast.Name) and func.id in json_funcs:
+                violations.append(
+                    f"smoke_fixture.py:{node.lineno} ({scope or '<module>'}): "
+                    f"forbidden {func.id}() call"
+                )
+
+        if isinstance(node, ast.JoinedStr):
+            static_parts = "".join(
+                part.value
+                for part in node.values
+                if isinstance(part, ast.Constant) and isinstance(part.value, str)
+            )
+            hit = _string_container_violation(
+                static_parts, node.lineno, scope, allow_json_ext=allow_json_ext
+            )
+            if hit is not None:
+                violations.append(hit)
+            for part in node.values:
+                if isinstance(part, ast.FormattedValue):
+                    visit(part, scope)
+            return
+
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            hit = _string_container_violation(
+                node.value, node.lineno, scope, allow_json_ext=allow_json_ext
+            )
+            if hit is not None:
+                violations.append(hit)
+            return
+
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, None)
+    return violations
+
+
+def _ps1_logical_lines(ps1_text: str) -> list[tuple[int, str]]:
+    """Join PowerShell backtick-continued lines, returning `(1-based start, text)`."""
+    raw_lines = ps1_text.splitlines()
+    logical: list[tuple[int, str]] = []
+    i = 0
+    while i < len(raw_lines):
+        start = i + 1
+        text = raw_lines[i]
+        while text.rstrip().endswith("`") and i + 1 < len(raw_lines):
+            i += 1
+            text = text.rstrip()[:-1] + " " + raw_lines[i].lstrip()
+        logical.append((start, text))
+        i += 1
+    return logical
+
+
+def _scan_ps1_containers(ps1_text: str) -> list[str]:
+    violations: list[str] = []
+    container_vars: set[str] = set()
+    for line_no, line in _ps1_logical_lines(ps1_text):
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        var_match = _PS1_CONTAINER_VAR_DEF.match(line)
+        if var_match:
+            container_vars.add(var_match.group(1).lower())
+        if _PS1_CONVERT_TO_JSON.search(line):
+            violations.append(f"smoke_middle.ps1:{line_no}: forbidden ConvertTo-Json")
+        if _PS1_JSON_DUMP.search(line):
+            violations.append(f"smoke_middle.ps1:{line_no}: forbidden json.dump(s)")
+        if "[[answer]]" in line:
+            violations.append(
+                f"smoke_middle.ps1:{line_no}: forbidden raw TOML [[answer]]"
+            )
+        if _PS1_FILE_WRITER.search(line):
+            targets_container = bool(_PS1_CONTAINER_EXT.search(line)) or any(
+                re.search(re.escape(var) + r"\b", line, re.IGNORECASE)
+                for var in container_vars
+            )
+            if targets_container:
+                violations.append(
+                    f"smoke_middle.ps1:{line_no}: file writer targeting .json/.toml"
+                )
+    return violations
+
+
+def happy_path_container_violations(ps1_text: str, py_text: str) -> list[str]:
+    """Violations where smoke scripts write structured containers on the happy path."""
+    return [*_scan_py_containers(py_text), *_scan_ps1_containers(ps1_text)]
+
+
+class TestSmokeWritesNoHappyPathContainers(unittest.TestCase):
+    """Gate `smoke_middle.ps1` and `smoke_fixture.py` against container authoring."""
+
+    def setUp(self):
+        self.ps1_text = (ROOT / "scripts" / "smoke_middle.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.py_text = (ROOT / "scripts" / "smoke_fixture.py").read_text(
+            encoding="utf-8"
+        )
+
+    def test_smoke_writes_no_happy_path_containers(self):
+        self.assertEqual(
+            happy_path_container_violations(self.ps1_text, self.py_text), []
+        )
+
+    def test_negative_tamper_helpers_exist_and_run_only_in_refusal_checks(self):
+        tree = ast.parse(self.py_text)
+        top_level_fns = {
+            node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+        }
+        self.assertLessEqual(NEGATIVE_TAMPER_HELPERS, top_level_fns)
+
+        lines = self.ps1_text.splitlines()
+        for helper in sorted(NEGATIVE_TAMPER_HELPERS):
+            pattern = re.compile(rf"smoke_fixture import {re.escape(helper)}\b")
+            call_indices = [
+                idx for idx, line in enumerate(lines) if pattern.search(line)
+            ]
+            with self.subTest(helper=helper):
+                self.assertTrue(
+                    call_indices, f"{helper} is not invoked in smoke_middle.ps1"
+                )
+                for idx in call_indices:
+                    window = "\n".join(lines[idx : idx + 35])
+                    self.assertRegex(
+                        window,
+                        r"Invoke-Checked\b[^\n]*-Expect 1\b",
+                        f"{helper} at line {idx + 1} is not followed by -Expect 1",
                     )
-                else:
-                    self.assertEqual(now, was)
+
+    def test_expected_oracle_helpers_only_target_expected_diff_dirs(self):
+        tree = ast.parse(self.py_text)
+        top_level_fns = {
+            node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+        }
+        self.assertLessEqual(EXPECTED_ORACLE_HELPERS, top_level_fns)
+
+        lines = self.ps1_text.splitlines()
+        for helper in sorted(EXPECTED_ORACLE_HELPERS):
+            pattern = re.compile(rf"smoke_fixture import {re.escape(helper)}\b")
+            call_indices = [
+                idx for idx, line in enumerate(lines) if pattern.search(line)
+            ]
+            with self.subTest(helper=helper):
+                self.assertTrue(
+                    call_indices, f"{helper} is not invoked in smoke_middle.ps1"
+                )
+                for idx in call_indices:
+                    arg_line = lines[idx + 1] if idx + 1 < len(lines) else ""
+                    self.assertRegex(
+                        arg_line,
+                        r"\$[A-Za-z0-9_]*ExpectedDir\b",
+                        f"{helper} at line {idx + 1} does not target an *ExpectedDir",
+                    )
+
+
+class TestTheContainerGateItselfFires(unittest.TestCase):
+    """Prove `happy_path_container_violations` fires RED on synthetic offenders."""
+
+    def test_json_dumps_in_non_tamper_function_is_rejected(self):
+        for py_text in (
+            "import json\ndef write_bad(p):\n    p.write_text(json.dumps({}))\n",
+            "def write_bad(p):\n    p.write_text(json.dumps({}))\n",
+            "from json import dumps as jdumps\ndef write_bad(p):\n    jdumps({})\n",
+            "import json as j\ndef write_bad(p, f):\n    j.dump({}, f)\n",
+        ):
+            with self.subTest(py_text=py_text):
+                self.assertTrue(happy_path_container_violations("", py_text))
+
+    def test_json_toml_and_answer_literals_are_rejected(self):
+        for py_text in (
+            'OUT = "dispositions.json"\n',
+            'def write_bad(p):\n    (p / "human.toml").write_text("x")\n',
+            'def write_bad(p, name):\n    return p / f"{name}.json"\n',
+            'def write_bad():\n    return "[[answer]]\\nrole = x"\n',
+        ):
+            with self.subTest(py_text=py_text):
+                self.assertTrue(happy_path_container_violations("", py_text))
+
+    def test_tamper_and_oracle_helpers_are_tightly_scoped(self):
+        allowed_tamper = (
+            "import json\ndef widen(p):\n    p.write_text(json.dumps({}))\n"
+        )
+        self.assertEqual(happy_path_container_violations("", allowed_tamper), [])
+
+        nested_in_tamper = (
+            "import json\n"
+            "def widen(p):\n"
+            "    def helper(q):\n"
+            "        q.write_text(json.dumps({}))\n"
+            "    helper(p)\n"
+        )
+        self.assertTrue(happy_path_container_violations("", nested_in_tamper))
+
+        allowed_oracle = (
+            'def write_proof_imprimatur(root):\n    return root / "imprimatur.json"\n'
+        )
+        self.assertEqual(happy_path_container_violations("", allowed_oracle), [])
+
+        for bad_oracle in (
+            "import json\ndef write_proof_imprimatur():\n    return json.dumps({})\n",
+            'def write_proof_imprimatur(root):\n    return root / "human.toml"\n',
+            'def write_proof_imprimatur():\n    return "[[answer]]"\n',
+        ):
+            with self.subTest(bad_oracle=bad_oracle):
+                self.assertTrue(happy_path_container_violations("", bad_oracle))
+
+    def test_ps1_convert_to_json_and_inline_json_dumps_are_rejected(self):
+        ps1_convert = "$body = @{ a = 1 } | ConvertTo-Json\n"
+        ps1_dump = 'uv run python -c "import json; print(json.dumps({}))"\n'
+        self.assertTrue(happy_path_container_violations(ps1_convert, ""))
+        self.assertTrue(happy_path_container_violations(ps1_dump, ""))
+
+    def test_ps1_file_writers_and_answer_table_are_rejected(self):
+        for ps1_text in (
+            "Set-Content -LiteralPath (Join-Path $Run 'bad.json') -Value '{}'\n",
+            "$Target = Join-Path $Run 'human.toml'\nOut-File -LiteralPath $Target\n",
+            "[System.IO.File]::WriteAllText($Path, '[[answer]]')\n",
+            "[System.IO.File]::WriteAllText('out.json', '{}')\n",
+        ):
+            with self.subTest(ps1_text=ps1_text):
+                self.assertTrue(happy_path_container_violations(ps1_text, ""))

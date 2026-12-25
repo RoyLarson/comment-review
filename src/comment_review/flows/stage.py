@@ -75,6 +75,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import exceptions
+from comment_review.desk.marks.table import INSTRUCTIONS, Stance
 from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.stages import Stage
@@ -1089,6 +1090,19 @@ def _check_declined_shas(
             )
 
 
+def _declined_addresses(copy: EditCopy, only: tuple[str, ...]) -> list[str]:
+    """Changed addresses on `copy` omitted by `only`, in sheet/mark order."""
+    accepted = set(only)
+    changed = dict.fromkeys(
+        address
+        for sheet in copy.sheets
+        for mark in sheet.marks
+        if (row := INSTRUCTIONS[mark.instruction]).pairs(mark) is Stance.PROPOSES
+        for address, _touch in row.places(mark)
+    )
+    return [address for address in changed if address not in accepted]
+
+
 def _replayed(
     tree: Path,
     run_dir: Path,
@@ -1154,11 +1168,10 @@ def _replayed(
                 cues.update(documented.get(schedule.path, ()))
             views.append(_stage_view(transcription, only=only))
             if only is not None:
-                for place in transcription.places.values():
-                    if place.changed and place.address not in only:
-                        declined.setdefault(cue_of(place.address).path, []).append(
-                            f"{name}:{place.address}"
-                        )
+                for address in _declined_addresses(copy, only):
+                    declined.setdefault(cue_of(address).path, []).append(
+                        f"{name}:{address}"
+                    )
     return dict(sorted(written.items())), views
 
 

@@ -1,9 +1,10 @@
 """Every command an agent is told to run exists, and every flag it is given parses.
 
 ! EXPECTATION FROM `__main__.py`'s `COMMANDS` and each command's own argparse --
-neither of which is the prose under test. `SKILL.md` and all five
-`references/*.md` files it dispatches from are read as prose, never imported,
-so a rename in the code cannot make this gate pass by accident.
+neither of which is the prose under test. `SKILL.md`, all five
+`references/*.md` files, and all `src/plugin/agents/*.md` files are read as
+prose, never imported, so a rename in the code cannot make this gate pass by
+accident.
 
     uv run pytest -q tests/gates/test_skill_commands.py
 
@@ -21,8 +22,9 @@ import re
 from conftest import ROOT
 
 SKILL_DIR = ROOT / "src" / "plugin" / "skills" / "comment-review"
+AGENTS_DIR = ROOT / "src" / "plugin" / "agents"
 
-#: Every skill and reference file an agent reads that may name a command.
+#: Every skill, reference, and agent file an agent reads that may name a command.
 AGENT_FACING = (
     SKILL_DIR / "SKILL.md",
     SKILL_DIR / "references" / "write.md",
@@ -30,17 +32,12 @@ AGENT_FACING = (
     SKILL_DIR / "references" / "reviewer-brief.md",
     SKILL_DIR / "references" / "compact.md",
     SKILL_DIR / "references" / "freeform.md",
+    *sorted(AGENTS_DIR.glob("*.md")),
 )
 
-#: Commands in `COMMANDS` that are developer/inspection tools or standalone
-#: copy seeders rather than stage-invoked commands in `AGENT_FACING`:
-#: - `compare` (tree-diff tool, renamed from `taken_in` by `Process: #395`)
-#:   and `compositor` (lossless composition diagnostic) are
-#:   developer/inspection commands (`Process: #349`).
-#: - `distribute` (`--shape` / `--seed`) is standalone copy/contract seeding
-#:   outside jacketed runs; every stage in `AGENT_FACING` seeds copies through
-#:   `stage open` (`Process: #402`, `#404`).
-DEV_ONLY = frozenset({"compare", "compositor", "distribute"})
+#: Zero shipped subcommands in `COMMANDS` are dev-only; every command in
+#: `COMMANDS` must be named in `AGENT_FACING`.
+DEV_ONLY: frozenset[str] = frozenset()
 
 #: `comment-review.py <name>` or `python <script> <name>` (quoted or unquoted;
 #: `<script>` stands for `<skill>/scripts/comment-review.py` in `compact.md`) --
@@ -76,7 +73,7 @@ def _invocations(
     default.
 
     ! A CONTINUATION LINE (ending `\\`) IS JOINED IN, so a flag on the second
-    line of a two-line invocation -- `proof --repo . --from-docket D.json \\` then
+    line of a two-line invocation -- `proof --repo . --jacket J.json \\` then
     `  --out DIR` -- is not missed. Also scans unfenced inline backtick spans
     `` `<cmd> ... --<flag>...` `` whose command is in `COMMANDS`.
     """
@@ -292,10 +289,16 @@ def test_a_proof_without_the_jacket_is_refused(tmp_path):
     ]
 
 
-def test_agent_facing_covers_skill_and_every_reference():
-    """Every `references/*.md` beside `SKILL.md` is in `AGENT_FACING`."""
-    expected = {SKILL_DIR / "SKILL.md", *(SKILL_DIR / "references").glob("*.md")}
-    assert len(AGENT_FACING) == 6
+def test_agent_facing_covers_skill_references_and_agents():
+    """Every `references/*.md` and `src/plugin/agents/*.md` is in `AGENT_FACING`."""
+    agent_mds = set(AGENTS_DIR.glob("*.md"))
+    assert len(agent_mds) >= 6
+    expected = {
+        SKILL_DIR / "SKILL.md",
+        *(SKILL_DIR / "references").glob("*.md"),
+        *agent_mds,
+    }
+    assert len(AGENT_FACING) >= 12
     assert set(AGENT_FACING) == expected
 
 
@@ -339,8 +342,20 @@ def test_an_added_command_left_unnamed_is_refused():
     """Adding a command to `COMMANDS` without naming it in `AGENT_FACING` fails."""
     from comment_review.__main__ import COMMANDS
 
-    assert _unnamed_commands((*COMMANDS, "new_subcommand"), _invocations()) == [
-        "new_subcommand"
+    known = [(str(name), None, [], "probe", 1) for name in COMMANDS]
+    assert _unnamed_commands((*COMMANDS, "new_subcommand"), known) == ["new_subcommand"]
+
+
+def test_bogus_flag_in_an_agent_markdown_file_is_refused(tmp_path):
+    """A bogus flag in an agent file is caught by `_invocations` + `_unaccepted`."""
+    agent_md = tmp_path / "comment-review-example.md"
+    agent_md.write_text(
+        "comment-review.py addresses find --bogus-flag\n",
+        encoding="utf-8",
+    )
+    found = _invocations([agent_md])
+    assert _unaccepted(found) == [
+        ("--bogus-flag", "addresses", agent_md.name, 1),
     ]
 
 

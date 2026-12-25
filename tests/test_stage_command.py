@@ -1608,3 +1608,145 @@ def test_replay_ignores_run_dir_placed_inside_checkout(tmp_path, monkeypatch, ca
         with_stderr=True,
     )
     assert code == 0, printed
+
+
+def _a_two_file_run(tmp_path, topology: str = FOUR_A_THEN_FOUR_C) -> None:
+    """A committed checkout with `m.py` and `n.py`, both in the run's scope."""
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE, "n.py@b1": "# alpha\n# beta\n"})
+    _git(repo, "init")
+    _git(repo, "config", "core.autocrlf", "false")
+    _git(repo, "add", ".")
+    _commit(repo)
+    (tmp_path / "run").mkdir()
+    save_jacket(
+        _jacket(tmp_path),
+        Jacket(_git(repo, "rev-parse", "HEAD"), ("m.py", "n.py"), topology),
+    )
+
+
+def test_partial_approval_of_earlier_stage_skips_later_stage_unrelated_page(
+    tmp_path, monkeypatch, capsys
+):
+    _a_two_file_run(tmp_path)
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4a",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "n.py@b1": a_correct_setting("n.py@b1", "beta", "# alpha\n# BETA\n"),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4c",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "TWO", FOUR_C_OVER_TWO),
+                "n.py@b1": a_clean("n.py@b1"),
+            }
+        },
+    )
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4a:n.py@b1")
+    assert code == 0, printed
+    assert _drafts(tmp_path).keys() == {"n.py"}
+    assert "# alpha\n# BETA" in (tmp_path / "drafts" / "n.py").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_partial_approval_of_later_stage_skips_declined_page_and_refuses_it(
+    tmp_path, monkeypatch, capsys
+):
+    _a_two_file_run(tmp_path)
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4a",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "n.py@b1": a_clean("n.py@b1"),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4c",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "TWO", FOUR_C_OVER_TWO),
+                "n.py@b1": a_correct_setting("n.py@b1", "beta", "# alpha\n# BETA\n"),
+            }
+        },
+    )
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b1")
+    assert code == 1, printed
+    assert "with 4a:m.py@b1 set, and the author did not accept it" in printed
+    assert not (tmp_path / "drafts").exists()
+
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:n.py@b1")
+    assert code == 0, printed
+    assert _drafts(tmp_path).keys() == {"n.py"}
+    assert "# alpha\n# BETA" in (tmp_path / "drafts" / "n.py").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_declined_places_in_unapproved_middle_stage_still_refuse_later_stage(
+    tmp_path, monkeypatch, capsys
+):
+    three_stages = FOUR_A_THEN_FOUR_C + _row("6", "revise:4c", "block-context")
+    _a_two_file_run(tmp_path, three_stages)
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4a",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "n.py@b1": a_clean("n.py@b1"),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4c",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "TWO", FOUR_C_OVER_TWO),
+                "n.py@b1": a_correct_setting("n.py@b1", "beta", "# alpha\n# BETA 4C\n"),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "6",
+        {
+            "block-context": {
+                "m.py@b1": a_clean("m.py@b1"),
+                "n.py@b1": a_patch(
+                    "n.py@b1", "BETA 4C", "BETA 6", "# alpha\n# BETA 6\n"
+                ),
+            }
+        },
+    )
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4a:m.py@b1", "6:n.py@b1")
+    assert code == 1, printed
+    assert "stage '6': REFUSED at verify: n.py" in printed
+    assert "with 4c:n.py@b1 set, and the author did not accept it" in printed
+    assert not (tmp_path / "drafts").exists()
