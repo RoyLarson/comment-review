@@ -211,7 +211,7 @@ def compose(base: str, sides: dict[str, str], *, newline: str = "\n") -> str:
     terminated = not base or base.endswith("\n")
     if not terminated:
         base += "\n"
-        sides = {role: side + "\n" for role, side in sides.items()}
+        sides = {role: (side + "\n" if side else "") for role, side in sides.items()}
     composed = _compose_tokens(base, sides)
     if not terminated:
         composed = composed.removesuffix("\n")

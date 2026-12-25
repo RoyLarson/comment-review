@@ -922,7 +922,10 @@ def test_synthesize_chief_copy_handles_whole_move_origin_recast_without_crash(
     )
     assert closed is not None, out
     chief = synthesize_chief_copy(closed.proof, repo)
-    tx = transcribe_copy(chief, repo)
+    assert any(isinstance(m, MoveMark) for sheet in chief.sheets for m in sheet.marks)
+    with pytest.raises(CannotApprove, match="approve both ends"):
+        transcribe_copy(chief, repo, only=("m.py@b1",))
+    tx = transcribe_copy(chief, repo, only=("m.py@b1", "n.py@b1"))
     scheduled = {
         (s.path, a.cue): a.text for s in tx.docket.schedules for a in s.alterations
     }

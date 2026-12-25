@@ -847,6 +847,81 @@ def test_stage_close_writes_cumulative_diff_against_original_repo(
     assert (proof_4c_dir / "imprimatur.json").is_file()
 
 
+def test_stage_close_refuses_nonexistent_repo(tmp_path, monkeypatch, capsys):
+    _a_run(tmp_path)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4a")
+    assert code == 0, printed
+    chief = _folded(tmp_path, monkeypatch, capsys, CORRECTED)
+    missing = tmp_path / "does-not-exist"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        stage_command,
+        "close",
+        "--jacket",
+        str(_jacket(tmp_path)),
+        "--stage",
+        "4a",
+        "--chief",
+        str(chief),
+        "--repo",
+        str(missing),
+        with_stderr=True,
+    )
+    assert code == 1, printed
+    assert "does not exist" in printed
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None and jacket.stages["4a"].closed is None
+
+
+def test_stage_close_omits_diff_sidecars_for_undrafted_earlier_pages(
+    tmp_path, monkeypatch, capsys
+):
+    from comment_review.differences import unified
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    _git(repo, "init")
+    _git(repo, "config", "core.autocrlf", "false")
+    _git(repo, "add", ".")
+    _commit(repo)
+    (tmp_path / "run").mkdir()
+    save_jacket(
+        _jacket(tmp_path),
+        Jacket(_git(repo, "rev-parse", "HEAD"), ("a.py", "b.py"), FOUR_A_THEN_FOUR_C),
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4a",
+        {
+            "block-context": {
+                "a.py@b1": a_correct_setting("a.py@b1", "two", TWO),
+                "b.py@b1": a_correct_setting("b.py@b1", "two", TWO),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4c",
+        {
+            "block-context": {
+                "a.py@b1": a_clean("a.py@b1"),
+                "b.py@b1": a_correct_setting("b.py@b1", "TWO", FOUR_C_OVER_TWO),
+            }
+        },
+    )
+    proof_4c_dir = tmp_path / "run" / "proof_4c"
+    assert (proof_4c_dir / "b.py").is_file()
+    assert not (proof_4c_dir / "a.py").exists()
+    assert not (proof_4c_dir / "a.py.diff").exists()
+    expected = "".join(unified(BASE.rstrip("\n"), FOUR_C_OVER_TWO, "b.py@b1"))
+    assert (proof_4c_dir / "b.py.diff").read_text(encoding="utf-8") == expected
+
+
 def test_an_earlier_stages_place_accepted_alone_is_drafted(
     tmp_path, monkeypatch, capsys
 ):

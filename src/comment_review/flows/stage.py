@@ -722,18 +722,43 @@ def _stage_view(
 def _original_repo_for_close(run_dir: Path, repo: Path | None) -> Path | None:
     """Checkout root for cumulative comparison views written by `stage close`."""
     if repo is not None:
-        return repo.resolve() if repo.is_dir() else None
+        if not repo.is_dir():
+            raise _Refused([f"checkout {repo} does not exist or is not a directory"])
+        return repo.resolve()
     binder_path = run_dir / ORIGINAL_BINDER
     if not binder_path.is_file():
         return None
-    binder, _ = load_binder(binder_path)
+    binder, problems = load_binder(binder_path)
     if binder is None:
-        return None
+        raise UnreadableInput(problems)
     raw_root = binder.read_from.get("root")
     if not isinstance(raw_root, str) or not raw_root:
-        return None
+        raise _Refused([f"{binder_path} records no checkout root"])
     candidate = Path(raw_root)
-    return candidate.resolve() if candidate.is_dir() else None
+    if not candidate.is_dir():
+        raise _Refused(
+            [
+                f"checkout {candidate} from {binder_path} does not exist"
+                " or is not a directory"
+            ]
+        )
+    return candidate.resolve()
+
+
+def _filtered_view(
+    view: proof_views.StageView, drafted_paths: set[str]
+) -> proof_views.StageView:
+    """Restrict `view` to pages drafted in the closing stage's set proof."""
+    paths = {flat: rel for flat, rel in view.paths.items() if rel in drafted_paths}
+    flats = set(paths)
+    return proof_views.StageView(
+        places=tuple(p for p in view.places if cue_of(p.address).path in flats),
+        only=view.only,
+        paths=paths,
+        readings={
+            rel: ctx for rel, ctx in view.readings.items() if rel in drafted_paths
+        },
+    )
 
 
 def _views_through_stage(
@@ -742,16 +767,21 @@ def _views_through_stage(
     rows: list[Stage],
     stage: Stage,
     transcription: CopyTranscription,
-) -> list[proof_views.StageView] | None:
+) -> list[proof_views.StageView]:
     """Transcribe earlier closed stages and append `transcription`'s view."""
     prior_views: list[proof_views.StageView] = []
     for prev in _chain(rows, stage):
         prev_entry = jacket.stages.get(prev.name)
         if prev_entry is None or prev_entry.closed is None:
-            return None
+            raise _Refused(
+                [
+                    f"stage {stage.name!r} reads after {prev.name!r},"
+                    " which has not closed"
+                ]
+            )
         prev_root = resolved_path(prev_entry.root, jacket_file)
         if not prev_root.is_dir():
-            return None
+            raise _Refused([f"stage {prev.name!r}'s root {prev_root} does not exist"])
         prev_copy = _closed_copy(jacket_file, prev.name, prev_entry.closed)
         try:
             prev_tx = transcribe_copy(prev_copy, prev_root)
@@ -820,6 +850,7 @@ def _close(
             ]
         )
     stage_root = resolved_path(entry.root, jacket_file)
+    original_repo = _original_repo_for_close(jacket_file.parent.resolve(), repo)
     try:
         transcription = transcribe_copy(chief_copy, stage_root)
     except CannotAdmit as unread:
@@ -841,13 +872,14 @@ def _close(
             if pulled.refusals:
                 raise _Refused(_refusal_lines(name, pulled.refusals))
             imprimatur.save(target_dir, pulled.documented)
-            original_repo = _original_repo_for_close(jacket_file.parent.resolve(), repo)
-            views = (
-                _views_through_stage(jacket_file, jacket, rows, stage, transcription)
-                if original_repo is not None
-                else None
-            )
-            if original_repo is not None and views is not None:
+            if original_repo is not None:
+                drafted_paths = {s.path for s in transcription.docket.schedules}
+                views = [
+                    _filtered_view(view, drafted_paths)
+                    for view in _views_through_stage(
+                        jacket_file, jacket, rows, stage, transcription
+                    )
+                ]
                 proof_views.save_replay(target_dir, original_repo, views)
             else:
                 proof_views.save_views(
