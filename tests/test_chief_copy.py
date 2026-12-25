@@ -1043,3 +1043,111 @@ def test_synthesize_chief_copy_keeps_move_mark_on_partial_and_crlf_recasts(
     }
     assert scheduled[("m.py", "b1")] == expected_origin
     assert scheduled[("n.py", "b1")] == reads
+
+
+@pytest.mark.parametrize(
+    ("origin_base", "moved", "origin_recast", "expected_origin"),
+    [
+        pytest.param(
+            "# first. second.",
+            "second.",
+            "# first. updated.",
+            "# first. updated.",
+            id="probe-a-inline-update",
+        ),
+        pytest.param(
+            "# first. second.",
+            "second.",
+            "# replacement",
+            "# replacement",
+            id="probe-b-inline-single-line-replace",
+        ),
+        pytest.param(
+            "# first. second.\n# third.",
+            "second.",
+            "# replacement",
+            "# replacement",
+            id="probe-c-inline-multi-line-base-replace",
+        ),
+        pytest.param(
+            "# first. second.\n# third.",
+            "second.",
+            "# repl 1\n# repl 2",
+            "# repl 1\n# repl 2",
+            id="probe-c-inline-multi-line-recast",
+        ),
+    ],
+)
+def test_synthesize_chief_copy_keeps_move_mark_on_inline_unterminated_recasts(
+    tmp_path: Path,
+    origin_base: str,
+    moved: str,
+    origin_recast: str,
+    expected_origin: str,
+):
+    from comment_review.flows import revise
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": origin_base})
+    (repo / "n.py").write_text(
+        "v0 = 0\n# dest\nv1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    reads = "# dest\n# " + moved
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder,
+            {
+                "block-context": {
+                    "m.py@b1": a_move("m.py@b1", "n.py@b1", change=moved, reads=reads)
+                }
+            },
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    out, placed = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "to": "n.py@b1",
+                    "answer": "taken_in",
+                    "side": "block-context",
+                    "reason": "move inline span",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert placed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            placed.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "answer": "recast",
+                    "prose": origin_recast,
+                    "reason": "recast origin",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    chief = synthesize_chief_copy(closed.proof, repo)
+    assert any(isinstance(m, MoveMark) for sheet in chief.sheets for m in sheet.marks)
+    with pytest.raises(CannotApprove, match="approve both ends"):
+        transcribe_copy(chief, repo, only=("m.py@b1",))
+    tx = transcribe_copy(chief, repo, only=("m.py@b1", "n.py@b1"))
+    pulled = revise.pull(tx.docket, repo, tmp_path / "draft")
+    assert pulled.refusals == []
+    assert (pulled.root / "m.py").read_text(
+        encoding="utf-8"
+    ) == f"v0 = 0\n{expected_origin}\nv1 = 1\n"
+    assert (pulled.root / "n.py").read_text(
+        encoding="utf-8"
+    ) == f"v0 = 0\n{reads}\nv1 = 1\n"

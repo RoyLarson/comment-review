@@ -206,28 +206,32 @@ def _edit_mark(
     replacement: str,
     reason: str,
     sources: tuple[Source, ...],
+    *,
+    raw_text: str | None = None,
+    old_piece: str | None = None,
 ) -> PatchMark | DropMark:
     """Build a `PatchMark` or `DropMark` replacing `base[lo:hi]` with `replacement`."""
-    old_piece = base[lo:hi]
+    quoted = base[lo:hi] if old_piece is None else old_piece
+    shown = base if raw_text is None else raw_text
     changed = base[:lo] + replacement + base[hi:]
     if replacement:
         return PatchMark(
             address=place.address,
             anchor=place.anchor,
-            raw_text=base,
+            raw_text=shown,
             reason=reason,
             sources=sources,
-            from_=old_piece,
+            from_=quoted,
             to=replacement,
             change=changed,
         )
     return DropMark(
         address=place.address,
         anchor=place.anchor,
-        raw_text=base,
+        raw_text=shown,
         reason=reason,
         sources=sources,
-        drop=old_piece,
+        drop=quoted,
         change=changed,
     )
 
@@ -361,6 +365,17 @@ def _norm_eol(text: str) -> str:
     return constants.LINE_BREAK.sub("\n", text)
 
 
+def _lf_to_raw_offsets(text: str) -> list[int]:
+    """Map each offset in `_norm_eol(text)` (including end) to its offset in `text`."""
+    offsets: list[int] = []
+    idx = 0
+    while idx < len(text):
+        offsets.append(idx)
+        idx += 2 if text[idx : idx + 2] == "\r\n" else 1
+    offsets.append(len(text))
+    return offsets
+
+
 def _move_complement(base_o: str, rem_text: str) -> str | None:
     """Complement text keeping only the terminated LF tokens `MoveMark` deleted."""
     b_lf = _norm_eol(base_o)
@@ -409,6 +424,7 @@ def _vacate_and_append_origin_marks(
     base_o = origin_place.base
     if not base_o:
         return None
+    base_o_lf = _norm_eol(base_o)
     text_o_lf = _norm_eol(text_o)
     marks: list[PatchMark | DropMark] = []
     if rem_text:
@@ -416,7 +432,7 @@ def _vacate_and_append_origin_marks(
         if complement is None:
             return None
         try:
-            if compose(base_o, {"0": rem_text, "1": complement}) != "":
+            if _norm_eol(compose(base_o, {"0": rem_text, "1": complement})) != "":
                 return None
         except CannotCompose:
             return None
@@ -432,10 +448,16 @@ def _vacate_and_append_origin_marks(
             )
         )
     if text_o_lf:
-        sep = "" if base_o.endswith(("\n", "\r")) else "\n"
-        appended = f"{base_o}{sep}{text_o_lf}"
-        marks.append(
-            PatchMark(
+        sep = "" if base_o_lf.endswith("\n") else "\n"
+        candidates = [f"{base_o_lf}{sep}{text_o_lf}"]
+        if sep:
+            candidates.append(f"{base_o_lf}{text_o_lf}")
+        pos = base_o_lf.find("\n")
+        while pos != -1:
+            candidates.append(f"{base_o_lf[:pos]}{text_o_lf}{base_o_lf[pos:]}")
+            pos = base_o_lf.find("\n", pos + 1)
+        for appended in dict.fromkeys(candidates):
+            patch = PatchMark(
                 address=origin_place.address,
                 anchor=origin_place.anchor,
                 raw_text=base_o,
@@ -445,12 +467,22 @@ def _vacate_and_append_origin_marks(
                 to=appended,
                 change=appended,
             )
-        )
+            candidate_marks = [*marks, patch]
+            sides = {
+                "0": rem_text,
+                **{str(idx + 1): m.change for idx, m in enumerate(candidate_marks)},
+            }
+            try:
+                if _norm_eol(compose(base_o, sides)) == text_o_lf:
+                    return candidate_marks
+            except CannotCompose:
+                continue
+        return None
     if not marks:
         return None
     sides = {"0": rem_text, **{str(idx + 1): m.change for idx, m in enumerate(marks)}}
     try:
-        if compose(base_o, sides) != text_o_lf:
+        if _norm_eol(compose(base_o, sides)) != text_o_lf:
             return None
     except CannotCompose:
         return None
@@ -479,25 +511,32 @@ def _origin_edit_marks(
 ) -> list[PatchMark | DropMark] | None:
     """Build composable origin marks turning `rem_text` into `text_o` over `base_o`."""
     base_o = origin_place.base
+    base_o_lf = _norm_eol(base_o)
+    rem_lf = _norm_eol(rem_text)
     text_o_lf = _norm_eol(text_o)
-    if not rem_text or not text_o_lf:
+    if not rem_lf or not text_o_lf:
         return _vacate_and_append_origin_marks(
             origin_place, rem_text, text_o, reason, sources
         )
-    mapped = _rem_map(base_o, rem_text)
+    mapped = _rem_map(base_o_lf, rem_lf)
     if mapped is None:
         return _vacate_and_append_origin_marks(
             origin_place, rem_text, text_o, reason, sources
         )
     rem_to_base, forbidden = mapped
+    lf_to_raw = _lf_to_raw_offsets(base_o)
+    rem_toks, rem_off = _tokens(rem_lf)
+    text_toks, text_off = _tokens(text_o_lf)
     marks: list[PatchMark | DropMark] = []
-    for tag, r1, r2, t1, t2 in SequenceMatcher(
-        None, rem_text, text_o, autojunk=False
+    for tag, tr1, tr2, tt1, tt2 in SequenceMatcher(
+        None, rem_toks, text_toks, autojunk=False
     ).get_opcodes():
         if tag == "equal":
             continue
+        r1, r2 = rem_off[tr1], rem_off[tr2]
+        t1, t2 = text_off[tt1], text_off[tt2]
         if r1 == r2:
-            if r1 < len(rem_text):
+            if r1 < len(rem_lf):
                 i1 = i2 = rem_to_base[r1]
             else:
                 i1 = i2 = rem_to_base[r1 - 1] + 1
@@ -508,10 +547,10 @@ def _origin_edit_marks(
                 return _vacate_and_append_origin_marks(
                     origin_place, rem_text, text_o, reason, sources
                 )
-        min_i, max_i = _segment_bounds(i1, i2, len(base_o), forbidden)
+        min_i, max_i = _segment_bounds(i1, i2, len(base_o_lf), forbidden)
         widened = _widen_to_unique(
-            base_o,
-            text_o,
+            base_o_lf,
+            text_o_lf,
             i1,
             i2,
             t1,
@@ -525,8 +564,23 @@ def _origin_edit_marks(
                 origin_place, rem_text, text_o, reason, sources
             )
         lo, hi, tlo, thi = widened
+        quoted = base_o[lf_to_raw[lo] : lf_to_raw[hi]]
+        if base_o.count(quoted) != 1:
+            return _vacate_and_append_origin_marks(
+                origin_place, rem_text, text_o, reason, sources
+            )
         marks.append(
-            _edit_mark(origin_place, base_o, lo, hi, text_o[tlo:thi], reason, sources)
+            _edit_mark(
+                origin_place,
+                base_o_lf,
+                lo,
+                hi,
+                text_o_lf[tlo:thi],
+                reason,
+                sources,
+                raw_text=base_o,
+                old_piece=quoted,
+            )
         )
     if not marks:
         return None
