@@ -517,6 +517,47 @@ _NAME_ENTRY = re.compile(r"^[A-Za-z_][\w.]*(?:\s*\([^)]*\))?\s*:")
 _FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 
 
+def _starts_new_run(
+    has_runs: bool,
+    prev_stripped: str,
+    prev_name_indent: int | None,
+    in_fence: str | None,
+    in_doctest: bool,
+    stripped: str,
+    indent: int,
+) -> bool:
+    """Whether `stripped` opens a new structural prose run."""
+    if not has_runs or prev_stripped.endswith(":"):
+        return True
+    if in_fence is not None or in_doctest:
+        return True
+    if _STRUCTURAL_START.match(stripped):
+        return True
+    return (
+        prev_name_indent is not None
+        and indent <= prev_name_indent
+        and _NAME_ENTRY.match(stripped) is not None
+    )
+
+
+def _next_fence(in_fence: str | None, fence_match: re.Match[str] | None) -> str | None:
+    """Updated opening fence delimiter after inspecting one line."""
+    if fence_match is None:
+        return in_fence
+    fence_seq, rest = fence_match.group(1), fence_match.group(2)
+    match in_fence:
+        case None:
+            return None if fence_seq in rest else fence_seq
+        case opener if (
+            fence_seq[0] == opener[0]
+            and len(fence_seq) >= len(opener)
+            and not rest.strip()
+        ):
+            return None
+        case _:
+            return in_fence
+
+
 def _section_runs(section: str) -> tuple[str, ...]:
     """Structural prose runs inside one non-blank comment section.
 
@@ -535,23 +576,15 @@ def _section_runs(section: str) -> tuple[str, ...]:
             continue
         stripped = line.strip()
         indent = len(line) - len(line.lstrip(" \t"))
-        fence_match = _FENCE.match(stripped)
-        starts_new = (
-            not runs
-            or prev_stripped.endswith(":")
-            or in_fence is not None
-            or in_doctest
-        )
-        if not starts_new and _STRUCTURAL_START.match(stripped):
-            starts_new = True
-        if (
-            not starts_new
-            and prev_name_indent is not None
-            and indent <= prev_name_indent
-            and _NAME_ENTRY.match(stripped)
+        if _starts_new_run(
+            bool(runs),
+            prev_stripped,
+            prev_name_indent,
+            in_fence,
+            in_doctest,
+            stripped,
+            indent,
         ):
-            starts_new = True
-        if starts_new:
             runs.append([stripped])
             if _NAME_ENTRY.match(stripped):
                 prev_name_indent = indent
@@ -559,16 +592,85 @@ def _section_runs(section: str) -> tuple[str, ...]:
             runs[-1].append(stripped)
         if stripped.startswith(">>>"):
             in_doctest = True
-        if fence_match is not None:
-            fence_seq, rest = fence_match.group(1), fence_match.group(2)
-            fence_char = fence_seq[0]
-            if in_fence is None:
-                if fence_seq not in rest:
-                    in_fence = fence_char
-            elif fence_char == in_fence and not rest.strip():
-                in_fence = None
+        in_fence = _next_fence(in_fence, _FENCE.match(stripped))
         prev_stripped = stripped
     return tuple(" ".join(" ".join(run).split()) for run in runs)
+
+
+def _scanned_delimiter(
+    scanner: Callable[[str], tuple[CommentSpan, ...] | None], raw: str
+) -> tuple[tuple[str, int] | None, str]:
+    """Delimited `(opener, end_at)` or line-comment marker from a language scanner."""
+    spans = scanner(raw)
+    if not spans:
+        return None, ""
+    first_span = spans[0]
+    if not first_span.closer:
+        return None, first_span.opener
+    return (first_span.opener, first_span.end - len(first_span.closer)), ""
+
+
+def _literal_delimiter(
+    raw: str,
+    indent: str,
+    series: Series | None,
+    definition: LanguageDefinition | None,
+    in_literals: bool,
+) -> tuple[str, int] | None:
+    """Opening delimiter and closing offset for a literal-syntax comment."""
+    if not in_literals or definition is None or series is not Series.DECLARED:
+        return None
+    stripped = raw.lstrip()
+    if _LITERAL_OPEN.match(stripped) is None:
+        return None
+    spelling = first_literal(stripped, definition)
+    if spelling is None:
+        return None
+    opening = _LITERAL_OPEN.match(spelling)
+    if opening is None:
+        return None
+    op = opening.group(0)
+    close = opening.group(1)
+    return op, len(indent) + len(spelling) - len(close)
+
+
+def _delimited_body(
+    raw: str, lines: list[str], indent: str, op: str, end_at: int
+) -> list[str]:
+    """Body lines stripped of opening/closing delimiters and `/*` margin stars."""
+    starts = [span[0] for span in constants.line_spans(raw)[: len(lines)]]
+    body = list(lines)
+    body[0] = body[0][len(indent + op) :]
+    closing = end_at - starts[-1] if end_at >= 0 else -1
+    last = body[-1][closing:] if closing >= 0 else ""
+    if closing >= 0:
+        body[-1] = body[-1][:closing]
+    opener_alone = not body[0].strip()
+    if opener_alone:
+        body.pop(0)
+    if body and not body[-1].strip() and last:
+        body.pop()
+    if not op.startswith("/*"):
+        if not opener_alone and body:
+            # Keep line 0's visual indent aligned with continuation lines.
+            body[0] = indent + body[0]
+        return body
+    start_at = 0 if opener_alone else 1
+    for n in range(start_at, len(body)):
+        found = _DOC_STAR.match(body[n])
+        if found is not None:
+            body[n] = body[n][found.end() :]
+    return body
+
+
+def _line_comment_body(lines: list[str], line_marker: str) -> list[str]:
+    """Lines stripped of `line_marker` and its leading whitespace."""
+    width = len(line_marker)
+    out: list[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        out.append(stripped[width:] if stripped.startswith(line_marker) else line)
+    return out
 
 
 def _fragment_opener_and_body(
@@ -587,71 +689,27 @@ def _fragment_opener_and_body(
     if not lines:
         return "", []
     indent = lines[0][: len(lines[0]) - len(lines[0].lstrip())]
-    opened: tuple[str, str] | None = None
-    end_at = -1
-    line_marker = marker
     if scanner is not None:
-        spans = scanner(raw)
-        if spans:
-            first_span = spans[0]
-            if first_span.closer:
-                opened = (first_span.opener, first_span.closer)
-                end_at = first_span.end - len(first_span.closer)
-            else:
-                line_marker = first_span.opener
-        else:
-            line_marker = ""
-    elif (
-        in_literals
-        and definition is not None
-        and series is Series.DECLARED
-        and _LITERAL_OPEN.match(raw.lstrip())
-    ):
-        spelling = first_literal(raw.lstrip(), definition)
-        if spelling is not None:
-            opening = _LITERAL_OPEN.match(spelling)
-            if opening is not None:
-                op = opening.group(0)
-                close = opening.group(1)
-                opened = (op, close)
-                end_at = len(indent) + len(spelling) - len(close)
-    if opened is not None:
-        op, _close = opened
-        starts = [span[0] for span in constants.line_spans(raw)[: len(lines)]]
-        body = list(lines)
-        body[0] = body[0][len(indent + op) :]
-        closing = end_at - starts[-1] if end_at >= 0 else -1
-        last = ""
-        if closing >= 0:
-            last = body[-1][closing:]
-            body[-1] = body[-1][:closing]
-        opener_alone = False
-        if not body[0].strip():
-            opener_alone = True
-            body.pop(0)
-        if body and not body[-1].strip() and last:
-            body.pop()
-        if op.startswith("/*"):
-            for n, line in enumerate(body):
-                if n == 0 and not opener_alone:
-                    continue
-                found = _DOC_STAR.match(line)
-                if found is not None:
-                    body[n] = line[found.end() :]
-        elif not opener_alone and body:
-            # Keep line 0's visual indent aligned with continuation lines.
-            body[0] = indent + body[0]
-        return op, body
+        delim, line_marker = _scanned_delimiter(scanner, raw)
+    else:
+        delim = _literal_delimiter(raw, indent, series, definition, in_literals)
+        line_marker = marker
+    if delim is not None:
+        op, end_at = delim
+        return op, _delimited_body(raw, lines, indent, op, end_at)
     if line_marker and lines[0].lstrip().startswith(line_marker):
-        body = []
-        for line in lines:
-            stripped = line.lstrip()
-            if stripped.startswith(line_marker):
-                body.append(stripped[len(line_marker) :])
-            else:
-                body.append(line)
-        return line_marker, body
+        return line_marker, _line_comment_body(lines, line_marker)
     return "", list(lines)
+
+
+def _docstring_fragment_opener(part: Fragment) -> tuple[object, ...]:
+    """Delimiter key for one `Docstring` fragment, keeping paren and quote kind."""
+    stripped = part.raw_text.lstrip()
+    parenthesised = stripped.startswith("(")
+    body = stripped.lstrip("(").lstrip() if parenthesised else stripped
+    opening = _LITERAL_OPEN.match(body)
+    quote = opening.group(0) if opening is not None else ""
+    return ("docstring", parenthesised, quote)
 
 
 def _wrap_key(address: str, anchor: str, text: str) -> tuple:
@@ -666,7 +724,7 @@ def _wrap_key(address: str, anchor: str, text: str) -> tuple:
     if isinstance(comment, Docstring):
         fragment_keys = tuple(
             (
-                ("docstring", part.raw_text.lstrip().startswith("(")),
+                _docstring_fragment_opener(part),
                 comment.suffix,
                 tuple(_section_runs(p) for p in part.paragraphs if p.strip()),
             )
@@ -719,6 +777,37 @@ def _unify_wraps(place: Place, sides: dict[str, str]) -> dict[str, str]:
     return {role: representatives[keys[role]] for role in sides}
 
 
+def _settled_single_side(
+    place: Place, text: str, sides: dict[str, str], turn: int
+) -> Place:
+    """Place state when every proposing role holds the same text `text`."""
+    owed = owed_a_say(place, text, sides, turn)
+    if owed:
+        return _set(
+            place,
+            State.COMPOSED,
+            text=text,
+            sides=sides,
+            question=Question.COMPOSITION,
+            owed=owed,
+        )
+    if len(sides) == 1 and text != place.base and not _heard_by_another(place, sides):
+        # A change no role but its proposer read is put to the chief, and
+        # no role is owed a turn for it.
+        return _set(
+            place,
+            State.COMPOSED,
+            text=text,
+            sides=sides,
+            question=Question.COMPOSITION,
+        )
+    state = State.STANDS if len(sides) == 1 else State.AGREED
+    # !! The sides are kept. They are what the roles proposed, which is a
+    # fact about the marks and not about the state the place came to, and
+    # the fold's report names the roles holding the text that stands.
+    return _set(place, state, text=text, sides=sides)
+
+
 def _from_sides(place: Place, sides: dict[str, str], turn: int = 0) -> Place:
     """The place's state from the one text its sides hold, or from their disagreement.
 
@@ -734,36 +823,7 @@ def _from_sides(place: Place, sides: dict[str, str], turn: int = 0) -> Place:
     sides = _unify_wraps(place, sides)
     distinct = set(sides.values())
     if len(distinct) == 1:
-        text = next(iter(distinct))
-        owed = owed_a_say(place, text, sides, turn)
-        if owed:
-            return _set(
-                place,
-                State.COMPOSED,
-                text=text,
-                sides=sides,
-                question=Question.COMPOSITION,
-                owed=owed,
-            )
-        if (
-            len(sides) == 1
-            and text != place.base
-            and not _heard_by_another(place, sides)
-        ):
-            # A change no role but its proposer read is put to the chief, and
-            # no role is owed a turn for it.
-            return _set(
-                place,
-                State.COMPOSED,
-                text=text,
-                sides=sides,
-                question=Question.COMPOSITION,
-            )
-        state = State.STANDS if len(sides) == 1 else State.AGREED
-        # !! The sides are kept. They are what the roles proposed, which is a
-        # fact about the marks and not about the state the place came to, and
-        # the fold's report names the roles holding the text that stands.
-        return _set(place, state, text=text, sides=sides)
+        return _settled_single_side(place, next(iter(distinct)), sides, turn)
     try:
         composed = compose(place.base, sides)
     except CannotCompose:

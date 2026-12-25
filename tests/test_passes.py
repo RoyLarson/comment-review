@@ -2098,6 +2098,25 @@ class TestWrapEquivalence:
                 "# \n",
                 id="empty-drop-vs-empty-comment-marker",
             ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                (
+                    "# ````markdown\n# ```python\n# x = 1\n# ```\n"
+                    "# alpha\n# beta\n# ````\n"
+                ),
+                "# ````markdown\n# ```python\n# x = 1\n# ```\n# alpha beta\n# ````\n",
+                id="nested-fence-does-not-close-outer-fence",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old."""\n',
+                '    """Part one.""" """Part two."""\n',
+                "    '''Part one.''' '''Part two.'''\n",
+                id="concatenated-docstring-different-quotes",
+            ),
         ],
     )
     def test_structural_differences_are_not_unified_and_remain_contested(
@@ -2113,3 +2132,45 @@ class TestWrapEquivalence:
         assert got.state is State.CONTESTED
         assert got.question is Question.ESCALATION
         assert got.sides == {"a": side_a, "b": side_b}
+
+    def test_parenthesised_docstring_wraps_with_same_quotes_unify(self):
+        base = '    """Old."""\n'
+        doc_a = (
+            "    (\n"
+            '        """Summarize the folded place and record every role that\n'
+            '        answered it."""\n'
+            "    )\n"
+        )
+        doc_b = (
+            "    (\n"
+            '        """Summarize the folded place and record every role\n'
+            '        that answered it."""\n'
+            "    )\n"
+        )
+        place = Place(
+            address="m.py@a1",
+            anchor="def summarize():",
+            base=base,
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": doc_a, "b": doc_b})
+        assert got.state is State.AGREED
+        assert got.sides["a"] == got.sides["b"] == got.text
+
+    def test_rust_delimited_doc_comment_wraps_unify(self):
+        base = "/** Old doc. */\n"
+        doc_a = (
+            "/**\n * Verify the stage checkout files match\n * the manuscript.\n */\n"
+        )
+        doc_b = (
+            "/**\n * Verify the stage checkout files\n * match the manuscript.\n */\n"
+        )
+        place = Place(
+            address="lib.rs@a1",
+            anchor="pub fn check() {}",
+            base=base,
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": doc_a, "b": doc_b})
+        assert got.state is State.AGREED
+        assert got.sides["a"] == got.sides["b"] == got.text
