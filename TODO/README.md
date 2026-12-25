@@ -274,7 +274,7 @@ that changed a published name or rule:
 | [large-run-findings](large-run-findings.md) | backend | -- | 1/10 | What a 98-page run showed |
 | [diffmark-and-diff3-turn-view](diffmark-and-diff3-turn-view.md) | backend | -- | 0/3 | Restore DiffMark CLI answers with base-included diff3 turn views |
 | [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 0/5 | Align agent tool grants, stage references, and single-source tables |
-| [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 0/9 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
+| [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 1/10 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 0/12 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 0/11 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |

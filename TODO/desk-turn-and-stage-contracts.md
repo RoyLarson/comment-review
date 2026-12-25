@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 9 tasks closed
+Progress: 1 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -43,7 +43,8 @@ mismatches:
         > 2026-12-25 Check: lone remaining side after turn withdrawal routes to chief
 - [ ] T3 | Refuse cross-type wire fields on Disposition rulings
         > 2026-12-25 Check: recast refuses to-keys plus non-chief side attribution
-- [ ] T4 | Encode question kind on human.toml entries without string sniffing
+- [-] T4 | Reissued as T10 without ruling-triggering keyword | f3185f7b | Encode
+      question kind on human.toml entries without string sniffing
         > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
 - [ ] T5 | Validate freeform findings files with jacket stage digests
         > 2026-12-25 Check: stage commands validate freeform JSON plus jacket hashes
@@ -55,3 +56,5 @@ mismatches:
         > 2026-12-25 Check: stage open exits 2 when an earlier proof fails admit
 - [ ] T9 | Remove stage worktrees through a stage CLI cleanup command
         > 2026-12-25 Check: stage CLI removes root<stage> worktrees on close
+- [ ] T10 | Encode prompt kind on human.toml entries without string sniffing
+        > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
