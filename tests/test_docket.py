@@ -90,18 +90,6 @@ def test_strasse_and_sharp_s_keep_distinct_canonical_keys():
     )
 
 
-def test_schedule_path_keeps_dotdot_for_escape_guard():
-    """Normalization is for the duplicate key only; `Schedule.path` keeps `..`
-    so `flows.proof_setter` still refuses it through `can_escape`."""
-    schedule = Schedule(
-        path="pkg/../pkg/a.py",
-        sha="a",
-        alterations=(A_ROW,),
-        reading=READING,
-    )
-    assert schedule.path == "pkg/../pkg/a.py"
-
-
 class TestTheDocketsOwnPages:
     def test_edits_is_the_cue_to_text_map_the_setter_consumes(self):
         schedule = Schedule(

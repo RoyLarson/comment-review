@@ -270,7 +270,7 @@ def a_docket_over(repo: Path, names: list[str]) -> Docket:
         names: file BASENAMES to alter one comment in each of.
 
     Returns:
-        A deserialized `Docket`.
+        An in-memory `Docket`.
 
     Raises:
         AssertionError: a name has no filled `b` row to alter.
@@ -365,7 +365,7 @@ def a_docket_that_rewrites(repo: Path, name: str) -> Docket:
         name: the file basename to alter one comment in.
 
     Returns:
-        A deserialized `Docket`.
+        An in-memory `Docket`.
 
     Raises:
         AssertionError: `name` has no filled `b` row to alter.
