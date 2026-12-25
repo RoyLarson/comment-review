@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (88)
+### open  (87)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -253,11 +253,10 @@ that changed a published name or rule:
 | [freeform-run-findings](freeform-run-findings.md) | agents | -- | 24/26 | What the first live freeform run showed |
 | [topology-defects](topology-defects.md) | backend | -- | 4/10 | Topology defects |
 | [reading-settings-have-no-setting](reading-settings-have-no-setting.md) | backend | -- | 4/5 | Reading settings have no setting |
-| [one-obvious-way](one-obvious-way.md) | backend | -- | 18/40 | One obvious way |
+| [one-obvious-way](one-obvious-way.md) | backend | -- | 19/40 | One obvious way |
 | [page-defects](page-defects.md) | backend | -- | 3/4 | binder/page.py carries unread names and a branch nothing reaches |
 | [addresser-defects](addresser-defects.md) | backend | -- | 3/4 | reading/addresser.py answers a miss with a real position |
 | [concordance-module](concordance-module.md) | backend | -- | 0/1 | Keep concordance logic in concordance/ |
-| [commands-reach-past-flows](commands-reach-past-flows.md) | backend | -- | 0/2 | Commands import only flows and the leaves |
 | [answers-file-defects](answers-file-defects.md) | backend | -- | 2/4 | Answers files are admitted with answers a turn drops or refuses |
 | [machine-defects](machine-defects.md) | backend | -- | 1/5 | machine/ reads git output and JSON without the guards its callers assume |
 | [flow-helpers-placement](flow-helpers-placement.md) | backend | -- | 0/2 | Determine where the flow helpers belong |
@@ -566,3 +565,4 @@ the reason is inside the file.
 | [a-reviewer-proof-shows-no-comparison](completed/a-reviewer-proof-shows-no-comparison.md) | 6 finished |
 | [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](completed/referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | 7 finished, 3 superseded |
 | [lost-embeds-a-second-comment-parser](completed/lost-embeds-a-second-comment-parser.md) | 1 finished |
+| [commands-reach-past-flows](completed/commands-reach-past-flows.md) | 2 finished |

@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 18 of 40 tasks closed
+Progress: 19 of 40 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-05 (Process #281 and the three flow audits, 2026-11-05)
@@ -52,7 +52,8 @@ evidence is checked when the task is worked.
 - [-] T16 | SUPERSEDED by T22: 82cee747 removed the collate/bus repeats; only the carry command repeats | 22c3a0abcbc86509c74296319ce5b719a43338ca | Remove
       the reading-context checks repeated in bus, the carry command and the
       collate command
-- [ ] T17 | Move the flow logic out of the commands into flows
+- [x] T17 | Moved command orchestration into flows (compare, report, referrers, etc.) | 8b858be5 | Move
+      the flow logic out of the commands into flows
 - [ ] T18 | Remove stable() from binder/addresses
 - [x] T19 | Added load_docket to flows.proof_io with unit tests | f026072e | Add
       load_docket to proof_io
