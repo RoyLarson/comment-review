@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (89)
+### open  (88)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -269,7 +269,6 @@ that changed a published name or rule:
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [lost-embeds-a-second-comment-parser](lost-embeds-a-second-comment-parser.md) | backend | -- | 0/1 | Move embedded comment and prose lexing out of flows/lost.py |
 | [generator-split-imports-deleted-census](generator-split-imports-deleted-census.md) | testing | -- | 0/1 | Update evals/generator_split.py past deleted census module |
 
 ### in-progress  (8)
@@ -566,3 +565,4 @@ the reason is inside the file.
 | [stage-1-is-re-derived-every-run](completed/stage-1-is-re-derived-every-run.md) | 14 finished, 6 superseded |
 | [a-reviewer-proof-shows-no-comparison](completed/a-reviewer-proof-shows-no-comparison.md) | 6 finished |
 | [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](completed/referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | 7 finished, 3 superseded |
+| [lost-embeds-a-second-comment-parser](completed/lost-embeds-a-second-comment-parser.md) | 1 finished |

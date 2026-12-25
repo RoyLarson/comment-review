@@ -1,8 +1,8 @@
 # Move embedded comment and prose lexing out of flows/lost.py
 
 ```
-Status:   open
-Progress: 0 of 1 tasks closed
+Status:   closed
+Progress: 1 of 1 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-24 (simplify)
@@ -25,5 +25,6 @@ sentences against origin and move-destination prose.
 
 ## Tasks
 
-- [ ] T1 | Extract freeform comment and prose paragraph lexing into reading/
+- [x] T1 | Extracted freeform prose/comment lexing into reading/prose.py leaf | 430b07c3 | Extract
+      freeform comment and prose paragraph lexing into reading/
         > 2026-12-24 Check: flows/lost.py matches sentences via reading/ with no regexes
