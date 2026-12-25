@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 8 of 40 tasks closed
+Progress: 11 of 40 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-05 (Process #281 and the three flow audits, 2026-11-05)
@@ -67,8 +67,9 @@ evidence is checked when the task is worked.
       prove_unchanged, compositor, taken_in
         > 2026-11-22 Check (M4): referrers from outside the root lists the 8 referrers
         > 2026-11-23 comment-review 2026-11-23: every path outside --repo from elsewhere
-- [ ] T25 | Fold the address half like the page name in binder/addresses.py:46
-      addresses resolve
+- [x] T25 | Folded query in binder.addresses.resolve and returned p.address | c59d0d3d | Fold
+      the address half like the page name in binder/addresses.py:46 addresses
+      resolve
         > 2026-11-22 Check (M25): addresses resolve M.py@b1 names the real place
 - [x] T26 | mark without --repo resolves cite from copy read_from; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Pass
       the copy's read_from root to fill when mark runs without --repo, at
@@ -80,8 +81,9 @@ evidence is checked when the task is worked.
 - [ ] T28 | Refuse a POSIX name holding a backslash at flows/gather.py:198,
       which flattens it onto the slash path's address
         > 2026-11-22 Check (M52): a repo with a\b.py beside a/b.py is refused at gather
-- [ ] T29 | Stop reading/addresser.py:931 folded using full casefold, which
-      merges Strasse.py with its sharp-s spelling
+- [x] T29 | Switched folded, canonical_schedule_path, _already_drafted to .lower() | c59d0d3d | Stop
+      reading/addresser.py:931 folded using full casefold, which merges
+      Strasse.py with its sharp-s spelling
         > 2026-11-22 Check (M83): Strasse.py and its sharp-s spelling get two addresses
 - [ ] T30 | Sort an address-less entry beside its page in flows/mark_errors.py
         > 2026-11-23 where spells the path with /, an address with :; key misorders
@@ -112,5 +114,6 @@ evidence is checked when the task is worked.
 - [x] T39 | Ruled exact path-half matching, .lower() folding; Process #433 | 8feaa5c1 | Decide
       whether an address's path half is matched folded or exact
         > 2026-12-24 Outcome: match exact; .lower() for diagnostics and duplicate guards
-- [ ] T40 | Make the matching T39 chooses decide an address's path half for
-      verify, transcribe, fill, bus and check
+- [x] T40 | Enforced exact path-half matching and cue_of split across all 5 flows | c59d0d3d | Make
+      the matching T39 chooses decide an address's path half for verify,
+      transcribe, fill, bus and check
