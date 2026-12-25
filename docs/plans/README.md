@@ -20,6 +20,7 @@
 | [0.2.4-ready-for-the-beta](0.2.4-ready-for-the-beta.md) | closed | 2/2 | 1/1 |
 | [0.2.4-received-binder-checks](0.2.4-received-binder-checks.md) | closed | 6/6 | 5/5 |
 | [0.2.4-restore-desk-cli-backend](0.2.4-restore-desk-cli-backend.md) | closed | 26/26 | 9/9 |
+| [0.2.4-restore-desk-cli-systems](0.2.4-restore-desk-cli-systems.md) | open | 0/9 | 0/2 |
 | [0.2.4-review-write-boundaries](0.2.4-review-write-boundaries.md) | closed | 4/4 | 4/4 |
 | [0.2.4-rework-the-binder-hands-the-repo](0.2.4-rework-the-binder-hands-the-repo.md) | closed | 6/6 | 5/5 |
 | [0.2.4-simplify-followups-backend](0.2.4-simplify-followups-backend.md) | closed | 21/21 | 6/6 |
