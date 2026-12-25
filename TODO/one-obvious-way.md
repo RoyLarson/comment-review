@@ -110,5 +110,6 @@ evidence is checked when the task is worked.
         > 2026-11-23 Stated in docket, answers, edit_copy, binder; two reasons differ
 - [ ] T38 | Move each command's file reads and writes into the flow it invokes
 - [?] T39 | Decide whether an address's path half is matched folded or exact
+        > 2026-12-24 Outcome: match exact; .lower() for diagnostics and duplicate guards
 - [ ] T40 | Make the matching T39 chooses decide an address's path half for
       verify, transcribe, fill, bus and check

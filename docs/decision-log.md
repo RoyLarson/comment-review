@@ -7864,3 +7864,19 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   checks and doctests run against a complete tree, overlay `<run-dir>/manuscript/` so untracked
   files are present, and remove temporary worktrees on every exit path;
   `agents-files-name-the-new-cli` T49 is superseded.
+
+- **#433.** **Admitted and stored address path halves match exact; `.lower()` folding is used
+  only for misspelling diagnostics, `addresses resolve`, and duplicate-target guards** (Roy,
+  2026-12-24, on [`one-obvious-way`](../TODO/one-obvious-way.md) T39; offered (a) exact
+  matching across `verify`, `transcribe`, `fill`, `bus`, and `check`, with `.lower()` replacing
+  `.casefold()` in `reading.addresser.folded`, `docket.canonical_schedule_path`, and
+  `flows.proof_setter._already_drafted` for misspelling diagnostics, `addresses resolve`, and
+  duplicate-target collision guards, or (b) `.lower()` case-insensitive path-half matching and
+  canonicalization across all five flows):
+
+  *"A"*
+
+  **What it settles.** Admitted and stored addresses match the binder or page path half exact
+  across `verify`, `transcribe`, `fill`, `bus`, and `check` (T40); `folded` and schedule/draft
+  collision keys use `.lower()` rather than `.casefold()` so `Strasse.py` and its sharp-s
+  spelling remain distinct (T29); and `addresses resolve` uses `folded` for CLI lookup (T25).
