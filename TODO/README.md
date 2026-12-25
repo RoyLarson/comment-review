@@ -271,7 +271,7 @@ that changed a published name or rule:
 | [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/8 | Keep the task agent out of code and reviewer outputs |
 | [copy-chief-final-edit-copy](copy-chief-final-edit-copy.md) | backend | -- | 1/15 | Restore the copy-chief final edit_copy and CLI workflow |
 | [smoke-drives-only-cli-and-raw-text](smoke-drives-only-cli-and-raw-text.md) | systems | -- | 0/7 | Restrict smoke_middle to CLI commands and raw text inputs |
-| [large-run-findings](large-run-findings.md) | backend | -- | 9/11 | What a 98-page run showed |
+| [large-run-findings](large-run-findings.md) | backend | -- | 10/11 | What a 98-page run showed |
 | [diffmark-and-diff3-turn-view](diffmark-and-diff3-turn-view.md) | backend | -- | 2/3 | Restore DiffMark CLI answers with base-included diff3 turn views |
 | [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 0/6 | Align agent tool grants, stage references, and single-source tables |
 | [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 1/10 | Close turn-deferral, disposition-field, human-answer, and stage gaps |

@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 9 of 11 tasks closed
+Progress: 10 of 11 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -74,6 +74,6 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 - [-] T10 | Process #441: moved to task-agent-proactive-edits.md T6 (Owner: agents) | 84435953 | State
       the scope of a clean branch with no upstream in SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
-- [ ] T11 | Rewrite nested conditionals in passes.py using early returns plus
-      match
+- [x] T11 | Flattened nested conditionals in desk.evaluate.passes using early-return guards and match/case; 348 focused tests passed | e4ad0adb433bcdaaacdcf8abc6dab3e90dd40646 | Rewrite
+      nested conditionals in passes.py using early returns plus match
         > 2026-12-25 Check: passes.py flattens nested branches; test_passes passes
