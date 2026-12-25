@@ -8033,3 +8033,40 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   supersessions and overturned-test deletion rather than assertion flipping; and (7)
   `test_skill_commands.py` extended to `src/plugin/agents/*.md` with zero `dispositions.json`,
   `docket_of_proof`, or pre-proofreader `<repo>` writes in shipped files.
+
+- **#442.** **The `compositor` round-trip diagnostic moves into `tests/` and leaves
+  `__main__.py:COMMANDS`, superseding `Process: #349` and `#440`'s `DEV_ONLY` exemption** (Roy,
+  2026-12-25, on `commands/compositor.py` and `flows/compositor.py`):
+
+  *"That just needs to be a test file. It doesn't need to be a command as far as I can tell"*
+
+  **What it settles.** Supersedes the `compositor` CLI retention in `Process: #349` and `#440`:
+  `commands/compositor.py` and `flows/compositor.py` leave shipped `src/` and move into `tests/`,
+  leaving zero `DEV_ONLY` CLI subcommands in `__main__.py:COMMANDS` (`tests/gates/test_skill_commands.py`
+  enforces that every shipped subcommand is invoked by the plugin).
+
+- **#443.** **Reviewed files in `<repo>` must stay byte-for-byte unchanged (including line endings)
+  until final copy-back, and `stage.py` verifies them directly against the `sha` stored on the
+  original binder and edit copies, superseding `large-run-findings` T6** (Roy, 2026-12-25, on
+  `flows/stage.py:_verify_checkout_unchanged`):
+
+  *"The unchanged part is meant to be literally and completely unchanged from the start of the run.
+  Once it starts no changes to the files are allowed in the reviewed tree (committed or not) that
+  includes line ending changes. That doesn't change until the pages are copied from the proof back
+  into the project directory. There shouldn't be a reason to modify the hashes after the binder is
+  read, not even for intermediate stages because this is about original to original comparison not
+  original to proof comparison."* / *"If a new file is added to the binder because of a mark
+  necessary outside of the binder the binder goes through verify_unchanged and then the new file is
+  added to the binder through another read including the new file"*
+
+  **What it settles.** Supersedes [`large-run-findings`](../TODO/large-run-findings.md) T6:
+  1. Reviewed files in `<repo>` allow zero mid-run modifications -- line-ending changes included --
+     until Stage 7b copies accepted pages from the set proof back into `<repo>`.
+  2. `_verify_checkout_unchanged` in `flows/stage.py` drops `_normalize_eol` and two-file
+     `tree / rel` byte reads, comparing `read_source(repo / rel).sha` directly against the 16-hex
+     `page.sha` stored on the run's original binder (plus `manuscript/<rel>` for unpaged `freeform`
+     files).
+  3. When a mark (such as a cross-file `move`) brings a file outside the binder into the run, the
+     existing original binder first passes `verify_unchanged` against `<repo>`, and the new file is
+     then added to the original binder through another `gather` read of `<repo>` including the new
+     file (verifying its `sha` matches the mark's recorded `sha`).

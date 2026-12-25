@@ -5,8 +5,7 @@
     Disposition         what every ruling carries, its wire entry and its read
     TakenInRuling       `taken_in`: one side's text, or the original, stands
     RecastRuling        `recast`: the chief's own prose stands
-    RULINGS             the ruling types, for `contract()` and the message naming them
-    contract()          the rulings as `check --contract` publishes them
+    RULINGS             the ruling types, for the message naming them
     disposition_type()  the type a ruling's name names -- the one dispatch
     read_disposition()  an entry read as the type its name names, or problems
 
@@ -25,6 +24,8 @@ from typing import Any, ClassVar, Self
 
 from comment_review.desk.proof.answer import answer_type
 from comment_review.desk.proof.mark import INSTRUCTION_NAMES, as_text, filled
+from comment_review.desk.proof.source import Source, checked
+from comment_review.desk.proof.source import problems as source_entry_problems
 from comment_review.desk.proof.wire import surrogate_problems
 
 ORIGINAL = "original"
@@ -70,9 +71,13 @@ class Disposition:
         """This ruling's `prose` as the wire carries it; "" where it takes none."""
         return ""
 
+    def _sources(self) -> tuple[Source, ...]:
+        """This ruling's `sources` as the wire carries them; () where it takes none."""
+        return ()
+
     def serialize(self) -> dict:
-        """This ruling as a docket carries it; its name is `answer` on the wire."""
-        return {
+        """This ruling as a ruling carries it; its name is `answer` on the wire."""
+        wire: dict[str, Any] = {
             "address": self.address,
             "side": self.side,
             "prose": self._prose(),
@@ -80,6 +85,10 @@ class Disposition:
             "to": self.to,
             "answer": self.name,
         }
+        sources = self._sources()
+        if sources:
+            wire["sources"] = list(sources)
+        return wire
 
     @classmethod
     def read(cls, where: str, data: dict) -> "tuple[Self | None, list[str]]":
@@ -111,6 +120,8 @@ class Disposition:
             if not isinstance(data.get(key), str)
         ]
         out += surrogate_problems(where, ((key, data.get(key)) for key in values))
+        own, own_problems = cls._read_own(where, data, values)
+        out += own_problems
         if out:
             return None, out
         return (
@@ -119,10 +130,17 @@ class Disposition:
                 side=values["side"],
                 reason=values["reason"],
                 to=values["to"],
-                **cls._own(values),
+                **own,
             ),
             [],
         )
+
+    @classmethod
+    def _read_own(
+        cls, where: str, data: dict, values: dict[str, str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        """This type's own fields and any validation problems."""
+        return cls._own(values), []
 
     @classmethod
     def _own(cls, values: dict[str, str]) -> dict[str, Any]:
@@ -145,9 +163,12 @@ class RecastRuling(Disposition):
     Attributes:
         prose: the paragraph as the chief sets it; empty drops the paragraph
             whole.
+        sources: optional `{cite, verbatim}` evidence entries supplied by the
+            chief for the recast.
     """
 
     prose: str
+    sources: tuple[Source, ...] = ()
 
     name: ClassVar[str] = "recast"
     owes: ClassVar[tuple[str, ...]] = ()
@@ -157,51 +178,27 @@ class RecastRuling(Disposition):
     def _prose(self) -> str:
         return self.prose
 
+    def _sources(self) -> tuple[Source, ...]:
+        return self.sources
+
     @classmethod
-    def _own(cls, values: dict[str, str]) -> dict[str, Any]:
-        return {"prose": values["prose"]}
+    def _read_own(
+        cls, where: str, data: dict, values: dict[str, str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        raw_sources = data.get("sources")
+        if raw_sources is None:
+            return {"prose": values["prose"], "sources": ()}, []
+        if not isinstance(raw_sources, list):
+            return {}, [f"{where}: `sources` must be a list"]
+        listed = tuple(raw_sources)
+        why = source_entry_problems(where, listed)
+        if why:
+            return {}, why
+        return {"prose": values["prose"], "sources": checked(listed)}, []
 
 
-#: The ruling types, for `contract()` and for the message that names what the
-#: chief may give.
+#: The ruling types, for the message that names what the chief may give.
 RULINGS: tuple[type[Disposition], ...] = (TakenInRuling, RecastRuling)
-
-
-def contract() -> dict:
-    """The chief's rulings as `check --contract` publishes them.
-
-    Returns:
-        `answer` -> the ruling names; `owes` -> the fields each must fill;
-        `owes_given` -> the fields each must give as text, which may be
-        empty; `default_side` -> the side a ruling takes where it names
-        none; `fields` -> what each wire field holds. A field a ruling does
-        not take is ignored when it is read.
-    """
-    return {
-        "answer": sorted(one.name for one in RULINGS),
-        "owes": {one.name: ["address", "reason", *one.owes] for one in RULINGS},
-        "owes_given": {one.name: list(one.owes_given) for one in RULINGS},
-        "default_side": {
-            one.name: one.default_side for one in RULINGS if one.default_side
-        },
-        "fields": {
-            "address": "the place, or a move's origin on a placement ruling",
-            "side": (
-                "the side whose text stands: a role, or `original` to keep the"
-                " paragraph as it was; on a placement ruling, the mover moves it"
-                " and `original` keeps it"
-            ),
-            "prose": (
-                "the chief's own paragraph, as raw text; empty drops the"
-                " paragraph whole"
-            ),
-            "reason": "why, in prose",
-            "to": (
-                "a move's destination, on a ruling of its placement; absent on a"
-                " ruling at a place"
-            ),
-        },
-    }
 
 
 def disposition_type(name: str) -> type[Disposition] | None:

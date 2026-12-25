@@ -42,6 +42,8 @@ class EditCopy:
             run's topology beside it. `flows.bus._on_copies` holds the
             returned marks to the stage's own row instead.
         sheets: one per page.
+        dispatched: the copies folded into this chief edit copy, as the jacket
+            names them; empty for role copies and copies built without a jacket.
     """
 
     role: str
@@ -49,30 +51,7 @@ class EditCopy:
     sheets: tuple[Sheet, ...]
     stage: str = ""
     admits: tuple[str, ...] = ()
-
-    @staticmethod
-    def header_contract() -> dict:
-        """The keys an edit_copy carries beside its sheets, and what each holds.
-
-        `desk.marks.rules.allowed` publishes it as `edit_copy_header`; the
-        closed set `admits` draws from is `Instruction`'s members.
-        """
-        return {
-            "role": "the role this edit_copy was seeded for",
-            "read_from": (
-                "the tree this edit_copy was gathered from -- "
-                '`{"root": "<path>"}`, with `"stage"` naming the stage'
-                " that tree was built for"
-            ),
-            "stage": (
-                "the stage this edit_copy was dealt in, a string; absent or null"
-                " where no stage was named. Keep it as it was seeded"
-            ),
-            "admits": (
-                "the instructions this stage admits, a list of instruction names;"
-                " absent, null or empty admits all seven. Keep it as it was seeded"
-            ),
-        }
+    dispatched: tuple[str, ...] = ()
 
     @classmethod
     def seed(
@@ -82,6 +61,7 @@ class EditCopy:
         sheets: list,
         stage: str = "",
         admits: list | None = None,
+        dispatched: list | None = None,
     ) -> dict:
         """One edit_copy as the wire dict `flows.distribute.seed` hands out.
 
@@ -92,12 +72,13 @@ class EditCopy:
             sheets: one `Sheet.seed` dict per page.
             stage: the stage being dealt, or "" where the caller names none.
             admits: the instructions its roles may file, or None for all.
+            dispatched: the copies folded into this chief edit copy, or None.
 
         Returns:
-            `{role, read_from, sheets, stage, admits}`. ! `read_from` is
-            copied, not aliased, as `bind`, `deserialize` and the bus's `_on_copies`
-            all do with this field: a caller mutating its own dict afterward
-            cannot change what this copy holds.
+            `{role, read_from, sheets, stage, admits, dispatched}`. ! `read_from`
+            is copied, not aliased, as `bind`, `deserialize` and the bus's
+            `_on_copies` all do with this field: a caller mutating its own dict
+            afterward cannot change what this copy holds.
         """
         return _written(
             cls,
@@ -107,6 +88,7 @@ class EditCopy:
                 "sheets": deepcopy(sheets),
                 "stage": stage,
                 "admits": list(admits or []),
+                "dispatched": list(dispatched or []),
             },
         )
 
@@ -160,6 +142,8 @@ class EditCopy:
         problems += why
         admits, why = _admits_of(f"{where}: {role}", checked.get("admits"))
         problems += why
+        dispatched, why = _dispatched_of(f"{where}: {role}", checked.get("dispatched"))
+        problems += why
         if problems:
             return None, problems
         return (
@@ -172,6 +156,7 @@ class EditCopy:
                 sheets=tuple(sheets),
                 stage=stage,
                 admits=admits,
+                dispatched=dispatched,
             ),
             [],
         )
@@ -182,13 +167,15 @@ class EditCopy:
         ! `read_from` is copied, not aliased, matching `seed` and every other
         producer of this field.
         """
-        return {
+        wire = {
             "role": self.role,
             "read_from": {**self.read_from},
             "sheets": [sheet.serialize() for sheet in self.sheets],
             "stage": self.stage,
             "admits": list(self.admits),
+            "dispatched": list(self.dispatched),
         }
+        return wire
 
 
 def _admits_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]":
@@ -210,3 +197,12 @@ def _admits_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]"
         if member is not None:
             admits.append(str(member))
     return tuple(admits), problems
+
+
+def _dispatched_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]":
+    """A chief copy's `dispatched` copy names, or one problem when malformed."""
+    if value is None:
+        return (), []
+    if not isinstance(value, list) or not all(isinstance(one, str) for one in value):
+        return (), [f"{where}: `dispatched` must list copy names"]
+    return tuple(str(one) for one in value), []

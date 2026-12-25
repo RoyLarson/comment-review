@@ -2,11 +2,8 @@ import pytest
 from helpers import a_clean, a_correct, a_patch
 
 from comment_review.desk.collator import cited_problems
-from comment_review.desk.marks.rules import allowed
 from comment_review.desk.proof.answer import read_answer
 from comment_review.desk.proof.mark import read_mark
-from comment_review.desk.proof.source import contract
-from comment_review.flows.answers import contracts
 from comment_review.flows.fill import quoted_sources
 
 MALFORMED = [
@@ -109,22 +106,6 @@ def test_cite_only_completion_and_explicit_bad_quote_have_distinct_intakes(tmp_p
         tmp_path, [{"cite": "missing.py:1", "verbatim": ""}]
     )
     assert quoted is None and "needs `verbatim`" in problems[0]
-
-
-def test_contract_returns_independent_field_lists():
-    published = contract()
-    assert published == {"required": ["cite", "verbatim"], "optional": ["ran"]}
-    published["required"].clear()
-    assert contract()["required"] == ["cite", "verbatim"]
-
-
-def test_mark_and_answer_contracts_publish_the_same_source_fields():
-    assert allowed()["source_keys"] == contract()
-    assert all(
-        one["source_keys"] == contract()
-        for name, one in contracts().items()
-        if name != "chief"
-    )
 
 
 def test_mark_roundtrip_keeps_sources_without_resolving_the_checkout():

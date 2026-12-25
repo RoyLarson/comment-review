@@ -1,8 +1,8 @@
 # What a 98-page run showed
 
 ```
-Status:   open
-Progress: 3 of 10 tasks closed
+Status:   closed
+Progress: 11 of 11 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -45,22 +45,29 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 
 ## Tasks
 
-- [ ] T1 | Carry a place forward where every role that changed it withdrew
+- [x] T1 | Carried all-withdrawn changed places forward as State.CONTESTED owed to copy-chief preserving sides; test_passes and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Carry
+      a place forward where every role that changed it withdrew
         > 2026-12-25 Check: such a place is named for the chief, not decided as original
-- [ ] T2 | Record which side a withdrawing role prefers
+- [x] T2 | Recorded side-adopting escalation agree (claim.side) on MasterProof place answers; test_passes and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Record
+      which side a withdrawing role prefers
         > 2026-12-25 Check: an answer can name a side, and the proof shows it
-- [ ] T3 | Merge sides that differ only in line breaks
+- [x] T3 | Unified soft prose line-wrap differences in desk.evaluate.passes._from_sides while preserving structural breaks; test_passes passed | 389797b7 | Merge
+      sides that differ only in line breaks
         > 2026-12-25 Check: two wraps of the same words are decided, not contested
-- [ ] T4 | Set a blank line above an added comment only beside front matter
+- [x] T4 | Restricted added-gap blank lines to head-of-file matter boundary in compositor._set; focused compositor/galley/proof_setter tests passed | 9ec4ae9c | Set
+      a blank line above an added comment only beside front matter
         > 2026-12-25 Check: a page a formatter passed still passes once it is set
-- [ ] T5 | Narrow the changed-file check of `stage open` to the run's files
+- [x] T5 | Narrowed stage open and replay checkout comparison to jacket.scope plus earlier-docket written pages | 5742c5c3 | Narrow
+      the changed-file check of `stage open` to the run's files
         > 2026-12-25 Check: a stage opens after a change to a file outside the run
-- [ ] T6 | Accept a file whose line endings alone changed at `stage open`
+- [-] T6 | Process #443: reviewed tree stays byte-identical; superseded by copy-chief-final-edit-copy.md T15 | 53fef331 | Accept
+      a file whose line endings alone changed at `stage open`
         > 2026-12-25 Check: a file rewritten from CRLF to LF does not stop a stage
 - [-] T7 | Reissued as T10 in plainer words | 378748f7 | Add a scope rule for a
       clean branch with no upstream to SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
-- [ ] T8 | Split a role's turn batch between several agents
+- [x] T8 | Dealt per-shard turn batch files by EditCopy pages and joined disjoint repeated --answers files in turn; test_collate_command and test_turn_command passed | 071e33bca837cc0268622ac082709914d56fad11 | Split
+      a role's turn batch between several agents
         > 2026-12-25 Check: `stage` deals a batch by page, and `turn` joins the answers
 - [-] T9 | Process #441: moved to agent-stage-and-tool-contracts.md T6 (Owner: agents) | 84435953 | Define
       when a role files an `outside-my-role` query
@@ -68,3 +75,6 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 - [-] T10 | Process #441: moved to task-agent-proactive-edits.md T6 (Owner: agents) | 84435953 | State
       the scope of a clean branch with no upstream in SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
+- [x] T11 | Flattened nested conditionals in desk.evaluate.passes using early-return guards and match/case; 348 focused tests passed | e4ad0adb433bcdaaacdcf8abc6dab3e90dd40646 | Rewrite
+      nested conditionals in passes.py using early returns plus match
+        > 2026-12-25 Check: passes.py flattens nested branches; test_passes passes

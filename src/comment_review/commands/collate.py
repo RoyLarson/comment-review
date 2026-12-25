@@ -27,12 +27,14 @@ from pathlib import Path
 
 from comment_review.commands.report import (
     NOT_RETURNED,
+    OK,
     code_for,
     counted,
     human_answers,
     print_report,
     refused,
     save_next_batch,
+    write_chief_copy,
 )
 from comment_review.flows.bus import CopiesReturned, Result, handle
 from comment_review.flows.proof_io import (
@@ -78,6 +80,12 @@ def main() -> int:
         metavar="PATH",
         help="where to write the first turn's batch, one slot per carried-forward"
         " place per role; nothing is written when nothing is carried forward",
+    )
+    ap.add_argument(
+        "--chief-out",
+        metavar="PATH",
+        help="where to write the copy chief's edit copy when the stage closes"
+        " with no remaining turns or rulings",
     )
     ap.add_argument(
         "--human",
@@ -134,19 +142,30 @@ def main() -> int:
             tuple(received),
             dispatched=names,
             returned=names,
+            downstream_readers=stage.downstream_readers,
         )
     )
-    return _reported(args, out, result)
+    return _reported(args, out, result, stage.root)
 
 
-def _reported(args: argparse.Namespace, out: list, result: Result | None) -> int:
-    """Print the report, save the proof and the batch on a commit; the code."""
+def _reported(
+    args: argparse.Namespace,
+    out: list,
+    result: Result | None,
+    root: Path,
+) -> int:
+    """Print the report, save the proof, batch, and chief copy on a commit."""
     print_report(out)
     if result is None:
         return code_for(out)
 
+    code = code_for(out)
+    if code == OK and args.chief_out:
+        err = write_chief_copy(args.chief_out, result.proof, root)
+        if err is not None:
+            return err
     save_proof(Path(args.proof_out), result.proof)
     print(f"{args.proof_out}: the master proof -- {counted(result.proof.places)}")
-    save_next_batch(args.batch_out, result.batch, 1)
+    save_next_batch(args.batch_out, result.batch, 1, result.proof.edit_copies)
 
-    return code_for(out)
+    return code

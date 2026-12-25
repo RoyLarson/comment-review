@@ -562,23 +562,16 @@ def test_a_page_the_REPO_DOES_NOT_HAVE_refuses_at_read_and_names_it(tmp_path):
     the reason.
     """
     repo, _, _ = _tree(tmp_path)
-    # ! HAND-WRITTEN WIRE, THROUGH THE BOUNDARY -- `conftest.docket_from` builds
-    # its dockets from a real binder's pages, and this case needs a page the
-    # checkout does NOT have, which no binder can supply.
-    docket, problems = Docket.deserialize(
-        "d.json",
-        {
-            "pages": [
-                {
-                    "path": "pkg/nowhere.py",
-                    "sha": "whatever",
-                    "reading": build("", "pkg/nowhere.py").serialize()["reading"],
-                    "alterations": [{"cue": "b0", "text": "# x"}],
-                }
-            ]
-        },
+    docket = Docket(
+        schedules=(
+            Schedule(
+                path="pkg/nowhere.py",
+                sha="whatever",
+                reading=build("", "pkg/nowhere.py").reading,
+                alterations=(Alteration(cue="b0", text="# x"),),
+            ),
+        )
     )
-    assert docket is not None, problems
     drafted, refused = proof_setter.run(docket, repo, tmp_path / "out")
     assert drafted == []
     assert len(refused) == 1
@@ -655,12 +648,11 @@ class TestTheFlowItselfRefusesADraftDirectoryOverTheRepo:
         )
         command = (PKG / "commands" / "proof.py").read_text(encoding="utf-8")
         assert "revise.validate_revise_out(" in command
-        assert "revise.validate_docket_out(" in command
         assert "undraftable(" not in command
         assert "is_relative_to(repo)" not in command
 
-    def test_validate_revise_out_and_docket_out_enforce_undraftable(self, tmp_path):
-        """The flow destination guards refuse overlap, non-directory, and
+    def test_validate_revise_out_enforces_undraftable(self, tmp_path):
+        """The flow destination guard refuses overlap, non-directory, and
         existing targets while accepting fresh disjoint paths."""
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -672,21 +664,9 @@ class TestTheFlowItselfRefusesADraftDirectoryOverTheRepo:
         for bad in (repo / "out", tmp_path, existing_file, existing_dir):
             out, why = revise.validate_revise_out(bad, repo)
             assert out is None and why
-            docket_out, why = revise.validate_docket_out(bad, repo)
-            assert docket_out is None and why
-
-        parent_file_out, why = revise.validate_docket_out(
-            existing_file / "docket.json", repo
-        )
-        assert parent_file_out is None and "is not a directory" in why
 
         fresh_out = tmp_path / "fresh_out"
         assert revise.validate_revise_out(fresh_out, repo) == (fresh_out.resolve(), "")
-        fresh_docket = tmp_path / "fresh_docket.json"
-        assert revise.validate_docket_out(fresh_docket, repo) == (
-            fresh_docket.resolve(),
-            "",
-        )
 
 
 def test_a_DANGLING_SYMLINK_is_not_a_directory(tmp_path):
@@ -934,20 +914,16 @@ class TestEveryAlterationCarriesAnAnchor:
         repo, binder, _ = _tree(tmp_path)
         where = address(binder, "m.py")
         (page,) = binder.pages
-        docket, problems = Docket.deserialize(
-            "d.json",
-            {
-                "pages": [
-                    {
-                        "path": "m.py",
-                        "sha": page.sha,
-                        "reading": page.serialize()["reading"],
-                        "alterations": [{"cue": cue_of(where).cue, "text": "# x"}],
-                    }
-                ]
-            },
+        docket = Docket(
+            schedules=(
+                Schedule(
+                    path="m.py",
+                    sha=page.sha,
+                    reading=page.reading,
+                    alterations=(Alteration(cue=cue_of(where).cue, text="# x"),),
+                ),
+            )
         )
-        assert docket is not None, problems
         drafted, refused = proof_setter.run(docket, repo, tmp_path / "out")
         assert drafted == []
         assert [(r.step, r.path) for r in refused] == [("verify", "m.py")]
@@ -980,12 +956,11 @@ class TestEveryAlterationCarriesAnAnchor:
 
 
 class TestOnePlaceTakesOneAlteration:
-    """`docket-defects` T11. `Schedule.deserialize` refuses a repeated place, but
-    `flows.transcribe.transcribe_copy` builds its schedules directly, and
-    `Schedule.edits` keeps the last alteration at a place -- so a role's copy
-    that moves a paragraph into a place it also edits drafted with one of the
-    two lost, at exit 0. The write end refuses it by name however the docket
-    was built."""
+    """`docket-defects` T11. `flows.transcribe.transcribe_copy` builds its
+    schedules directly, and `Schedule.edits` keeps the last alteration at a
+    place -- so a role's copy that moves a paragraph into a place it also edits
+    drafted with one of the two lost, at exit 0. The write end refuses it by
+    name however the docket was built."""
 
     def test_two_alterations_at_one_place_are_refused_naming_both(self, tmp_path):
         repo, binder, _ = _tree(tmp_path)
@@ -2386,7 +2361,6 @@ def test_a_drop_beside_blank_separated_comments_is_accepted(tmp_path):
             '    """A.\n\n    B.\n    """',
             'def f():\n    """A.\n\n    B.\n    """\n    return 1\n',
         ),
-        ("m.py", "x = 1\ny = 2\n", "b1", "# a\n\n# b", "x = 1\n\n# a\n\n# b\ny = 2\n"),
         (
             "m.py",
             "x = 1\n# o\ny = 2\n",
@@ -2406,7 +2380,6 @@ def test_a_drop_beside_blank_separated_comments_is_accepted(tmp_path):
     ids=[
         "py-add-a",
         "py-patch-a",
-        "py-add-b",
         "py-patch-b",
         "py-add-f",
         "py-patch-f",

@@ -26,8 +26,8 @@ Roy, 2026-09-02, verbatim and unelided:
 
 What the quotation calls a `DiffMark` is an `Answer` (`desk/proof/answer.py`); *recollated* is
 the fold run again over the same places, which is what `flows.bus` does with each turn's
-answers written onto them. The current escalation slot carries the base paragraph and
-role-labeled sides. The bus puts the decisions on the master proof, and the command saves it.
+answers written onto them. The escalation slot carries the base paragraph, role-labeled sides,
+and a `diff3` view. The bus puts the decisions on the master proof, and the command saves it.
 
 ## The loop, as steps
 
@@ -45,10 +45,11 @@ role-labeled sides. The bus puts the decisions on the master proof, and the comm
     CAP         the number of turns is what the task agent was told; where
                 `collate` carries a place forward as `composed`, one turn runs
                 when no number is given
-    CHIEF       `disposition` takes the chief's ruling at every place and move
-                still carried forward, and a `recast` at any decided place the
-                style sheet asks it to change
-    CLOSE       the editorial roles are done
+    CHIEF       `disposition` applies the chief's rulings incrementally to each
+                carried-forward place or undecided move, and a `recast` at any
+                decided place the style sheet asks it to change
+    CLOSE       `flows.chief_copy.synthesize_chief_copy` emits `EditCopy(role="copy-chief")`
+                closing the stage; `stage close --chief` builds `<run-dir>/proof_<stage>/`
 
 **One batch, not one message per disagreement.** *"all of the disagreements are sent out as
 one batch"* -- so a turn is one send and one return per role, whatever the count of places.
@@ -65,8 +66,9 @@ task agent to do not what the code enforces."*
 `composed` place may hold a merge of several sides or a lone proposal that other readers
 still need to see. The turn sends that text to the roles owed a say before the chief rules; a
 change no role but its proposer read is owed to no role and goes to the chief with no turn
-(`Process: #385`). `SKILL.md` tells the task agent so; nothing in the code requires
-the turn.
+(`Process: #385`), except when a later non-compaction multi-role stage reads this stage and the
+change is not a whole-paragraph drop (`Process: #437`). `SKILL.md` tells the task agent so;
+nothing in the code requires the turn.
 
 **So a code-enforced cap is wrong and a turn counter is not.** The counter is derived rather
 than stored: `flows.bus.turn_of` returns the highest turn any of a proof's places or moves
@@ -78,7 +80,8 @@ no module holds a maximum.
 **When max turns is reached, the chief rules.** Not "the run fails", not "it escalates to a
 human", not "the place is dropped": *"the copy-chief or the task agent acting as copy chief
 applies its own ruling to the final piece and puts that in the copy-chiefs edit copy."*
-The current command records that ruling on the master proof (Process #313).
+`disposition` records rulings on the master proof incrementally (Process #313, #434), and
+once closed emits `EditCopy(role="copy-chief")` (`Process: #435`).
 
 **The chief may be the task agent wearing that hat.** The role is a seat, not a separate
 dispatch. Its name is `desk.proof.disposition.CHIEF`, the string `copy-chief`.
@@ -107,7 +110,7 @@ its own, over its two places -- `desk/proof/move.py`, and the passes that decide
 | --- | --- | --- |
 | `stands` | see [the definition on `State.STANDS`](../src/comment_review/desk/proof/state.py) | decided |
 | `agreed` | two or more roles' proposals come to one text and every role owed a say has accepted it | decided on that text |
-| `composed` | proposals whose changed words do not overlap compose, one text is not yet accepted by every role owed a say, or a change only its proposer read awaits the chief (`Process: #385`) | carried forward, asking a `composition` |
+| `composed` | proposals whose changed words do not overlap compose, one text is not yet accepted by every role owed a say, or a change only its proposer read awaits the chief (`Process: #385`, narrowed by `#437`) | carried forward, asking a `composition` |
 | `contested` | proposals that will not compose against the base | carried forward, asking an `escalation` |
 | `refused` | a mark, an answer or a ruling its table will not read; one role's marks that will not compose; marks at one address carrying differing anchors; a human query still standing | back to the role or the chief, and the fold rolls back |
 | `to-come` | an end of a move whose placement is undecided | waits on the placement; holds no text, is put to no role, takes no ruling |
@@ -144,7 +147,7 @@ tables and their associated proof types. Its docstring lists the patterns it mis
 | table | rows | what a row answers |
 | --- | --- | --- |
 | `desk/marks/table.py` | the seven instructions | which places a mark `touches`; what it `sets` at a touch; what it `reads` as a problem; what it `notes` for the chief; how it `pairs` with the others; whether it `carries_raw_text` |
-| `desk/answers/table.py` | twelve, keyed by `(question, name)` | the answer's `effect` -- on the role's own side (`SideEffect`), or on its placement vote (`PlacementEffect`) |
+| `desk/answers/table.py` | thirteen, keyed by `(question, name)` | the answer's `effect` -- on the role's own side (`SideEffect`), or on its placement vote (`PlacementEffect`) |
 | `desk/dispositions/table.py` | `taken_in` and `recast` | which states it `closes`, and the text it `sets` |
 
 **What a mark, an answer or a ruling owes in order to be read is its type's, not its row's**:
@@ -206,8 +209,11 @@ place is carried forward as `composed`, owed to nobody, and `desk.work.fold.put_
 chief. A role that only filed deferring queries there is not a second party, so an `add` beside
 them goes to the chief too (`#386`, superseding `#121`), and a stage 6 condensation is under the
 same rule (`#387`). A move whose one mover is its only reader is held `open`, owed to no role,
-the same way. **A lone proposal against three `clean`s is different**: those three read the place
-and have not seen this text, so it goes back to them.
+the same way. **When a later non-compaction multi-role stage reads this stage (`#437`)**, lone
+non-drop proposals and lone moves auto-settle as `stands` and `agreed` because the later stage
+reads the result; whole-paragraph drops still go to the chief. **A lone proposal against three
+`clean`s is different**: those three read the place and have not seen this text, so it goes
+back to them.
 
 **The chief's ruling on a lone move is the second party at both ends** -- `#388`.
 `desk.evaluate.move.cover_ends` decides each end whose one side is the mover's and reads exactly
@@ -243,12 +249,13 @@ code's name is `escalation`. The third, `placement`, is asked of a move (`Proces
 | the question | when it is asked | the answers |
 | --- | --- | --- |
 | `composition` | this text is what the fold came to, and you have not accepted it | `clean`, `query`, `correct`, `patch` |
-| `escalation` | two or more proposals here will not compose | `hold`, `withdraw`, `correct`, `patch` |
+| `escalation` | two or more proposals here will not compose | `agree`, `hold`, `withdraw`, `correct`, `patch` |
 | `placement` | a move's placement is undecided and you are owed a say on it | `agree`, `stet`, `withdraw` (its mover), `query` |
 
 **What each answer does to the role's own side** is the row's `effect`
 (`desk.answers.table.SideEffect`):
 
+    agree       adopts     the side becomes the named role's prior side (`claim.side`)
     hold        keeps      the side stands as it was
     withdraw    removes    the side is taken off the place
     correct     replaces   the side becomes the answer's `change`
@@ -257,6 +264,8 @@ code's name is `escalation`. The third, `placement`, is asked of a move (`Proces
     query       defers     removes the role's side; a `human-review-necessary`
                            query is a human question instead, above
 
+If every role withdraws its side at an escalation (leaving no sides where a non-base proposal
+stood), the place stays carried forward as `contested` with `prior_sides` intact for the chief.
 A filed `clean` proposes no text. A `clean` answer to a composition accepts the specific
 text in the slot and makes it the reader's side. If another answer introduces a conflicting
 rewrite, that reader is asked in the escalation. A reader who has no position can defer with
@@ -276,11 +285,10 @@ on that place alone, like any other.
 **`correct` and `patch` owe a `change`, and `correct`, `patch` and `clean` owe a source** --
 `decision-log.md Process: #306`. Each is a class attribute of the answer's type in
 `desk/proof/answer.py` (`owes_change`, `owes_sources`), and a `query` owes the claim keys
-`shape`, `attempted` and `settles`. `check --contract` prints what `flows.answers.contracts`
-generates from the tables and the types: the shape of a stage-4c mark (`stage_4c_mark`), the
-chief's rulings (`chief`, from `desk.proof.disposition.contract`), and for each question the
-answers it admits, which owe a change and which a source, the claim keys each owes, and what
-each field is.
+`shape`, `attempted` and `settles`. `diff_mark` validates turn answers against the sent batch slot's question and
+`desk.answers.table.ANSWERS`, and `disposition` validates and applies chief
+rulings against `desk.proof.disposition.read_disposition` and
+`desk.dispositions.table.DISPOSITIONS`.
 
 **An unanswered slot is not an inferred `withdraw`.** The null answer must be written by a
 hand -- `decision-log.md Process: #22` -- so `flows.answers.answers_of` refuses every sent slot
@@ -350,33 +358,35 @@ an end's own reasons at that end (`desk.work.fold.Fold.run`).
 
 ## What the write end reads
 
-**Each stage's closed proof, and the places it decided** -- `decision-log.md Process: #184`.
-`proof --jacket <the jacket>` sets every stage's closed proof over the manuscript in topology
-order (`flows.stage.replay`). For each, it transcribes one alteration per place whose decided text
-differs from the paragraph already there, in each page's own place order, with an emptied place
-written as the delete; `flows.transcribe.docket_of_proof` is that step. It refuses, naming each:
-a place that is not decided -- such a text has not been decided (`Process: #180`), so a proof holding
-one is not closed -- an undecided move, a place that will not read back, and a page a decided
-place sits on that the checkout cannot open.
+**Each stage's closed copy-chief edit copy** -- `decision-log.md Process: #435`.
+Once a stage's master proof closes (zero carried-forward places, zero open moves),
+`flows.chief_copy.synthesize_chief_copy` writes `EditCopy(role="copy-chief")`.
+`collate --chief-out`, `turn --chief-out`, and `disposition --out` emit it on close.
+`proof --jacket <the jacket>` sets every stage's closed chief edit copy over the manuscript in
+topology order (`flows.stage.replay`) through `flows.transcribe.transcribe_copy`, which reads
+no master proof. For each stage, it transcribes one alteration per changed place in each page's
+own place order, with an emptied place written as the delete.
 
 **A partial approval is a place filter on that same command** -- `Process: #192`. The author
 approves some decided places and not others, so `proof --jacket <the jacket> --only
-<stage>:<address>`, repeatable, transcribes those places alone and leaves every other place as the
-page has it. A later stage's place on a page whose replayed text differs from the text that
+<stage>:<address>`, repeatable, passes `only` to `transcribe_copy` and leaves every other place
+as the page has it. A later stage's place on a page whose replayed text differs from the text that
 stage read is refused, naming the earlier stage's places on that page the author did not accept
-(`Process: #405`). It refuses an address the proof does not carry, and one end of an agreed move whose
-other end is not approved: a move is one decision at two places, and setting the origin alone
-drops the paragraph and adds it nowhere, while setting the destination alone writes it in both.
-A named place the write end sets nothing at -- it stands on the text already there -- is
+(`Process: #405`). It refuses an address the chief copy does not carry, and one end of a move
+whose other end is not approved: a move is one decision at two places, and setting the origin
+alone drops the paragraph and adds it nowhere, while setting the destination alone writes it in
+both. A named place the write end sets nothing at -- it stands on the text already there -- is
 approved with nothing to set rather than refused. `--only` without `--jacket` is
-an argument error: a copy holds marks and a docket holds alterations already chosen, so neither has places
-to filter.
+an argument error.
 
-**The master proof is the record of the decisions.** The `collate`, `turn` and `disposition` commands write it to `--proof-out` on commit. The docket reads the closed proof's decided places.
+**The master proof records the editorial fold; `EditCopy(role="copy-chief")` closes Stage 5.**
+`stage close --chief` validates that copy, records it in the jacket, and builds
+`<run-dir>/proof_<stage>/` (`Process: #438`).
 
 **`proof --copy` stays, for a role's own draft.** A role's copy holds that role's marks and
 nobody else's (`Process: #76`). A later stage's tree is built by `stage open`, from the
-manuscript and each earlier stage's closed proof (`Process: #402`).
+manuscript and each earlier stage's closed chief edit copy, with `.diff` and `.diff3` views
+against the checkout (`Process: #438`).
 
 ## The Unit of Work, and the events
 
@@ -618,15 +628,15 @@ updated paragraph as raw text ([`the-mark.md`](the-mark.md)). The chief can take
 | | |
 | --- | --- |
 | disagreements collected at the fold | `flows.places.places_of`, `desk.evaluate.passes.marks_pass` |
-| the docket the write end sets from | `flows.transcribe.docket_of_proof`, from the closed proof's places |
-| the author's partial approval | `flows.transcribe._approved`, reached through `docket_of_proof`'s `only`; the flag is `proof --only` |
+| the docket the write end sets from | `flows.transcribe.transcribe_copy`, from `EditCopy(role="copy-chief")` (`flows.chief_copy.synthesize_chief_copy`) |
+| the author's partial approval | `transcribe_copy`'s `only` argument; the flag is `proof --only` |
 | what a page holds at an address -- the base and anchor a place is built on | `flows.on_the_page.held_at`, read by `flows.places.bases_and_anchors` and `flows.verify` |
 | which places a stage deals | `desk.stages.deals`, read by `flows.distribute.seed` and `flows.verify.admit` |
 | the tree a stage reads, and the order stages open and close | `flows.stage.open_stage`, `reopen_stage` and `close_stage`; the command is `stage open` / `stage reopen` / `stage close` |
 | the whole run set, with the author's approval by `<stage>:<address>` | `flows.stage.replay`; the command is `proof --jacket` |
 | which instructions its roles may file | `desk.stages.not_admitted`, read by `flows.verify._admitted_problems` |
 | a role states the paragraph it wants | `Mark.change`, raw text |
-| the answer a role gives in a turn | `desk/proof/answer.py` -- `Answer` and its types; `desk/answers/table.py`, the twelve rows |
+| the answer a role gives in a turn | `desk/proof/answer.py` -- `Answer` and its types; `desk/answers/table.py`, the thirteen rows |
 | several answers at one slot, made one | `flows.answers._one_answer` |
 | the batch send-out | `flows.bus._batch_of`, one slot per carried-forward place or undecided move per role asked |
 | the answers coming back, and the fold again | `flows.answers.answers_of`, `flows.bus._on_answers` |
@@ -634,7 +644,7 @@ updated paragraph as raw text ([`the-mark.md`](the-mark.md)). The chief can take
 | a human question | `flows.human`, reported as `AsksTheHuman` by `flows.bus._asks` |
 | the chief's own final ruling | `desk/proof/disposition.py`, `desk/dispositions/`, `desk.evaluate.passes.dispositions_pass`, `flows.bus._on_dispositions` |
 | the record of how each place was ruled | the place itself -- `state`, `text`, `sides`, `disposition` -- serialized onto the master proof |
-| the console commands | `collate`, `turn`, `disposition`, sharing `commands/report.py`; `check --answers` and `check --contract`; the proof on disk is `flows/proof_io.py` |
+| the console commands | `collate`, `turn`, `disposition`, sharing `commands/report.py`; `diff_mark` and `check --answers`; the proof on disk is `flows/proof_io.py` |
 | what `SKILL.md` tells the task agent about a turn | the `agents` lane's, and it is written |
 
 ---
@@ -668,11 +678,12 @@ updated paragraph as raw text ([`the-mark.md`](the-mark.md)). The chief can take
 | the chief rules an undecided move's placement once, then its ends | `Process: #195` item 4, `#201` | `desk.evaluate.move._ruled`, `flows.bus._on_dispositions` |
 | the dropped-words list is advisory | `Process: #163`, `#177` | `desk.marks.table._correct_notes`, `events.Advised` |
 | copies from different trees are refused | `Process: #178` | `flows.verify.admit` |
-| the write end reads the proof's decided places | `Process: #184` | `flows.transcribe.docket_of_proof`, `commands/proof.py` |
+| the write end reads `EditCopy(role="copy-chief")` | `Process: #435` | `flows.chief_copy.synthesize_chief_copy`, `flows.transcribe.transcribe_copy`, `commands/proof.py` |
+| lone non-drop changes auto-settle before a multi-role stage | `Process: #437` | `desk.evaluate.passes._settled_single_side`, `desk.evaluate.move.placement_pass`, `flows.stage.stage_of` |
 | no drift check: nothing asks whether a page changed | `Process: #62`, `#185` | nothing |
 | a short shard or an unruled place rolls the round back | `Process: #186` | `flows.verify.admit`, `flows.mark_errors`, `flows.bus._on_copies` |
 | the fold's base is the page's text | `Process: #125`, `#187` | `flows.on_the_page`, `flows.places.bases_and_anchors`, `flows.bus._on_copies` |
-| a partial approval is a place filter on `proof` | `Process: #192` | `flows.transcribe._approved`, `commands/proof.py` |
+| a partial approval is a place filter on `proof` | `Process: #192` | `flows.transcribe.transcribe_copy`, `commands/proof.py` |
 | compaction is a stage, dealt the places over its cap | `Process: #193` | `desk/topology.py`'s three keys, `desk.stages.deals` and `not_admitted` |
 | an empty recast drops the paragraph | `Process: #299` | `desk.proof.disposition.RecastRuling` |
 | a `clean`, `correct` or `patch` answer owes a source | `Process: #306` | `desk.proof.answer`'s `owes_sources` |

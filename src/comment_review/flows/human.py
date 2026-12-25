@@ -24,6 +24,7 @@ and `corrections_in_rulings` of the chief's recasts.
 """
 
 import tomllib
+from collections.abc import Sequence
 from typing import NamedTuple
 
 from comment_review.desk.answers.table import asks_human
@@ -33,6 +34,7 @@ from comment_review.desk.proof.answer import Answer, QueryAnswer, Rewrite
 from comment_review.desk.proof.disposition import CHIEF, Disposition, RecastRuling
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Amendment, QueryMark, Touch
+from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.machine.repo import sha_of
 from comment_review.reading.addresser import COVERS, cue_of
 
@@ -66,6 +68,15 @@ AFFIRMATIVE = frozenset({"yes", "y", "approve", "approved", "accept", "accepted"
 
 _MATTER_PREFIX = "approve this "
 _MATTER_CLAUSE = " to the file's matter: "
+_TOML_ESCAPES = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\b": "\\b",
+    "\t": "\\t",
+    "\n": "\\n",
+    "\f": "\\f",
+    "\r": "\\r",
+}
 
 
 def _is_code_concern(settles: str) -> bool:
@@ -362,3 +373,216 @@ def answered(
                 )
             )
     return out
+
+
+def _dedupe_queries(queries: Sequence[HumanQuery]) -> list[HumanQuery]:
+    """Deduplicate by `(role, at, question)`, keeping order and `code_concern`."""
+    index: dict[tuple[str, str, str], int] = {}
+    out: list[HumanQuery] = []
+    for query in queries:
+        key = (query.role, query.at, query.question)
+        prior = index.get(key)
+        if prior is None:
+            index[key] = len(out)
+            out.append(query)
+        elif query.code_concern and not out[prior].code_concern:
+            out[prior] = query
+    return out
+
+
+def queries_in_copies_and_matter(copies: list[EditCopy]) -> list[HumanQuery]:
+    """Every human query and pending matter approval across `copies`."""
+    approvals, _ = corrections_to_matter(copies, ())
+    return _dedupe_queries([*queries_in_copies(copies), *approvals])
+
+
+def queries_in_proof(proof: MasterProof) -> list[HumanQuery]:
+    """Every human query and matter approval in a proof's copies and turn answers."""
+    out = queries_in_copies_and_matter(list(proof.edit_copies))
+    by_turn: dict[int, dict[str, dict[str, Answer]]] = {}
+    records: list[tuple[str, dict[int, dict[str, Answer]]]] = [
+        *((place.address, place.answers) for place in proof.places),
+        *((move.key, move.answers) for move in proof.moves),
+    ]
+    for key, answers_by_turn in records:
+        for turn, by_role in answers_by_turn.items():
+            turn_map = by_turn.setdefault(turn, {})
+            for role, answer in by_role.items():
+                turn_map.setdefault(role, {})[key] = answer
+    for turn in sorted(by_turn):
+        given = by_turn[turn]
+        out.extend(queries_in_answers(given))
+        approvals, _ = corrections_in_answers(given, ())
+        out.extend(approvals)
+    return _dedupe_queries(out)
+
+
+def recast_approval(at: str, reason: str, prose: str) -> tuple[HumanQuery | None, str]:
+    """Build the chief's matter-approval question for a `recast` at `at`."""
+    if not _in_matter(at):
+        return None, f"{at}: recast approval requires an f place"
+    return _approval(CHIEF, at, RecastRuling.name, reason, prose), ""
+
+
+def kind_of_query(query: HumanQuery) -> str:
+    """Short label naming which kind of question `query` asks."""
+    if query.code_concern:
+        return CODE_CONCERN
+    if _is_matter_approval(query.question):
+        return "matter approval"
+    return "question"
+
+
+def format_queries(
+    queries: Sequence[HumanQuery], existing: Sequence[HumanAnswer]
+) -> str:
+    """Render discovered questions alongside any matching answer in `existing`."""
+    deduped = _dedupe_queries(queries)
+    if not deduped:
+        return "no pending human questions"
+    sections = [
+        "\n".join(
+            (
+                f"role: {query.role}",
+                f"at: {query.at}",
+                f"kind: {kind_of_query(query)}",
+                f"question: {query.question}",
+                f"answer: {ans.answer if ans is not None else '(unanswered)'}",
+            )
+        )
+        for query, ans in answered(deduped, list(existing))
+    ]
+    return "\n\n".join(sections)
+
+
+def match_query(
+    queries: Sequence[HumanQuery],
+    *,
+    at: str,
+    role: str | None = None,
+    question: str | None = None,
+) -> tuple[HumanQuery | None, str]:
+    """Select the one query to answer at `at`, or return a refusal message."""
+    candidates = _dedupe_queries(queries)
+    matches = [query for query in candidates if query.at == at]
+    if role is not None:
+        matches = [query for query in matches if query.role == role]
+    if question is not None:
+        exact = [query for query in matches if query.question == question]
+        matches = exact if exact else [q for q in matches if question in q.question]
+    match len(matches):
+        case 0:
+            available = ", ".join(sorted({query.at for query in candidates})) or "none"
+            filters = [f"at {at}"]
+            if role is not None:
+                filters.append(f"role {role}")
+            if question is not None:
+                filters.append(f"question matching {question!r}")
+            return (
+                None,
+                f"no human question matched {', '.join(filters)}"
+                f" -- available at: {available}",
+            )
+        case 1:
+            return matches[0], ""
+        case _:
+            if all(query.code_concern for query in matches):
+                return matches[0], ""
+            lines = "\n".join(
+                f"  {query.role} ({kind_of_query(query)}): {query.question!r}"
+                for query in matches
+            )
+            return (
+                None,
+                f"multiple human questions match {at}; pass --role or --question:\n"
+                f"{lines}",
+            )
+
+
+def upsert_answer(
+    existing: Sequence[HumanAnswer],
+    entry: HumanAnswer,
+    *,
+    queries: Sequence[HumanQuery] = (),
+    collapse_code_concern: bool = False,
+) -> list[HumanAnswer]:
+    """Replace matching answer(s) in place, or append `entry`.
+
+    When `collapse_code_concern` is True, any sibling code-concern answer or
+    `copy-chief` fallback entry at `entry.at` that `_code_concern_answer` could
+    read (excluding matter approvals and live ordinary queries in `queries`) is
+    collapsed into `entry` so every sibling concern at `entry.at` resolves to
+    the updated answer.
+    """
+    key = (entry.role, entry.at, entry.question)
+    concern_questions = (
+        {q.question for q in queries if q.code_concern and q.at == entry.at}
+        if collapse_code_concern
+        else set()
+    )
+    non_concern_keys = (
+        {(q.role, q.at, q.question) for q in queries if not q.code_concern}
+        if collapse_code_concern
+        else set()
+    )
+
+    def _superseded(one: HumanAnswer) -> bool:
+        one_key = (one.role, one.at, one.question)
+        if one_key == key:
+            return True
+        if not collapse_code_concern or one.at != entry.at:
+            return False
+        if _is_matter_approval(one.question) or one_key in non_concern_keys:
+            return False
+        return one.question in concern_questions or one.role == CHIEF
+
+    out: list[HumanAnswer] = []
+    placed = False
+    for one in existing:
+        if not _superseded(one):
+            out.append(one)
+        elif not placed:
+            out.append(entry)
+            placed = True
+    if not placed:
+        out.append(entry)
+    return out
+
+
+def _toml_string(value: str) -> str:
+    """Quote `value` as a TOML basic string."""
+    parts: list[str] = []
+    for ch in value:
+        escaped = _TOML_ESCAPES.get(ch)
+        if escaped is not None:
+            parts.append(escaped)
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            parts.append(f"\\u{ord(ch):04x}")
+        else:
+            parts.append(ch)
+    return '"' + "".join(parts) + '"'
+
+
+def format_answers(
+    answers: Sequence[HumanAnswer], where: str
+) -> tuple[str | None, list[str]]:
+    """Serialize `answers` as TOML `[[answer]]` tables and verify round-trip."""
+    sections = [
+        "\n".join(
+            (
+                "[[answer]]",
+                f"role = {_toml_string(entry.role)}",
+                f"at = {_toml_string(entry.at)}",
+                f"question = {_toml_string(entry.question)}",
+                f"answer = {_toml_string(entry.answer)}",
+            )
+        )
+        for entry in answers
+    ]
+    text = "\n\n".join(sections) + "\n" if sections else ""
+    parsed, problems = read_answers(text, where)
+    if problems:
+        return None, problems
+    if parsed != list(answers):
+        return None, [f"{where}: serialized TOML did not round-trip"]
+    return text, []

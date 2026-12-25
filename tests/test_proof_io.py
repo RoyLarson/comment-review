@@ -27,13 +27,11 @@ from comment_review.flows.proof_io import (
     load_batch,
     load_binder,
     load_copy,
-    load_docket,
     load_proof,
     load_topology,
     load_value,
     repo_root_of,
     save_batch,
-    save_json,
     save_proof,
     save_text,
     save_wire,
@@ -270,41 +268,6 @@ class TestTheOtherArtifacts:
         binder = a_binder_over({"m.py@b1": "# one\n"})
         assert str(binder.root) == binder.read_from["root"]
         assert REPO.exists()
-
-    def test_load_docket_round_trips_and_names_every_failure(self, tmp_path):
-        from helpers import a_docket_over, a_small_real_tree
-
-        from comment_review.docket.docket import Docket
-
-        original = a_docket_over(a_small_real_tree(tmp_path), ["mark.py"])
-        path = tmp_path / "docket.json"
-        save_json(path, original.serialize())
-        docket, why = load_docket(path)
-        assert why == []
-        assert isinstance(docket, Docket)
-        assert docket == original
-
-        missing, why = load_docket(tmp_path / "missing.json")
-        assert missing is None
-        assert len(why) == 1 and "missing.json" in why[0]
-
-        bad_utf8 = tmp_path / "bad-utf8.json"
-        bad_utf8.write_bytes(b"\xff\xfe")
-        got, why = load_docket(bad_utf8)
-        assert got is None
-        assert len(why) == 1 and "bad-utf8.json" in why[0]
-
-        not_obj = tmp_path / "list.json"
-        not_obj.write_text("[]", encoding="utf-8")
-        got, why = load_docket(not_obj)
-        assert got is None
-        assert len(why) == 1 and "docket" in why[0]
-
-        not_docket = tmp_path / "wrong.json"
-        not_docket.write_text('{"other": 1}', encoding="utf-8")
-        got, why = load_docket(not_docket)
-        assert got is None
-        assert why
 
     def test_load_topology_reads_valid_and_reports_read_and_schema_errors(
         self, tmp_path

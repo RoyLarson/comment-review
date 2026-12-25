@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 0 of 7 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -49,3 +49,5 @@ fixture writes happy-path JSON or TOML containers directly.
         > 2026-12-25 Check: ungathered plant invokes mark instead of json.dumps
 - [ ] T6 | Extend smoke_middle to a 4a -> 4c -> 6 set-proof topology
         > 2026-12-25 Check: smoke exercises diff3, sharded turn, set proofs, ruff format
+- [ ] T7 | Gate shipped files against retired container backdoors
+        > 2026-12-25 Check: gate forbids dispositions.json plus docket_of_proof in src/

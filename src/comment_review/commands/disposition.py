@@ -1,102 +1,211 @@
-r"""The `disposition` command: the chief's rulings close a stage's fold.
+r"""The `disposition` command: apply one chief ruling or emit a closed chief copy.
 
-    comment_review disposition --proof P.json --dispositions D.json \\
-        --proof-out final.json [--human answers.toml]
+    comment_review disposition --proof P.json --proof-out P_NEXT.json \
+        [--out CHIEF.json] --address ADDR [--to DEST] \
+        --ruling {taken_in,recast} \
+        [--side ROLE_OR_ORIGINAL] [--prose TEXT_OR_AT_PATH] \
+        --reason TEXT_OR_AT_PATH \
+        [--cite PATH:LINE [--verbatim TEXT] [--ran CMD]]... \
+        [--repo ROOT] [--human H.toml]
 
-The work is `flows.bus`: this loads the proof and the rulings, sends one
-`DispositionsWritten`, prints the events the fold produced, and saves the
-resulting proof.
+    comment_review disposition --proof CLOSED.json --out CHIEF.json [--repo ROOT]
 
-    dispositions.json  a list of rulings in the shape `check --contract`
-                   prints under `chief`, generated from the ruling types.
-
-Every undecided move takes a placement ruling, and its ends take none until
-it has one. A placement ruling moves the paragraph or keeps it, and each end
-is then an ordinary place: one that needs words is carried forward in what
-this writes, for the chief to rule by running this again on that proof.
-
-Nothing survives the chief's ruling unruled. A carried-forward place with no
-ruling is refused by name, with the roles it was put to, and nothing is
-written -- the refusal is the whole answer, so the caller rules and runs
-again. A `recast` of an `f` place asks the human for approval, as a mark
-there does; `--human` is the answers file that carries the approval.
+The work is `flows.bus` and `flows.chief_copy`: each invocation applies one
+ruling while preserving prior rulings on `--proof`. While other carried-forward
+places or open moves remain, `--proof-out` is written, remaining items are
+printed as put to `copy-chief`, `--out` is withheld, and the command exits
+`REREADS` or `ESCALATIONS`. Once the proof closes, `--out` receives the
+synthesized `EditCopy(role="copy-chief")` and the command exits `OK`.
 """
 
 import argparse
 from pathlib import Path
 
 from comment_review.commands.report import (
+    BROKEN,
     OK,
+    SourceAction,
     code_for,
     counted,
+    expand_args,
     human_answers,
     print_report,
     refused,
+    write_chief_copy,
 )
-from comment_review.flows.bus import DispositionsWritten, handle, turn_of
+from comment_review.flows.bus import (
+    RULING_NAMES,
+    RULING_TAKEN_IN,
+    DispositionsWritten,
+    handle,
+    turn_of,
+    unclosed,
+)
+from comment_review.flows.fill import quoted_sources
 from comment_review.flows.proof_io import (
     load_proof,
-    load_value,
+    repo_root_of,
     save_proof,
 )
 
+#: String-valued options whose `@path` values are resolved after `parse_args`.
+_VALUE_FIELDS = ("address", "to", "side", "prose", "reason", "repo")
 
-def main() -> int:
-    """Rule every carried-forward place, close the proof.
 
-    Returns:
-        `UNREADABLE` when a file is not what it says; `BROKEN` when a ruling
-        cannot be applied or a place is left unruled, each named, nothing
-        written; `ASKS_THE_HUMAN` when a recast of an `f` place waits on the
-        human's approval, nothing written; `OK` with the closed proof written;
-        `REREADS` or `ESCALATIONS` with a proof written when a placement ruling
-        leaves its move's ends carried forward, for the chief to rule by
-        running this again on that proof.
-    """
+def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--proof", required=True, help="the master proof as the last fold wrote it"
     )
     ap.add_argument(
-        "--dispositions",
-        required=True,
-        help="the chief's rulings, one per carried-forward place",
+        "--proof-out",
+        help="where to write the updated proof (required when applying a ruling)",
     )
     ap.add_argument(
-        "--proof-out",
-        required=True,
-        help="where to write the closed proof -- every place as the chief left it",
+        "--out",
+        help="where to write EditCopy(role='copy-chief') once the proof closes",
+    )
+    ap.add_argument(
+        "--address", help="the place to rule on, or a move's origin address"
+    )
+    ap.add_argument("--to", help="a move's destination address (placement ruling)")
+    ap.add_argument(
+        "--ruling",
+        choices=RULING_NAMES,
+        help="the chief's ruling at --address",
+    )
+    ap.add_argument("--side", help="side to take in (role id or 'original')")
+    ap.add_argument("--prose", help="recast prose, or @path (empty drops paragraph)")
+    ap.add_argument("--reason", help="why, in prose, or @path")
+    ap.add_argument(
+        "--cite",
+        dest="sources",
+        action=SourceAction,
+        metavar="PATH:LINE",
+        help="one source for a recast",
+    )
+    ap.add_argument(
+        "--verbatim",
+        dest="sources",
+        action=SourceAction,
+        help="the text at the last --cite",
+    )
+    ap.add_argument(
+        "--ran",
+        dest="sources",
+        action=SourceAction,
+        help="the command that settled it",
+    )
+    ap.add_argument(
+        "--repo",
+        help="checkout a --cite or chief copy resolves against "
+        "(default: the proof's own read_from.root)",
     )
     ap.add_argument(
         "--human",
         metavar="PATH",
         help="the human's answers file, TOML, one [[answer]] per question",
     )
+    return ap
+
+
+def _validate_args(ap: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if not args.address:
+        stray = any(
+            getattr(args, key) is not None
+            for key in ("to", "ruling", "side", "prose", "reason")
+        ) or bool(args.sources)
+        if stray:
+            ap.error("ruling flags require --address")
+        if not args.out:
+            ap.error(
+                "pass --address to apply a ruling, or --out for a closed"
+                " copy-chief edit copy"
+            )
+        return
+    if not args.proof_out:
+        ap.error("--proof-out is required when applying a ruling")
+    if not args.ruling or args.reason is None:
+        ap.error("--address requires --ruling and --reason")
+    if args.ruling == RULING_TAKEN_IN:
+        if args.side is None:
+            ap.error("taken_in requires --side")
+        if args.prose is not None or args.sources:
+            ap.error("taken_in takes neither --prose nor --cite")
+        return
+    if args.side is not None:
+        ap.error("recast takes no --side")
+    if args.prose is None:
+        ap.error("recast requires --prose")
+
+
+def _ruling_entry(
+    args: argparse.Namespace, root: Path | None
+) -> tuple[dict | None, int]:
+    entry: dict = {
+        "address": args.address,
+        "answer": args.ruling,
+        "reason": args.reason,
+        "to": args.to or "",
+    }
+    if args.ruling == RULING_TAKEN_IN:
+        entry["side"] = args.side
+        return entry, OK
+    entry["prose"] = args.prose
+    if args.sources:
+        quoted, why = quoted_sources(root, args.sources)
+        if why or quoted is None:
+            for line in why:
+                print(line)
+            return None, BROKEN
+        entry["sources"] = quoted
+    return entry, OK
+
+
+def main() -> int:
+    """Apply one chief ruling incrementally, or emit the closed chief edit copy."""
+    ap = _build_parser()
     args = ap.parse_args()
+    why = expand_args(args, _VALUE_FIELDS)
+    if why:
+        return refused(why)
+    _validate_args(ap, args)
 
     proof, why = load_proof(Path(args.proof))
     if proof is None:
         return refused(why)
-    rulings, why = load_value(Path(args.dispositions))
-    if why:
-        return refused(why)
-    # The shape of the file is this command's and the shape of a ruling is the
-    # table's: a list of objects is what the flag promises, and what each
-    # object owes is its ruling type's own read, which the fold
-    # reports.
-    if not isinstance(rulings, list) or not all(isinstance(r, dict) for r in rulings):
-        return refused([f"{args.dispositions}: the dispositions are a list of objects"])
     human, why = human_answers(args.human)
     if why:
         return refused(why)
+    root = repo_root_of(args.repo, (proof.read_from,))
 
-    out, result = handle(DispositionsWritten(proof, rulings, human))
+    if not args.address:
+        if unclosed(proof):
+            out, _ = handle(DispositionsWritten(proof, [], human, root=root))
+            print_report(out)
+            return code_for(out)
+        err = write_chief_copy(args.out, proof, root)
+        if err is not None:
+            return err
+        if args.proof_out:
+            save_proof(Path(args.proof_out), proof)
+        return OK
+
+    entry, status = _ruling_entry(args, root)
+    if entry is None:
+        return status
+
+    out, result = handle(DispositionsWritten(proof, [entry], human, root=root))
     print_report(out)
     if result is None:
         return code_for(out)
 
-    save_proof(Path(args.proof_out), result.proof)
     code = code_for(out)
+    if code == OK and args.out:
+        err = write_chief_copy(args.out, result.proof, root)
+        if err is not None:
+            return err
+    save_proof(Path(args.proof_out), result.proof)
     turn, held = turn_of(result.proof), counted(result.proof.places)
     if code == OK:
         print(f"{args.proof_out}: the proof closed at turn {turn} -- {held}")

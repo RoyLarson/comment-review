@@ -1,7 +1,5 @@
 """Sets a page as text, in memory, top to bottom.
 
-    python -m comment_review compositor <paths...>  # check the round trip
-
 !! A compositor sets type. Two roles, two sets of rules:
 the galley rules on what a paragraph should say, and this puts the page
 together.
@@ -19,8 +17,7 @@ original.
 For a supplied, unchanged `Page`, `set_page(page) == page.text`, byte for byte,
 except where it normalises a comment between a declaration and the docstring
 inside it (see `_set`). `identity` checks that round trip byte for byte;
-`lossless` checks only that no line is lost or invented, and the `compositor`
-command fails on that one.
+`lossless` checks only that no line is lost or invented.
 ! The code proof answers a different question: `reading.proof`, asked by
 `flows.prove_unchanged`, says whether the executable code survived an edit,
 not whether the model of a page is lossless.
@@ -49,7 +46,7 @@ from pathlib import Path
 from comment_review import constants, exceptions
 from comment_review.binder.page import Page
 from comment_review.machine.repo import write_raw
-from comment_review.reading.addresser import GAP, ON, cue_of
+from comment_review.reading.addresser import COVERS, GAP, ON, cue_of
 from comment_review.reading.series import Kind
 
 
@@ -142,8 +139,9 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
     # because it is in `vacated` the edge it owned is not set -- so what
     # separates X from Y is X's own edge, set before `P`. Add `N` between X and
     # Y: X's edge is set before `N`, and where X owns none and `N` is a `b`
-    # above the last line of code, `adding_a_gap` supplies one; `N` owns no
-    # edge, so it sits directly against Y.
+    # before any non-matter place has set lines, `adding_a_gap` supplies one
+    # (while a closing `b` beyond the last code line takes a trailing blank);
+    # `N` owns no edge, so it sits directly against Y.
     #
     # ! That is the shape real code has: a `b` holding prose sits straight on the
     # code it documents, so a new comment set with no leading before its `c` is
@@ -190,6 +188,7 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
     last_code = max((i for i, c in enumerate(reading) if c.startswith(ON)), default=-1)
     previous = ""
     closing_gap = False
+    before_body = True
     # Where in `out` the leading set since the last line a place set begins,
     # or None when none has been; and whether a vacated place has been passed
     # since it began. Leading that only a vacated place kept from the head or
@@ -219,30 +218,21 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
         if edge and pending is None:
             pending = len(out)
         out.extend(edge)
-        # !! A `b` set into a place that owned no leading takes one: when an
-        # added `b` finds no leading looked up before it, a blank line is set
-        # above it.
+        # !! A `b` added before any non-matter place has set lines takes a
+        # leading blank when no edge already separates it from the head: front
+        # matter and the first gap both sit above the module docstring and the
+        # first statement, so a comment set at line 1 or flush under an `f0`
+        # re-reads as front matter and the `b` loses its address -- see
+        # `Kind.MATTER`. Once any `a`, `b`, or `c` place sets lines, no later
+        # `b` can re-read as front matter, so interior gaps sit without a
+        # leading blank.
         #
-        # ! Why it is needed: front matter and the first gap both sit above the
-        # first statement, so a comment set flush under an `f0` re-reads as part
-        # of that matter run and the `b` loses its address. A blank between them
-        # is what keeps the two places separable -- see `Kind.MATTER`.
-        #
-        # ! It fires at the head of the file too, so a `b0` added to a file with
-        # no front matter opens with a blank line, which a formatter such as
-        # ruff or black removes. Suppressing it there leaves `b0` re-reading as
-        # `f0` -- the defect this rule exists to close.
+        # ! A `b0` added to a file with no front matter or module docstring
+        # opens with a blank line, which a formatter such as ruff or black
+        # removes. Suppressing it there leaves `b0` re-reading as `f0` -- the
+        # defect this rule exists to close.
         adding_a_gap = bool(prose) and cue.startswith(GAP) and cue in absent
-
-        # !! The closing gap is exempt, and the foot is why. Back matter is the
-        # run after the last blank line -- the rule is `reading.matter`'s -- so a
-        # leading above an added closing `b` pushes it into the matter it was
-        # meant to stay clear of: on `SAMPLE`, `b4` with a leading still re-reads
-        # at `f1`, so the blank changes the bytes and not the outcome.
-        # ! A file with no code has no closing gap to exempt: a `b` added under
-        # its matter takes the blank above as well as the one below.
-        under_matter = last_code < 0 and bool(out)
-        if adding_a_gap and pending is None and (at < last_code or under_matter):
+        if adding_a_gap and pending is None and before_body:
             out.append("")
         # !! And at the foot it goes on the other side -- the head's rule in
         # reverse. Matter is the run that starts on line 1 or ends on the last
@@ -268,6 +258,8 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
         # whether or not anything sits beside it.
         if not prose and not beside_code:
             continue
+        if not cue.startswith(COVERS):
+            before_body = False
         if pending == 0 and vacated_since:
             del out[:]
         pending, vacated_since = None, False

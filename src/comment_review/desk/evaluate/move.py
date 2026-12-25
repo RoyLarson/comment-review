@@ -75,7 +75,13 @@ def moves_in(
     return out
 
 
-def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
+def placement_pass(
+    move: Move,
+    places: dict[str, Place],
+    turn: int,
+    *,
+    downstream_readers: bool = False,
+) -> Move:
     """Decide one move's placement from what was filed at its ends and answered.
 
     A mover's filing is its agreement. The roles owed a say are the readers
@@ -94,6 +100,8 @@ def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
         move: the move, its movers and readers from `moves_in`.
         places: the fold's places, where its two ends are read.
         turn: the last turn whose placement answers are applied.
+        downstream_readers: when True, a lone mover settles as agreed because
+            a later non-compaction multi-role stage reads the result.
 
     Returns:
         `move`, decided.
@@ -181,9 +189,11 @@ def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
         owed = set(move.readers) - set(movers) - deferring - accepted - withdrawn
         move.owed = tuple(sorted(owed))
         # A move no role but its one mover read is put to the chief, owed to
-        # no role.
-        unread = len(movers) == 1 and not (
-            set(move.readers) - set(movers) - deferring - withdrawn
+        # no role, unless a later multi-role stage reads its result.
+        unread = (
+            len(movers) == 1
+            and not (set(move.readers) - set(movers) - deferring - withdrawn)
+            and not downstream_readers
         )
         move.placement = Placement.OPEN if owed or unread else Placement.AGREED
     if move.disposition is not None:

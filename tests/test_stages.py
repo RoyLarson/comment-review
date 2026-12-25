@@ -45,14 +45,6 @@ def test_the_four_roles_are_a_closed_set_independent_of_any_topology():
     ]
 
 
-def test_distribute_draws_its_choices_from_the_enum_not_from_a_schedule():
-    import comment_review.commands.distribute as distribute_cmd
-
-    source = Path(distribute_cmd.__file__).read_text(encoding="utf-8")
-    assert "STAGES" not in source, "a run's topology must not decide valid role names"
-    assert "ROLES" in source or "Role" in source
-
-
 def test_ownership_context_runs_alone_and_first():
     stages = _stages()
     assert tuple(d.role for d in stages[0].dispatches) == ("ownership-context",)

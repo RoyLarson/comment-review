@@ -367,7 +367,7 @@ def _batch_file(tmp_path, answered_by_role: dict):
         if how == "role-keyed":
             body = {role: slots}
         else:
-            body = [{**slots[0], **how}]
+            body = {role: [{**slots[0], **how}]}
         path = tmp_path / f"answers_{role}.json"
         path.write_text(json.dumps(body), encoding="utf-8")
         paths[role] = str(path)
@@ -522,7 +522,7 @@ class TestABatch:
 
 def _answers_file(tmp_path, role, entries):
     path = tmp_path / f"answers_{role}.json"
-    path.write_text(json.dumps(entries), encoding="utf-8")
+    path.write_text(json.dumps({role: entries}), encoding="utf-8")
     return str(path)
 
 
@@ -701,20 +701,40 @@ def test_a_human_question_alone_in_answers_is_the_roles_part_done(
     assert "1 answered, 0 the fold would refuse, 1 question(s) for the human" in out
 
 
-class TestTheContract:
-    def test_the_contract_prints_as_json_and_exits_zero(self, monkeypatch, capsys):
-        code, out, _ = _run(monkeypatch, capsys, "--contract")
-        assert code == 0
-        got = json.loads(out)
-        assert set(got) == {
-            "stage_4c_mark",
-            "escalation",
-            "composition",
-            "placement",
-            "chief",
-        }
-        assert got["chief"]["answer"] == ["recast", "taken_in"]
-        assert "hold" in got["escalation"]["instruction"]
+class TestStrictEnvelopeAndRemovedContract:
+    @pytest.mark.parametrize(
+        "body",
+        [
+            [{"address": "m.py@b1", "instruction": "hold", "reason": "stands"}],
+            {"address": "m.py@b1", "instruction": "hold", "reason": "stands"},
+            {"other-role": []},
+        ],
+        ids=("bare-list", "lone-object", "wrong-role"),
+    )
+    def test_check_answers_refuses_non_strict_envelopes(
+        self, tmp_path, monkeypatch, capsys, body
+    ):
+        paths = _batch_file(tmp_path, {"block-context": "role-keyed"})
+        bad = tmp_path / "bad_answers.json"
+        bad.write_text(json.dumps(body), encoding="utf-8")
+        code, out, _ = _run(
+            monkeypatch,
+            capsys,
+            "--answers",
+            str(bad),
+            "--sent",
+            paths["sent"],
+            "--role",
+            "block-context",
+        )
+        assert code == command.BROKEN, out
+        assert "block-context" in out
+        assert "unanswered" not in out
+
+    def test_contract_flag_is_rejected_by_argparse(self, monkeypatch, capsys):
+        with pytest.raises(SystemExit) as exited:
+            _run(monkeypatch, capsys, "--contract")
+        assert exited.value.code == 2
 
 
 class TestExactAddressMatching:

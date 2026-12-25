@@ -6,8 +6,6 @@ import sys
 from conftest import SRC, run_command
 from helpers import git_in
 
-from comment_review.commands import compare as compare_command
-from comment_review.commands import compositor as compositor_command
 from comment_review.commands import prove_unchanged as prove_unchanged_command
 from comment_review.commands import referrers as referrers_command
 from comment_review.flows import referrers as referrers_flow
@@ -203,59 +201,6 @@ def test_commands_resolve_relative_paths_against_repo_from_outside_cwd(
     )
     assert code == 0, out
     assert "PROVEN    pkg/mod.py" in out
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        compositor_command,
-        "--repo",
-        str(repo),
-        "pkg/mod.py",
-    )
-    assert code == 0, out
-    assert "1 identical, 0 normalised, 0 LOSSY" in out
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        compare_command,
-        "--original",
-        str(repo),
-        "--revise",
-        str(drafts),
-        "pkg/mod.py",
-    )
-    assert code == 0, out
-    assert "--- pkg/mod.py" in out
-    assert "+# note" in out
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        compare_command,
-        "--original",
-        str(repo),
-        "--revise",
-        str(drafts),
-        str(repo / "pkg" / "mod.py"),
-    )
-    assert code == 0, out
-    assert "--- pkg/mod.py" in out
-    assert "+# note" in out
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        compare_command,
-        "--original",
-        str(repo),
-        "--revise",
-        str(drafts),
-        "../outside/x.py",
-        with_stderr=True,
-    )
-    assert code == 0, out
-    assert "NOT COMPARED ../outside/x.py: outside --original" in out
 
     proc = subprocess.run(
         [

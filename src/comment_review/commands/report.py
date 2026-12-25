@@ -12,16 +12,25 @@ first three. What each code means for one command is in that command's
 Not a command: `__main__.Command` does not name it.
 """
 
+import argparse
 import io
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import TextIO
 
 from comment_review import constants
+from comment_review.flows.answers import shard_batches
+from comment_review.flows.chief_copy import synthesize_chief_copy
+from comment_review.flows.fill import read_at_value
 from comment_review.flows.human import HumanAnswer
-from comment_review.flows.proof_io import load_answers, save_batch, save_text
+from comment_review.flows.proof_io import (
+    load_answers,
+    save_batch,
+    save_json,
+    save_text,
+)
 from comment_review.flows.report import (
     FoldOutcome,
     advised_lines,
@@ -29,6 +38,7 @@ from comment_review.flows.report import (
     fold_outcome,
 )
 from comment_review.flows.report import counted as counted
+from comment_review.flows.transcribe import CannotAdmit, CannotTranscribe
 
 #: Exit codes.
 OK = 0
@@ -51,6 +61,73 @@ def _safe_print(line: str, *, file: TextIO | None = None) -> None:
     print(line, file=file)
 
 
+class SourceAction(argparse.Action):
+    """`--cite` opens a source; `--verbatim` and `--ran` land on the last one."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values,
+        option_string: str | None = None,
+    ) -> None:
+        """Append a `--cite` entry or attach `--verbatim`/`--ran` to it."""
+        sources = getattr(namespace, self.dest, None) or []
+        if option_string == "--cite":
+            sources.append({"cite": values})
+        elif not sources:
+            parser.error(f"{option_string} needs a --cite before it")
+        else:
+            sources[-1][str(option_string).lstrip("-")] = values
+        setattr(namespace, self.dest, sources)
+
+
+def expand_args(args: argparse.Namespace, value_fields: Sequence[str]) -> list[str]:
+    """Resolve `@path` values on `value_fields` and `args.sources`."""
+    problems: list[str] = []
+
+    def resolve(value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        text, why = read_at_value(value)
+        if text is None:
+            problems.append(why)
+        return text
+
+    for field in value_fields:
+        text = resolve(getattr(args, field))
+        if text is not None:
+            setattr(args, field, text)
+    for source in getattr(args, "sources", None) or ():
+        for key, value in source.items():
+            text = resolve(value)
+            if text is not None:
+                source[key] = text
+    return problems
+
+
+def write_chief_copy(out_path: str | None, proof, root: Path | None) -> int | None:
+    """Synthesize and save `EditCopy(role='copy-chief')` to `out_path` if given.
+
+    Returns None on success or when `out_path` is unset, else an exit code.
+    """
+    if not out_path:
+        return None
+    if root is None:
+        return refused([f"{out_path}: no checkout root to synthesize chief copy"])
+    try:
+        chief = synthesize_chief_copy(proof, root)
+    except CannotAdmit as unread:
+        return refused(list(unread.reasons))
+    except CannotTranscribe as stopped:
+        for line in stopped.reasons:
+            _safe_print(line)
+        return BROKEN
+    save_json(Path(out_path), chief.serialize())
+    print(f"{out_path}: the copy chief's edit copy")
+    return None
+
+
 def refused(why: list[str]) -> int:
     """A file that is not what it says: every reason on stderr, `UNREADABLE`."""
     for line in why:
@@ -71,17 +148,27 @@ def run_with_out(out_path: str | None, fn: Callable[[], int]) -> int:
 
 
 def save_next_batch(
-    out_path: str | None, batch: dict[str, list[dict]] | None, next_turn: int
+    out_path: str | None,
+    batch: dict[str, list[dict]] | None,
+    next_turn: int,
+    edit_copies: Sequence = (),
 ) -> None:
-    """Write `batch` when `out_path` is set and `batch` is non-empty, then report."""
+    """Write `batch` and any per-shard turn batches when non-empty, then report."""
     # Nothing carried forward is no batch rather than an empty one: a file
     # holding `{}` would be handed to roles as a turn with nothing in it.
-    if out_path and batch:
-        save_batch(Path(out_path), batch)
-        sizes = ", ".join(
-            f"{role} {len(slots)}" for role, slots in sorted(batch.items())
+    if not out_path or not batch:
+        return
+    base = Path(out_path)
+    save_batch(base, batch)
+    sizes = ", ".join(f"{role} {len(slots)}" for role, slots in sorted(batch.items()))
+    print(f"{out_path}: turn {next_turn}'s batch -- {sizes}")
+    for role, idx, total, shard_slots in shard_batches(batch, edit_copies):
+        shard_path = base.parent / f"{base.stem}_{role}_{idx}{base.suffix}"
+        save_batch(shard_path, {role: shard_slots})
+        print(
+            f"{shard_path}: turn {next_turn}'s shard {idx}/{total}"
+            f" for {role} -- {len(shard_slots)} slot(s)"
         )
-        print(f"{out_path}: turn {next_turn}'s batch -- {sizes}")
 
 
 def human_answers(path: str | None) -> tuple[tuple[HumanAnswer, ...], list[str]]:

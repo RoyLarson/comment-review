@@ -11,8 +11,11 @@ Stages 4-6 operate on binders, edit copies, and other JSON or in-memory records.
 They do not read or modify source pages. Source pages are opened only by
 gather and the write chain.
 
-The middle takes a binder and the returned `edit_copy`s and produces the copy
-chief's `edit_copy` and, downstream, a docket.
+The middle takes a binder and the returned `edit_copy`s, folds them into a
+master proof, and synthesizes `EditCopy(role="copy-chief")`. The write end
+transcribes that chief `edit_copy` through `flows.transcribe.transcribe_copy`
+into a docket, and `stage close --chief` builds each stage's set proof under
+`<run-dir>/proof_<stage>/`.
 
 So nothing in the middle asks whether a page changed. No drift check, at any granularity: a
 `raw_text` comparison and a `sha` comparison are the same question, and the middle has no stake in

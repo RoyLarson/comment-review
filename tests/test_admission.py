@@ -127,8 +127,8 @@ def _proof_copy(tmp_path, monkeypatch, capsys, files):
         files["copy"],
         "--repo",
         str(tmp_path / "repo"),
-        "--to-docket",
-        str(tmp_path / "docket.json"),
+        "--out",
+        str(tmp_path / "out"),
     )
 
 
@@ -360,8 +360,8 @@ def test_proof_copy_exits_two_on_stderr_for_a_page_identity_that_will_not_admit(
             files["copy"],
             "--repo",
             str(tmp_path / "repo"),
-            "--to-docket",
-            str(tmp_path / "docket.json"),
+            "--out",
+            str(tmp_path / "out"),
         ],
     )
     code = proof.main()
@@ -369,7 +369,7 @@ def test_proof_copy_exits_two_on_stderr_for_a_page_identity_that_will_not_admit(
     assert code == 2, printed
     assert printed.out == "", printed.out
     assert "regather" in printed.err and "block-context" in printed.err
-    assert not (tmp_path / "docket.json").exists()
+    assert not (tmp_path / "out").exists()
 
 
 @pytest.mark.parametrize("withdrawing", [False, True])

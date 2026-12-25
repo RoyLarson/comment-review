@@ -172,7 +172,9 @@ def test_check_answers_asks_for_a_rewriting_answer_at_an_f_place(
     sent.write_text(json.dumps(batch), encoding="utf-8")
     role = "function-context"
     answers = tmp_path / "answers.json"
-    answers.write_text(json.dumps(_turn_answers("stated")[role]), encoding="utf-8")
+    answers.write_text(
+        json.dumps({role: _turn_answers("stated")[role]}), encoding="utf-8"
+    )
     args = ("--answers", str(answers), "--sent", str(sent), "--role", role)
     code, out = run_command(
         monkeypatch, capsys, check_command, *args, "--repo", str(root)
@@ -270,13 +272,17 @@ def test_the_disposition_command_takes_the_approval_with_human(
     [(_, _, asked)] = _asked(paused)
     proof = tmp_path / "proof.json"
     save_proof(proof, settled)
-    rulings = tmp_path / "rulings.json"
-    rulings.write_text(json.dumps([RULING]), encoding="utf-8")
     flags = [
         "--proof",
         str(proof),
-        "--dispositions",
-        str(rulings),
+        "--address",
+        RULING["address"],
+        "--ruling",
+        RULING["answer"],
+        "--prose",
+        RULING["prose"],
+        "--reason",
+        RULING["reason"],
         "--proof-out",
         str(tmp_path / "final.json"),
     ]

@@ -19,7 +19,6 @@ from comment_review import differences
 from comment_review.binder.page import Page
 from comment_review.desk.evaluate.passes import proposing
 from comment_review.desk.marks.table import INSTRUCTIONS
-from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Docket
 from comment_review.flows.human import HumanQuery
@@ -34,9 +33,9 @@ from comment_review.reading.diagnostics import ReadFailure
 
 
 class StageView(NamedTuple):
-    """One accepted stage proof and the paths and readings its docket used."""
+    """One accepted stage chief copy's folded places and the paths/readings used."""
 
-    proof: MasterProof
+    places: tuple[Place, ...]
     only: tuple[str, ...] | None
     paths: dict[str, str]
     readings: dict[str, ReadingContext | None]
@@ -80,13 +79,6 @@ def _mark_sides(place: Place) -> dict[str, str] | None:
         )
         for i, one in enumerate(here)
     }
-
-
-def _composed_sides(place: Place) -> dict[str, str] | None:
-    """Role sides when two or more roles hold sides, else per-mark sides."""
-    if len(place.sides) >= 2:
-        return {role: (text or "") for role, text in place.sides.items()}
-    return _mark_sides(place)
 
 
 def _write_diff_entries(
@@ -196,7 +188,7 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
     readings: dict[str, ReadingContext | None] = {}
 
     for view in views:
-        for place in view.proof.places:
+        for place in view.places:
             if not place.changed:
                 continue
             if view.only is not None and place.address not in view.only:
@@ -212,7 +204,7 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
                 diffs[key] = [place.base, after]
             else:
                 diffs[key][1] = after
-            sides = _composed_sides(place)
+            sides = _mark_sides(place)
             if sides is not None:
                 diff3_by_rel.setdefault(rel, []).append(
                     (place.address, place.base, sides, after)

@@ -27,12 +27,14 @@ what drive them now.
 
 import json
 import subprocess
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from conftest import ROOT, build, cue, run_command
 
+from comment_review import constants, exceptions
 from comment_review.binder.binder import VERSION, Binder, bind
 from comment_review.commands import collate as collate_command
 from comment_review.commands import disposition as disposition_command
@@ -70,8 +72,9 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.move import is_open
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.state import CARRIED
-from comment_review.docket.docket import Docket
+from comment_review.docket.docket import Alteration, Docket, Schedule
 from comment_review.flows.bus import CopiesReturned, handle
+from comment_review.flows.chief_copy import synthesize_chief_copy
 from comment_review.flows.distribute import seed
 from comment_review.flows.fan_out import received_binder_of
 from comment_review.flows.fill import fill
@@ -86,11 +89,15 @@ from comment_review.flows.jacket import (
 )
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import load_proof
+from comment_review.flows.read_diagnostics import LocatedReadFailure
+from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
-from comment_review.flows.transcribe import CannotTranscribe, docket_of_proof
+from comment_review.flows.transcribe import transcribe_copy
 from comment_review.machine.repo import sha256_hex
+from comment_review.reading.context import ReadingContext
 from comment_review.reading.definitions import LanguageDefinition, decode_definition
-from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
+from comment_review.results import compositor
 
 #: `src/comment_review/desk/` -- the source `a_small_real_tree` copies from.
 #: Any package with a handful of ordinary Python files would do; this one was
@@ -172,18 +179,47 @@ def _deserialized(wire: dict) -> Binder:
     return got
 
 
-def _a_docket(wire: dict) -> Docket:
-    """A hand-written docket, through the boundary the write flow reads it at.
+@dataclass(frozen=True)
+class RoundTrip:
+    """The exact input and the text set from its page."""
 
-    ! SAME RULE AS `_deserialized` ABOVE, on the other format: the wire stays
-    hand-written, and the container is derived. A helper that built a `Docket`
-    directly would skip every rule `Docket.deserialize` enforces, so these
-    fixtures could drift out of the shape a real docket must take without
-    anything noticing.
-    """
-    got, problems = Docket.deserialize("a test docket", wire)
-    assert got is not None, problems
-    return got
+    original: str
+    rendered: str
+    reading_context: ReadingContext | None = None
+
+
+def round_trip(path: Path) -> RoundTrip | ReadFailure:
+    """Set one snapshot, retaining known context for expected refusals."""
+    context = context_for(path)
+    if isinstance(context, ReadFailure):
+        return LocatedReadFailure(context.diagnostics, path.as_posix(), None, None)
+    source = source_of(path)
+    if isinstance(source, ReadFailure):
+        return LocatedReadFailure(source.diagnostics, path.as_posix(), None, None)
+    page = page_of(path, source=source, reading_context=context)
+    if isinstance(page, ReadFailure):
+        return page
+    try:
+        rendered = compositor.set_page(page)
+    except exceptions.Refused as error:
+        return LocatedReadFailure(
+            (ReadDiagnostic(ReadStage.PLACE, "unsupported-placement", str(error)),),
+            path.as_posix(),
+            page.reading.language,
+            source.text,
+        )
+    return RoundTrip(source.text, rendered, context)
+
+
+def classify(result: RoundTrip) -> tuple[str, str | None]:
+    """Classify one round trip as `lossy`, `identical`, or `moved` with detail."""
+    gone = compositor.lossless(result.original, result.rendered)
+    if gone is not None:
+        return "lossy", gone
+    why = compositor.identity(result.original, result.rendered)
+    if why is None:
+        return "identical", None
+    return "moved", why
 
 
 def _row(cue: str, text: str) -> dict:
@@ -236,14 +272,14 @@ def a_docket_over(repo: Path, names: list[str]) -> Docket:
         names: file BASENAMES to alter one comment in each of.
 
     Returns:
-        A deserialized `Docket`.
+        An in-memory `Docket`.
 
     Raises:
         AssertionError: a name has no filled `b` row to alter.
     """
     binder = binder_of(repo)
     remaining = set(names)
-    pages = []
+    schedules = []
     for page in binder.pages:
         if Path(page.path).name not in remaining:
             continue
@@ -257,24 +293,24 @@ def a_docket_over(repo: Path, names: list[str]) -> Docket:
         )
         if found is None:
             continue
-        pages.append(
-            {
-                "path": page.path,
-                "sha": page.sha,
-                "reading": page.serialize()["reading"],
-                "alterations": [
-                    {
-                        "cue": cue(found),
-                        "text": "# revised by a_docket_over",
-                        "anchor": found.anchor,
-                    }
-                ],
-            }
+        schedules.append(
+            Schedule(
+                path=page.path,
+                sha=page.sha,
+                reading=page.reading,
+                alterations=(
+                    Alteration(
+                        cue=cue(found),
+                        text="# revised by a_docket_over",
+                        anchor=found.anchor,
+                    ),
+                ),
+            )
         )
         remaining.discard(Path(page.path).name)
     if remaining:
         raise AssertionError(f"no filled 'b' row found for {sorted(remaining)}")
-    return _a_docket({"pages": pages})
+    return Docket(schedules=tuple(schedules))
 
 
 def a_docket_whose_claim_is_not_in_the_page(repo: Path, name: str) -> Docket:
@@ -290,7 +326,7 @@ def a_docket_whose_claim_is_not_in_the_page(repo: Path, name: str) -> Docket:
         name: the file basename to build the (unreachable) alteration over.
 
     Returns:
-        A deserialized `Docket`.
+        An in-memory `Docket`.
 
     Raises:
         AssertionError: no page in `repo` has this basename.
@@ -298,23 +334,21 @@ def a_docket_whose_claim_is_not_in_the_page(repo: Path, name: str) -> Docket:
     binder = binder_of(repo)
     for page in binder.pages:
         if Path(page.path).name == name:
-            return _a_docket(
-                {
-                    "pages": [
-                        {
-                            "path": page.path,
-                            "sha": page.sha,
-                            "reading": page.serialize()["reading"],
-                            "alterations": [
-                                {
-                                    "cue": "zzz9999",
-                                    "text": "# never reaches the page",
-                                    "anchor": page.paragraphs[0].anchor,
-                                }
-                            ],
-                        }
-                    ]
-                }
+            return Docket(
+                schedules=(
+                    Schedule(
+                        path=page.path,
+                        sha=page.sha,
+                        reading=page.reading,
+                        alterations=(
+                            Alteration(
+                                cue="zzz9999",
+                                text="# never reaches the page",
+                                anchor=page.paragraphs[0].anchor,
+                            ),
+                        ),
+                    ),
+                )
             )
     raise AssertionError(f"no page named {name!r} in {repo}")
 
@@ -333,7 +367,7 @@ def a_docket_that_rewrites(repo: Path, name: str) -> Docket:
         name: the file basename to alter one comment in.
 
     Returns:
-        A deserialized `Docket`.
+        An in-memory `Docket`.
 
     Raises:
         AssertionError: `name` has no filled `b` row to alter.
@@ -1276,26 +1310,6 @@ def a_jacket_naming(
     return ["--jacket", str(jacket), "--stage", stage]
 
 
-def proof_to_docket(proof: Path, repo: Path, docket: Path) -> list[str]:
-    """Write the docket `flows.transcribe.docket_of_proof` makes of `proof`.
-
-    The transcription `stage open` and `proof --jacket` run on a closed
-    proof, stopped at the docket, so `proof --from-docket` can set it.
-
-    Returns:
-        `[]` once `docket` is written, or every reason the proof was refused.
-    """
-    held, why = load_proof(proof)
-    if held is None:
-        return why
-    try:
-        made = docket_of_proof(held, repo)
-    except CannotTranscribe as refused:
-        return list(refused.reasons)
-    docket.write_text(json.dumps(made.serialize(), indent=2), encoding="utf-8")
-    return []
-
-
 def git_in(repo: Path, *args: str) -> str:
     """`git -C repo` with a fixed author, its stdout stripped."""
     return subprocess.run(
@@ -1317,24 +1331,28 @@ def git_in(repo: Path, *args: str) -> str:
 
 
 def a_closed_run(repo: Path, proof: Path) -> Path:
-    """A jacket whose one stage closed on `proof`, over `repo`, for `proof --jacket`.
-
-    `repo` is made a git checkout and committed, since the replay builds its
-    tree from the jacket's commit; the manuscript is the proof's pages as
-    `repo` holds them. The stage is the proof's own. The run dir is beside
-    the proof.
-
-    Returns:
-        The jacket's path.
-    """
+    """A jacket whose one stage closed on `proof` (synthesized if MasterProof)."""
     # The project's own checkout is never committed to.
     assert not repo.resolve().is_relative_to(ROOT), repo
     wire = json.loads(proof.read_text(encoding="utf-8"))
-    stage = wire["stage"]
-    scope = sorted(
-        {sheet["path"] for copy in wire["edit_copies"] for sheet in copy["sheets"]}
-        | set(wire.get("page_shas", {}))
-    ) or ["m.py"]
+    if "edit_copies" in wire:
+        loaded, why = load_proof(proof)
+        assert loaded is not None, why
+        chief_copy = synthesize_chief_copy(loaded, repo)
+        chief_path = proof.with_name(f"{proof.stem}_chief.json")
+        chief_path.write_text(
+            json.dumps(chief_copy.serialize(), indent=2), encoding="utf-8"
+        )
+        target = chief_path
+        stage = loaded.stage
+        scope = sorted(
+            {sheet["path"] for copy in wire["edit_copies"] for sheet in copy["sheets"]}
+            | set(wire.get("page_shas", {}))
+        ) or ["m.py"]
+    else:
+        target = proof
+        stage = wire["stage"]
+        scope = sorted({sheet["path"] for sheet in wire["sheets"]}) or ["m.py"]
     if not (repo / ".git").exists():
         git_in(repo, "init", "-q")
         git_in(repo, "config", "core.autocrlf", "false")
@@ -1353,10 +1371,17 @@ def a_closed_run(repo: Path, proof: Path) -> Path:
         stored_path(repo, jacket),
         "binder.json",
         (),
-        Closed(stored_path(proof, jacket), sha256_hex(proof.read_bytes())),
+        Closed(stored_path(target, jacket), sha256_hex(target.read_bytes())),
     )
     save_jacket(jacket, Jacket(ref, tuple(scope), topology, {stage: entry}))
     return jacket
+
+
+def chief_docket_of(
+    proof: MasterProof, repo: Path, *, only: tuple[str, ...] | None = None
+):
+    """Synthesize `EditCopy(role='copy-chief')` from `proof` and transcribe it."""
+    return transcribe_copy(synthesize_chief_copy(proof, repo), repo, only=only).docket
 
 
 def answer(tmp_path, n: int, role: str, address: str, **fields) -> str:
@@ -1371,7 +1396,7 @@ def answer(tmp_path, n: int, role: str, address: str, **fields) -> str:
     path = tmp_path / f"answers{n}_{role}.json"
     owed = fields.get("instruction") in ("clean", "patch")
     entry = {**({"sources": a_source()} if owed else {}), **slot, **fields}
-    path.write_text(json.dumps([entry]), encoding="utf-8")
+    path.write_text(json.dumps({role: [entry]}), encoding="utf-8")
     return f"{role}={path}"
 
 
@@ -1418,22 +1443,75 @@ def held_open(
     assert code == report.ESCALATIONS, out
 
 
+def _disposition_argv(
+    tmp_path: Path, src: Path, dst: Path, chief_out: Path, ruling: dict, idx: int
+) -> list[str]:
+    argv = ["--proof", str(src), "--proof-out", str(dst), "--out", str(chief_out)]
+    if "address" in ruling:
+        argv += ["--address", str(ruling["address"])]
+    if ruling.get("to"):
+        argv += ["--to", str(ruling["to"])]
+    if "answer" in ruling:
+        argv += ["--ruling", str(ruling["answer"])]
+    if "side" in ruling and ruling["side"] != "":
+        argv += ["--side", str(ruling["side"])]
+    if "prose" in ruling:
+        prose_text = str(ruling["prose"])
+        if constants.holds_surrogate(prose_text):
+            argv += ["--prose", prose_text]
+        else:
+            prose_file = tmp_path / f"_disp_prose_{idx}.txt"
+            prose_file.write_text(prose_text + "\n", encoding="utf-8", newline="")
+            argv += ["--prose", f"@{prose_file}"]
+    if "reason" in ruling:
+        reason_text = str(ruling["reason"])
+        if constants.holds_surrogate(reason_text):
+            argv += ["--reason", reason_text]
+        else:
+            reason_file = tmp_path / f"_disp_reason_{idx}.txt"
+            reason_file.write_text(reason_text + "\n", encoding="utf-8", newline="")
+            argv += ["--reason", f"@{reason_file}"]
+    for source in ruling.get("sources") or ():
+        argv += ["--cite", str(source["cite"])]
+        if "verbatim" in source:
+            argv += ["--verbatim", str(source["verbatim"])]
+        if "ran" in source:
+            argv += ["--ran", str(source["ran"])]
+    return argv
+
+
 def disposition(
-    tmp_path, monkeypatch, capsys, rulings: object, proof: str = "proof1.json"
+    tmp_path, monkeypatch, capsys, rulings: list[dict], proof: str = "proof1.json"
 ) -> tuple[int, str]:
-    """`disposition` over `proof`: final.json out."""
-    (tmp_path / "dispositions.json").write_text(json.dumps(rulings), encoding="utf-8")
-    return run_command(
-        monkeypatch,
-        capsys,
-        disposition_command,
-        "--proof",
-        str(tmp_path / proof),
-        "--dispositions",
-        str(tmp_path / "dispositions.json"),
-        "--proof-out",
-        str(tmp_path / "final.json"),
-    )
+    """Run CLI `disposition` sequentially for each ruling; write `final.json`."""
+    chief_out = tmp_path / "final_chief.json"
+    if not rulings:
+        return run_command(
+            monkeypatch,
+            capsys,
+            disposition_command,
+            "--proof",
+            str(tmp_path / proof),
+            "--proof-out",
+            str(tmp_path / "final.json"),
+            "--out",
+            str(chief_out),
+        )
+    parts: list[str] = []
+    code = report.OK
+    for idx, ruling in enumerate(rulings):
+        src = tmp_path / proof if idx == 0 else tmp_path / f"_disp_step_{idx}.json"
+        dst = (
+            tmp_path / "final.json"
+            if idx == len(rulings) - 1
+            else tmp_path / f"_disp_step_{idx + 1}.json"
+        )
+        argv = _disposition_argv(tmp_path, src, dst, chief_out, ruling, idx)
+        code, out = run_command(monkeypatch, capsys, disposition_command, *argv)
+        parts.append(out)
+        if code not in (report.OK, report.REREADS, report.ESCALATIONS):
+            return code, "\n".join(parts)
+    return code, "\n".join(parts)
 
 
 def taken_in_as_filed(

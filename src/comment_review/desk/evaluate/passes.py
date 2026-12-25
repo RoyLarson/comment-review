@@ -5,8 +5,12 @@
 `flows.fill` also asks, so `mark` refuses what the fold would.
 """
 
+import re
+from collections.abc import Callable
+from pathlib import Path
 from typing import assert_never
 
+from comment_review import constants
 from comment_review.desk.answers.table import (
     ANSWERS,
     SideAnswerRow,
@@ -22,14 +26,31 @@ from comment_review.desk.evaluate.move import (
     keep_movers,
     placement_pass,
 )
+from comment_review.desk.marks.rules import comment_at
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import QueryAnswer, Question, Rewrite
+from comment_review.desk.proof.answer import (
+    AgreeAnswer,
+    QueryAnswer,
+    Question,
+    Rewrite,
+)
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL
-from comment_review.desk.proof.mark import Touch
+from comment_review.desk.proof.mark import MoveMark, Touch, filled
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import CARRIED, State
 from comment_review.differences import CannotCompose, compose
+from comment_review.reading.addresser import cue_of
+from comment_review.reading.comment import CommentSpan, Fragment
+from comment_review.reading.definitions import LanguageDefinition
+from comment_review.reading.docstring import Docstring, first_literal
+from comment_review.reading.language import (
+    INSTALLED_REGISTRY,
+    documents_in_literals,
+    line_comment_marker,
+)
+from comment_review.reading.rust.scanner import comment_scanner
+from comment_review.reading.series import Series
 
 
 def proposing(filed: list[Filed]) -> list[Filed]:
@@ -256,7 +277,7 @@ def _anchor_reasons(place: Place) -> list[str]:
     ]
 
 
-def marks_pass(place: Place) -> Place:
+def marks_pass(place: Place, *, downstream_readers: bool = False) -> Place:
     """The place's state from the marks filed there, and what to advise on them.
 
     The notes are collected first and kept whatever the state turns out to
@@ -267,6 +288,7 @@ def marks_pass(place: Place) -> Place:
 
     Args:
         place: the place to evaluate.
+        downstream_readers: when True, a lone non-drop change settles as stands.
     """
     place.notes = tuple(
         f"{one.role}: {note}"
@@ -295,10 +317,10 @@ def marks_pass(place: Place) -> Place:
         role: text if text is not None else place.base
         for role, text in proposals.items()
     }
-    return _from_sides(place, sides)
+    return _from_sides(place, sides, downstream_readers=downstream_readers)
 
 
-def answers_pass(place: Place, turn: int) -> Place:
+def answers_pass(place: Place, turn: int, *, downstream_readers: bool = False) -> Place:
     """Narrow a carried-forward place by the roles' answers at `turn`.
 
     A human-query answer refuses the place before any side is reduced.
@@ -310,6 +332,7 @@ def answers_pass(place: Place, turn: int) -> Place:
     Args:
         place: the place, carrying what the marks pass left and the answers.
         turn: which turn's answers to apply.
+        downstream_readers: when True, a lone non-drop change settles as stands.
     """
     human = tuple(
         f"{role}: human query must be replaced before folding: {answer.reason}"
@@ -324,8 +347,12 @@ def answers_pass(place: Place, turn: int) -> Place:
         )
     if place.state not in CARRIED:
         return place
+    turn_answers = place.answers.get(turn, {})
+    if not turn_answers and not place.owed:
+        return place
+    prior_sides = dict(place.sides)
     sides = dict(place.sides)
-    for role, answer in place.answers.get(turn, {}).items():
+    for role, answer in turn_answers.items():
         row = ANSWERS.get((answer.question, answer.name))
         if row is None:
             return _set(
@@ -361,6 +388,20 @@ def answers_pass(place: Place, turn: int) -> Place:
                         reasons=(f"{role}: acceptance requires composed text",),
                     )
                 sides[role] = place.text
+            case SideEffect.ADOPTS:
+                if not isinstance(answer, AgreeAnswer) or not filled(answer.side):
+                    return _set(
+                        place,
+                        State.REFUSED,
+                        reasons=(f"{role}: adoption requires AgreeAnswer with side",),
+                    )
+                if answer.side not in prior_sides:
+                    return _set(
+                        place,
+                        State.REFUSED,
+                        reasons=(f"{role}: {answer.side!r} proposed no side here",),
+                    )
+                sides[role] = prior_sides[answer.side]
             case SideEffect.HUMAN_QUERY:
                 return _set(
                     place,
@@ -372,7 +413,15 @@ def answers_pass(place: Place, turn: int) -> Place:
                 )
             case _:
                 assert_never(effect)
-    return _from_sides(place, sides, turn)
+    if not sides and any(text != place.base for text in prior_sides.values()):
+        return _set(
+            place,
+            State.CONTESTED,
+            sides=prior_sides,
+            question=Question.ESCALATION,
+            owed=(),
+        )
+    return _from_sides(place, sides, turn, downstream_readers=downstream_readers)
 
 
 def dispositions_pass(place: Place) -> Place:
@@ -417,7 +466,11 @@ def dispositions_pass(place: Place) -> Place:
 
 
 def decide(
-    places: dict[str, Place], moves: "dict[str, Move] | None" = None, turn: int = 0
+    places: dict[str, Place],
+    moves: "dict[str, Move] | None" = None,
+    turn: int = 0,
+    *,
+    downstream_readers: bool = False,
 ) -> dict[str, Place]:
     """Every move's placement, then every place, in the one order they run in.
 
@@ -438,18 +491,20 @@ def decide(
         moves: key -> move, from `desk.evaluate.move.moves_in`. Mutated.
             None from the tests alone; `desk.work.fold.Fold.run` passes its dict.
         turn: the turn to decide at -- every answer up to it is applied.
+        downstream_readers: when True, a lone non-drop change or lone move
+            settles when a later non-compaction multi-role stage reads it.
 
     Returns:
         `places`, decided.
     """
     moves = {} if moves is None else moves
     for move in moves.values():
-        placement_pass(move, places, turn)
+        placement_pass(move, places, turn, downstream_readers=downstream_readers)
         decide_ends(move, places)
     for place in places.values():
-        marks_pass(place)
+        marks_pass(place, downstream_readers=downstream_readers)
         for t in range(1, turn + 1):
-            answers_pass(place, t)
+            answers_pass(place, t, downstream_readers=downstream_readers)
     for move in moves.values():
         keep_movers(move, places, turn)
         cover_ends(move, places)
@@ -461,50 +516,367 @@ def decide(
     return places
 
 
-def _from_sides(place: Place, sides: dict[str, str], turn: int = 0) -> Place:
+_WRAP_WIDTH = 88
+_LITERAL_OPEN = re.compile(r"(?i)[rub]*(\"\"\"|'''|\"|')")
+_DOC_STAR = re.compile(r"^\s*\*(?:[ \t]+|$)")
+_SECTION_SPLIT = re.compile(r"\n\s*\n")
+_STRUCTURAL_START = re.compile(r"^(?:[-*+][ \t]|\d+[.)][ \t]|>>>|\.\.\.|```|~~~|\|)")
+_NAME_ENTRY = re.compile(r"^[A-Za-z_][\w.]*(?:\s*\([^)]*\))?\s*:")
+_FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+
+
+def _starts_new_run(
+    has_runs: bool,
+    prev_stripped: str,
+    prev_verbatim: bool,
+    prev_name_indent: int | None,
+    in_fence: str | None,
+    in_doctest: bool,
+    is_verbatim: bool,
+    stripped: str,
+    indent: int,
+) -> bool:
+    """Whether `stripped` opens a new structural prose run."""
+    if not has_runs or prev_stripped.endswith(":"):
+        return True
+    if prev_verbatim or is_verbatim or in_fence is not None or in_doctest:
+        return True
+    if _STRUCTURAL_START.match(stripped):
+        return True
+    return (
+        prev_name_indent is not None
+        and indent <= prev_name_indent
+        and _NAME_ENTRY.match(stripped) is not None
+    )
+
+
+def _next_fence(in_fence: str | None, fence_match: re.Match[str] | None) -> str | None:
+    """Updated opening fence delimiter after inspecting one line."""
+    if fence_match is None:
+        return in_fence
+    fence_seq, rest = fence_match.group(1), fence_match.group(2)
+    match in_fence:
+        case None:
+            return None if fence_seq in rest else fence_seq
+        case opener if (
+            fence_seq[0] == opener[0]
+            and len(fence_seq) >= len(opener)
+            and not rest.strip()
+        ):
+            return None
+        case _:
+            return in_fence
+
+
+def _section_runs(section: str) -> tuple[str, ...]:
+    """Structural prose runs inside one non-blank comment section.
+
+    Soft line breaks inside a prose run collapse with single spaces; verbatim
+    lines (code fences, lines inside fences, `>>>` / `...` doctests and lines
+    following a doctest in the same section, and `|` table rows) keep their
+    indentation and internal spacing intact. Structural breaks (headers ending
+    in `:`, bullets, numbered items, verbatim lines, and `name:` entries at
+    `<=` the previous `name:` indent) start a new run so differing layouts
+    never unify across them.
+    """
+    runs: list[tuple[bool, list[str]]] = []
+    prev_stripped = ""
+    prev_verbatim = False
+    prev_name_indent: int | None = None
+    in_fence: str | None = None
+    in_doctest = False
+    for line in section.split("\n"):
+        if not line.strip():
+            continue
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" \t"))
+        fence_match = _FENCE.match(stripped)
+        is_verbatim = (
+            in_fence is not None
+            or fence_match is not None
+            or in_doctest
+            or stripped.startswith((">>>", "..."))
+            or stripped.startswith("|")
+        )
+        if _starts_new_run(
+            bool(runs),
+            prev_stripped,
+            prev_verbatim,
+            prev_name_indent,
+            in_fence,
+            in_doctest,
+            is_verbatim,
+            stripped,
+            indent,
+        ):
+            text = line.rstrip("\r\n") if is_verbatim else stripped
+            runs.append((is_verbatim, [text]))
+            if not is_verbatim and _NAME_ENTRY.match(stripped):
+                prev_name_indent = indent
+        else:
+            runs[-1][1].append(stripped)
+        if stripped.startswith(">>>"):
+            in_doctest = True
+        in_fence = _next_fence(in_fence, fence_match)
+        prev_stripped = stripped
+        prev_verbatim = is_verbatim
+    return tuple(
+        "\n".join(lines) if verbatim else " ".join(" ".join(lines).split())
+        for verbatim, lines in runs
+    )
+
+
+def _scanned_delimiter(
+    scanner: Callable[[str], tuple[CommentSpan, ...] | None], raw: str
+) -> tuple[tuple[str, int] | None, str]:
+    """Delimited `(opener, end_at)` or line-comment marker from a language scanner."""
+    spans = scanner(raw)
+    if not spans:
+        return None, ""
+    first_span = spans[0]
+    if not first_span.closer:
+        return None, first_span.opener
+    return (first_span.opener, first_span.end - len(first_span.closer)), ""
+
+
+def _literal_delimiter(
+    raw: str,
+    indent: str,
+    series: Series | None,
+    definition: LanguageDefinition | None,
+    in_literals: bool,
+) -> tuple[str, int] | None:
+    """Opening delimiter and closing offset for a literal-syntax comment."""
+    if not in_literals or definition is None or series is not Series.DECLARED:
+        return None
+    stripped = raw.lstrip()
+    if _LITERAL_OPEN.match(stripped) is None:
+        return None
+    spelling = first_literal(stripped, definition)
+    if spelling is None:
+        return None
+    opening = _LITERAL_OPEN.match(spelling)
+    if opening is None:
+        return None
+    op = opening.group(0)
+    close = opening.group(1)
+    return op, len(indent) + len(spelling) - len(close)
+
+
+def _delimited_body(
+    raw: str, lines: list[str], indent: str, op: str, end_at: int
+) -> list[str]:
+    """Body lines stripped of opening/closing delimiters and `/*` margin stars."""
+    starts = [span[0] for span in constants.line_spans(raw)[: len(lines)]]
+    body = list(lines)
+    body[0] = body[0][len(indent + op) :]
+    closing = end_at - starts[-1] if end_at >= 0 else -1
+    last = body[-1][closing:] if closing >= 0 else ""
+    if closing >= 0:
+        body[-1] = body[-1][:closing]
+    opener_alone = not body[0].strip()
+    if opener_alone:
+        body.pop(0)
+    if body and not body[-1].strip() and last:
+        body.pop()
+    if not op.startswith("/*"):
+        if not opener_alone and body:
+            # Keep line 0's visual indent aligned with continuation lines.
+            body[0] = indent + body[0]
+        return body
+    start_at = 0 if opener_alone else 1
+    for n in range(start_at, len(body)):
+        found = _DOC_STAR.match(body[n])
+        if found is not None:
+            body[n] = body[n][found.end() :]
+    return body
+
+
+def _line_comment_body(lines: list[str], line_marker: str) -> list[str]:
+    """Lines stripped of `line_marker` and its leading whitespace."""
+    width = len(line_marker)
+    out: list[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        out.append(stripped[width:] if stripped.startswith(line_marker) else line)
+    return out
+
+
+def _fragment_opener_and_body(
+    part: Fragment,
+    series: Series | None,
+    definition: LanguageDefinition | None,
+    marker: str,
+    in_literals: bool,
+    scanner: Callable[[str], tuple[CommentSpan, ...] | None] | None,
+) -> tuple[object, list[str]]:
+    """The delimiter opener and marker-stripped body lines of one fragment."""
+    raw = part.raw_text
+    lines = constants.text_lines(raw)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        return "", []
+    indent = lines[0][: len(lines[0]) - len(lines[0].lstrip())]
+    if scanner is not None:
+        delim, line_marker = _scanned_delimiter(scanner, raw)
+    else:
+        delim = _literal_delimiter(raw, indent, series, definition, in_literals)
+        line_marker = marker
+    if delim is not None:
+        op, end_at = delim
+        return op, _delimited_body(raw, lines, indent, op, end_at)
+    if line_marker and lines[0].lstrip().startswith(line_marker):
+        return line_marker, _line_comment_body(lines, line_marker)
+    return "", list(lines)
+
+
+def _docstring_fragment_opener(part: Fragment) -> tuple[object, ...]:
+    """Delimiter key for one `Docstring` fragment, keeping paren and quote kind."""
+    stripped = part.raw_text.lstrip()
+    parenthesised = stripped.startswith("(")
+    body = stripped.lstrip("(").lstrip() if parenthesised else stripped
+    opening = _LITERAL_OPEN.match(body)
+    quote = opening.group(0) if opening is not None else ""
+    return ("docstring", parenthesised, quote)
+
+
+def _wrap_key(address: str, anchor: str, text: str) -> tuple:
+    """Wrap-equivalence key preserving structure, delimiters, indent, and prose."""
+    comment = comment_at(address, text, anchor=anchor)
+    if comment.text == "":
+        return ("", "") if text == "" else ("", text)
+    lines = constants.text_lines(text)
+    first_line = lines[0] if lines else ""
+    first_indent = first_line[: len(first_line) - len(first_line.lstrip(" \t"))]
+    trailing_newline = text.endswith(("\n", "\r"))
+    if isinstance(comment, Docstring):
+        fragment_keys = tuple(
+            (
+                _docstring_fragment_opener(part),
+                (comment.suffix, part.suffix),
+                tuple(_section_runs(p) for p in part.paragraphs if p.strip()),
+            )
+            for part in comment.fragments
+        )
+        return (first_indent, trailing_newline, fragment_keys)
+    named = cue_of(address)
+    path = Path(named.path)
+    series = Series.of(named.cue)
+    definition = INSTALLED_REGISTRY.for_path(path)
+    marker = line_comment_marker(path)
+    in_literals = documents_in_literals(path)
+    scanner = (
+        comment_scanner(definition)
+        if definition is not None and definition.reader == "rust-lexical"
+        else None
+    )
+    fragment_keys = []
+    for part in comment.fragments:
+        opener, body = _fragment_opener_and_body(
+            part, series, definition, marker, in_literals, scanner
+        )
+        sections = _SECTION_SPLIT.split("\n".join(body))
+        section_keys = tuple(_section_runs(s) for s in sections if s.strip())
+        fragment_keys.append((opener, part.suffix, section_keys))
+    return (first_indent, trailing_newline, tuple(fragment_keys))
+
+
+def _rep_key(text: str) -> tuple[bool, int, str]:
+    """Order key preferring <=88-column wraps with fewer lines, then narrower width."""
+    lines = constants.text_lines(text)
+    max_width = max((len(line) for line in lines), default=0)
+    too_wide = max_width > _WRAP_WIDTH
+    return (too_wide, max_width if too_wide else len(lines), text)
+
+
+def _unify_wraps(place: Place, sides: dict[str, str]) -> dict[str, str]:
+    """Replace wrap-equivalent side texts with one deterministic representative."""
+    if len(set(sides.values())) <= 1:
+        return sides
+    groups: dict[tuple, list[str]] = {}
+    keys: dict[str, tuple] = {}
+    for role, side in sides.items():
+        key = _wrap_key(place.address, place.anchor, side)
+        keys[role] = key
+        groups.setdefault(key, []).append(side)
+    representatives = {
+        key: min(candidates, key=_rep_key) for key, candidates in groups.items()
+    }
+    return {role: representatives[keys[role]] for role in sides}
+
+
+def _settled_single_side(
+    place: Place,
+    text: str,
+    sides: dict[str, str],
+    turn: int,
+    *,
+    downstream_readers: bool = False,
+) -> Place:
+    """Place state when every proposing role holds the same text `text`."""
+    owed = owed_a_say(place, text, sides, turn)
+    if owed:
+        return _set(
+            place,
+            State.COMPOSED,
+            text=text,
+            sides=sides,
+            question=Question.COMPOSITION,
+            owed=owed,
+        )
+    if len(sides) == 1 and text != place.base and not _heard_by_another(place, sides):
+        whole_drop = text == "" and not any(
+            isinstance(one.mark, MoveMark) and one.touch is Touch.ORIGIN
+            for one in proposing(place.filed)
+        )
+        if downstream_readers and not whole_drop:
+            return _set(place, State.STANDS, text=text, sides=sides)
+        # A change no role but its proposer read (or a whole-paragraph drop)
+        # is put to the chief, and no role is owed a turn for it.
+        return _set(
+            place,
+            State.COMPOSED,
+            text=text,
+            sides=sides,
+            question=Question.COMPOSITION,
+        )
+    state = State.STANDS if len(sides) == 1 else State.AGREED
+    # !! The sides are kept. They are what the roles proposed, which is a
+    # fact about the marks and not about the state the place came to, and
+    # the fold's report names the roles holding the text that stands.
+    return _set(place, state, text=text, sides=sides)
+
+
+def _from_sides(
+    place: Place,
+    sides: dict[str, str],
+    turn: int = 0,
+    *,
+    downstream_readers: bool = False,
+) -> Place:
     """The place's state from the one text its sides hold, or from their disagreement.
 
     A text every role owed a say has accepted is decided here; a text some have not
     seen is carried forward to exactly those roles, as a composition. A change
     no other role read is carried forward to nobody, which puts it to the
-    chief (`desk.work.fold.put_to`). It is the
-    same question at the first fold and after a turn, so both reach it here
-    rather than each keeping a rule of its own.
+    chief (`desk.work.fold.put_to`), unless a later multi-role stage reads it
+    and the change is not a whole-paragraph drop. It is the same question at the
+    first fold and after a turn, so both reach it here rather than each keeping
+    a rule of its own.
     """
-    distinct = set(sides.values())
     if not sides:
         return _set(place, State.STANDS)
+    sides = _unify_wraps(place, sides)
+    distinct = set(sides.values())
     if len(distinct) == 1:
-        text = next(iter(distinct))
-        owed = owed_a_say(place, text, sides, turn)
-        if owed:
-            return _set(
-                place,
-                State.COMPOSED,
-                text=text,
-                sides=sides,
-                question=Question.COMPOSITION,
-                owed=owed,
-            )
-        if (
-            len(sides) == 1
-            and text != place.base
-            and not _heard_by_another(place, sides)
-        ):
-            # A change no role but its proposer read is put to the chief, and
-            # no role is owed a turn for it.
-            return _set(
-                place,
-                State.COMPOSED,
-                text=text,
-                sides=sides,
-                question=Question.COMPOSITION,
-            )
-        state = State.STANDS if len(sides) == 1 else State.AGREED
-        # !! The sides are kept. They are what the roles proposed, which is a
-        # fact about the marks and not about the state the place came to, and
-        # the fold's report names the roles holding the text that stands.
-        return _set(place, state, text=text, sides=sides)
+        return _settled_single_side(
+            place,
+            next(iter(distinct)),
+            sides,
+            turn,
+            downstream_readers=downstream_readers,
+        )
     try:
         composed = compose(place.base, sides)
     except CannotCompose:

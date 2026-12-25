@@ -2,7 +2,7 @@
 
 ```
 Status:   decision-needed
-Progress: 53 of 58 tasks closed
+Progress: 53 of 59 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, Roy ruling that a move is a composite mark rather than
@@ -369,3 +369,5 @@ and now there is one object that cannot be half-held.
         > 2026-11-23 Found by 4A ranking; multi-role stages, reachable at 6a81c7b0
         > 2026-11-23 Also reachable from a role-agreed move whose arrival only it read
 - [ ] T58 | Set a move whose destination is a place in a non-code document
+- [ ] T59 | Carry decided origin plus destination texts directly on MoveMark
+        > 2026-12-25 Context: chief_copy._marks_for_move synthesizes Drop/Patch marks

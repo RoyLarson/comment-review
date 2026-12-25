@@ -1,10 +1,10 @@
-"""Twelve answer rows, with separate effects for a side and a placement.
+"""Thirteen answer rows, with separate effects for a side and a placement.
 
 Escalation and composition answers act on the answering role's side at a
 place. Placement answers act on its vote about a move.
 
 ANSWERS is populated at import with the question/name dispatch rows shared by
-side and placement reduction, answer contracts, and asks_human. Production
+side and placement reduction, answer rows, and asks_human. Production
 consumers read it; reducer tests temporarily replace entries with monkeypatch
 to exercise refusal paths.
 """
@@ -25,6 +25,7 @@ class SideEffect(Enum):
     REMOVES = auto()
     REPLACES = auto()
     ACCEPTS = auto()
+    ADOPTS = auto()
     DEFERS = auto()
     HUMAN_QUERY = auto()
 
@@ -79,6 +80,7 @@ class PlacementAnswerRow:
 
 
 ANSWERS: dict[tuple[Question, str], SideAnswerRow | PlacementAnswerRow] = {
+    (Question.ESCALATION, "agree"): SideAnswerRow(_always(SideEffect.ADOPTS)),
     (Question.ESCALATION, "hold"): SideAnswerRow(_always(SideEffect.KEEPS)),
     (Question.ESCALATION, "withdraw"): SideAnswerRow(_always(SideEffect.REMOVES)),
     (Question.ESCALATION, "correct"): SideAnswerRow(_always(SideEffect.REPLACES)),

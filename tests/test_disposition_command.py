@@ -19,6 +19,7 @@ from helpers import (
     a_correct_setting,
     a_move,
     a_patch,
+    chief_docket_of,
     deal,
     disposition,
     held_open,
@@ -30,7 +31,6 @@ from helpers import (
 from comment_review.commands import report
 from comment_review.desk.proof.disposition import ORIGINAL
 from comment_review.flows.proof_io import load_proof
-from comment_review.flows.transcribe import docket_of_proof
 
 RECAST = "# one\n# both\n# three\n"
 
@@ -55,11 +55,6 @@ def test_saved_context_refusal_preserves_disposition_artifacts(
 
         install_another_reader(monkeypatch)
     proof_path.write_text(json.dumps(wire), encoding="utf-8")
-    ruling_path = tmp_path / "dispositions.json"
-    ruling_path.write_text(
-        json.dumps([_taken_in("m.py@b1", "function-context", "stands")]),
-        encoding="utf-8",
-    )
     (tmp_path / "final.json").write_bytes(b"previous output")
     before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
 
@@ -73,8 +68,14 @@ def test_saved_context_refusal_preserves_disposition_artifacts(
         disposition_command,
         "--proof",
         str(proof_path),
-        "--dispositions",
-        str(ruling_path),
+        "--address",
+        "m.py@b1",
+        "--ruling",
+        "taken_in",
+        "--side",
+        "function-context",
+        "--reason",
+        "stands",
         "--proof-out",
         str(tmp_path / "final.json"),
     )
@@ -253,7 +254,8 @@ class TestTheChiefRecastsADecidedPlace:
         )
         assert code == report.OK, out
         assert f"recast m.py@b2: copy-chief -- {self.STYLE}" in out
-        assert "decided m.py@b2" not in out
+        after_recast = out.split(f"recast m.py@b2: copy-chief -- {self.STYLE}", 1)[1]
+        assert "decided m.py@b2" not in after_recast
         place = place_on(_closed(tmp_path), "m.py@b2")
         assert (place["state"], place["text"]) == ("stands", self.PROSE)
 
@@ -380,7 +382,7 @@ class TestTheChiefRulesAMoveThenItsEnds:
         closed = _closed(tmp_path)
         assert place_on(closed, "m.py@b1")["text"] == self.REMAINDER
         assert place_on(closed, "m.py@b2")["text"] == self.CHIEFS_OWN
-        docket = docket_of_proof(closed, tmp_path / "repo")
+        docket = chief_docket_of(closed, tmp_path / "repo")
         (schedule,) = docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", self.REMAINDER),
@@ -404,7 +406,7 @@ class TestTheChiefRulesAMoveThenItsEnds:
             tmp_path,
             monkeypatch,
             capsys,
-            [self.PLACEMENT, _taken_in("m.py@b2", "block-context", "too soon")],
+            [_taken_in("m.py@b2", "block-context", "too soon")],
             proof="proof0.json",
         )
         assert code == report.BROKEN, out
@@ -444,7 +446,7 @@ class TestTheChiefIsTheSecondPartyToALoneChange:
         assert [m.placement for m in closed.moves] == ["withdrawn"]
         for address in self.TEXTS:
             assert place_on(closed, address)["text"] is None
-        assert not docket_of_proof(closed, tmp_path / "repo").schedules
+        assert not chief_docket_of(closed, tmp_path / "repo").schedules
 
     def test_taking_the_move_in_decides_both_ends_in_one_ruling(
         self, tmp_path, monkeypatch, capsys
@@ -533,7 +535,8 @@ def _answer_every_slot(tmp_path, n: int, **fields) -> list[str]:
     for role, slots in batch.items():
         path = tmp_path / f"answers{n}_{role}.json"
         path.write_text(
-            json.dumps([{**slot, **fields} for slot in slots]), encoding="utf-8"
+            json.dumps({role: [{**slot, **fields} for slot in slots]}),
+            encoding="utf-8",
         )
         out.append(f"{role}={path}")
     return out
@@ -622,6 +625,46 @@ class TestTheChiefRecastsAnAdd:
         assert code == report.OK, out
         assert place_on(_closed(tmp_path), EMPTY_PLACE)["text"] == RECAST_THERE
 
+    @pytest.mark.parametrize("prose", [RECAST_THERE, ""])
+    def test_sourceless_recast_on_empty_place_without_cite_is_BROKEN(
+        self, tmp_path, monkeypatch, capsys, prose
+    ):
+        deal(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            texts=GAPPED,
+            placed={
+                "block-context": [_CLEAN_ABOVE, _CLEAN_BELOW, THE_ADD],
+                "function-context": [_CLEAN_ABOVE, _CLEAN_BELOW],
+            },
+        )
+        proof_path = tmp_path / "proof0.json"
+        wire = json.loads(proof_path.read_text(encoding="utf-8"))
+        for place in wire["places"]:
+            if place["address"] == EMPTY_PLACE:
+                place["filed"] = []
+                place["answers"] = {}
+                place["state"] = "contested"
+                place["owed"] = []
+        proof_path.write_text(json.dumps(wire), encoding="utf-8")
+        code, out = disposition(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            [
+                {
+                    "address": EMPTY_PLACE,
+                    "answer": "recast",
+                    "reason": "no sources here",
+                    "prose": prose,
+                }
+            ],
+            proof="proof0.json",
+        )
+        assert code == report.BROKEN, out
+        assert "recast needs --cite when this place has no contributing sources" in out
+
 
 class TestRefusals:
     def test_an_unruled_place_is_BROKEN_naming_it_and_its_roles(
@@ -673,33 +716,28 @@ class TestRefusals:
 
     def test_a_recast_without_prose_is_BROKEN(self, tmp_path, monkeypatch, capsys):
         held_open(tmp_path, monkeypatch, capsys)
-        code, out = disposition(
-            tmp_path,
-            monkeypatch,
-            capsys,
-            [{"address": "m.py@b1", "answer": "recast", "reason": "r"}],
-        )
-        assert code == report.BROKEN
-        assert "needs `prose`" in out
+        with pytest.raises(SystemExit) as raised:
+            disposition(
+                tmp_path,
+                monkeypatch,
+                capsys,
+                [{"address": "m.py@b1", "answer": "recast", "reason": "r"}],
+            )
+        assert raised.value.code == 2
+        assert "recast requires --prose" in capsys.readouterr().err
         assert not (tmp_path / "final.json").exists()
 
     def test_a_roles_answer_is_not_the_chiefs(self, tmp_path, monkeypatch, capsys):
         held_open(tmp_path, monkeypatch, capsys)
-        code, out = disposition(
-            tmp_path,
-            monkeypatch,
-            capsys,
-            [{"address": "m.py@b1", "answer": "correct", "reason": "r"}],
-        )
-        assert code == report.BROKEN
-        assert "the chief's ruling is owed here" in out
-
-    def test_rulings_that_are_not_a_list_are_UNREADABLE(
-        self, tmp_path, monkeypatch, capsys
-    ):
-        held_open(tmp_path, monkeypatch, capsys)
-        code, _out = disposition(tmp_path, monkeypatch, capsys, {"address": "m.py@b1"})
-        assert code == report.UNREADABLE
+        with pytest.raises(SystemExit) as raised:
+            disposition(
+                tmp_path,
+                monkeypatch,
+                capsys,
+                [{"address": "m.py@b1", "answer": "correct", "reason": "r"}],
+            )
+        assert raised.value.code == 2
+        assert "invalid choice: 'correct'" in capsys.readouterr().err
 
     def test_a_recast_holding_a_lone_surrogate_is_refused_without_traceback(
         self, tmp_path, monkeypatch, capsys
@@ -743,45 +781,31 @@ class TestRefusals:
     def test_an_address_holding_a_lone_surrogate_exits_broken_without_traceback(
         self, tmp_path, monkeypatch, capsys
     ):
-        import subprocess
-        import sys
+        from conftest import run_command
 
-        from conftest import SRC
+        from comment_review.commands import disposition as disposition_command
 
+        # Windows CreateProcessW replaces lone surrogates in subprocess argv.
         held_open(tmp_path, monkeypatch, capsys)
-        rulings_path = tmp_path / "dispositions.json"
-        rulings_path.write_text(
-            json.dumps(
-                [
-                    {
-                        "address": "m.py@b1\ud83d",
-                        "answer": "recast",
-                        "prose": "# ok",
-                        "reason": "r",
-                    }
-                ]
-            ),
-            encoding="utf-8",
+        code, combined = run_command(
+            monkeypatch,
+            capsys,
+            disposition_command,
+            "--proof",
+            str(tmp_path / "proof1.json"),
+            "--address",
+            "m.py@b1\ud83d",
+            "--ruling",
+            "recast",
+            "--prose",
+            "# ok",
+            "--reason",
+            "r",
+            "--proof-out",
+            str(tmp_path / "final.json"),
+            with_stderr=True,
         )
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(SRC / "comment-review.py"),
-                "disposition",
-                "--proof",
-                str(tmp_path / "proof1.json"),
-                "--dispositions",
-                str(rulings_path),
-                "--proof-out",
-                str(tmp_path / "final.json"),
-            ],
-            capture_output=True,
-            encoding="utf-8",
-            timeout=30,
-            check=False,
-        )
-        combined = proc.stdout + proc.stderr
-        assert proc.returncode == report.BROKEN, combined
+        assert code == report.BROKEN, combined
         assert "m.py@b1\\ud83d" in combined, combined
         assert "`address`" in combined and "surrogate" in combined
         assert "Traceback" not in combined

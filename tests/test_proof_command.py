@@ -24,16 +24,15 @@ from helpers import (
     copies_over,
     deal,
     patched,
-    proof_to_docket,
     taken_in_as_filed,
     turn,
 )
 
 from comment_review.binder.binder import bind
+from comment_review.commands import disposition as disposition_command
 from comment_review.commands import proof as proof_command
 from comment_review.commands import report
 from comment_review.commands import turn as turn_command
-from comment_review.docket.docket import Docket
 
 
 def draft_of(repo, original):
@@ -464,167 +463,9 @@ class TestProofTakesAnEditCopy:
                 "o",
             )
 
-    def test_to_docket_writes_a_docket_and_stops(self, tmp_path, monkeypatch, capsys):
-        """`P58`. The run stops at the transcribe: a docket on disk, no revise.
-
-        !! IT IS WHAT KEEPS `Docket.serialize` HONEST. Roy, 2026-09-02, wanted
-        the serialization kept *"for some logging or troubleshooting ... since it
-        is there it is worth not reinventing"* -- and a method kept on stated
-        intent is what `scripts/dead_sweep.py` reports and a later session
-        deletes. This flag is its production reader.
-        """
-        repo, binder, _page = _tree(tmp_path)
-        copy, _address = a_copy_on_disk(tmp_path, binder)
-        out = tmp_path / "d.json"
-
-        code, _out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            str(copy),
-            "--repo",
-            str(repo),
-            "--to-docket",
-            str(out),
-        )
-        assert code == 0
-        # ! READ BACK THROUGH THE BOUNDARY, so what it wrote is a docket rather
-        # than merely a file -- `Docket.deserialize` is the same parse
-        # `--from-docket` will use at `P59`.
-        docket, why = Docket.deserialize(str(out), json.loads(out.read_text()))
-        assert docket is not None, why
-        assert docket.schedules[0].path == "m.py"
-
-    def test_to_docket_does_not_need_an_out(self, tmp_path, monkeypatch, capsys):
-        """! `--out` IS THE REVISE ROOT, and this run pulls no revise. Requiring
-        it would make the caller name a directory nothing writes to."""
-        repo, binder, _page = _tree(tmp_path)
-        copy, _address = a_copy_on_disk(tmp_path, binder)
-        code, _out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            str(copy),
-            "--repo",
-            str(repo),
-            "--to-docket",
-            str(tmp_path / "d.json"),
-        )
-        assert code == 0
-        assert not (tmp_path / "r1").exists()
-
-    def test_without_to_docket_an_out_is_still_required(self, monkeypatch, capsys):
-        """! A NAMED REFUSAL AT EXIT 2, NOT AN ARGPARSE ERROR. `--out` cannot be
-        `required=True` any more, because `--to-docket` runs without one -- so
-        the requirement is conditional, and argparse has no way to state it. The
-        message says which flag would have made the run legal, which
-        `error: the following arguments are required: --out` could not.
-        """
-        code, out = run_command(
-            monkeypatch, capsys, proof_command, "--copy", "c.json", "--repo", "."
-        )
-        assert code == 2
-        assert "--to-docket" in out
-
-    def test_the_two_halves_compose(self, tmp_path, monkeypatch, capsys):
-        """`P59`. Stop at the docket, start again from it, and the revise is the
-        same one a single run produces.
-
-        !! THAT ROUND TRIP IS THE ASSERTION, not that each half runs. Either
-        half could work while the pair disagreed -- a docket that serialises
-        something `Docket.deserialize` reads back differently would pass two
-        separate tests and still break the boundary the flags exist to create.
-        """
-        repo, binder, _page = _tree(tmp_path)
-        copy, _address = a_copy_on_disk(tmp_path, binder)
-
-        whole, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            str(copy),
-            "--repo",
-            str(repo),
-            "--out",
-            str(tmp_path / "one-run"),
-        )
-        assert whole == 0, out
-
-        stopped, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            str(copy),
-            "--repo",
-            str(repo),
-            "--to-docket",
-            str(tmp_path / "d.json"),
-        )
-        assert stopped == 0, out
-
-        resumed, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--from-docket",
-            str(tmp_path / "d.json"),
-            "--repo",
-            str(repo),
-            "--out",
-            str(tmp_path / "two-runs"),
-        )
-        assert resumed == 0, out
-
-        one = (tmp_path / "one-run" / "m.py").read_text(encoding="utf-8")
-        two = (tmp_path / "two-runs" / "m.py").read_text(encoding="utf-8")
-        assert one == two
-        assert one != SAMPLE, "neither run set anything -- the claim is vacuous"
-
-    def test_from_docket_and_copy_are_exclusive(self, tmp_path, monkeypatch, capsys):
-        """! ONE OF THEM IS REQUIRED, and both together name two inputs for one
-        run. argparse states this itself, so the exit is its own."""
-        with pytest.raises(SystemExit):
-            run_command(
-                monkeypatch,
-                capsys,
-                proof_command,
-                "--copy",
-                "c.json",
-                "--from-docket",
-                "d.json",
-                "--repo",
-                ".",
-                "--out",
-                str(tmp_path / "r1"),
-            )
-
     def test_neither_input_is_refused(self, monkeypatch, capsys):
         with pytest.raises(SystemExit):
             run_command(monkeypatch, capsys, proof_command, "--repo", ".", "--out", "o")
-
-    def test_from_docket_with_to_docket_is_refused_by_name(
-        self, tmp_path, monkeypatch, capsys
-    ):
-        """! IT WOULD READ A DOCKET IN ORDER TO WRITE IT BACK OUT. Refused with a
-        reason rather than performed, because a run that copies its own input is
-        never what the caller meant."""
-        code, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--from-docket",
-            "d.json",
-            "--to-docket",
-            "e.json",
-            "--repo",
-            ".",
-        )
-        assert code == 2
-        assert "--from-docket" in out and "--to-docket" in out
 
     def test_a_copy_that_will_not_read_reports_and_writes_nothing(
         self, tmp_path, monkeypatch, capsys
@@ -747,13 +588,11 @@ def test_a_bad_place_is_named_the_same_by_every_command_that_reads_the_proof(
     code, out = run_command(
         monkeypatch,
         capsys,
-        proof_command,
-        "--jacket",
-        str(a_closed_run(tmp_path / "repo", path)),
-        "--repo",
-        str(tmp_path / "repo"),
+        disposition_command,
+        "--proof",
+        str(path),
         "--out",
-        str(tmp_path / "r1"),
+        str(tmp_path / "chief.json"),
         with_stderr=True,
     )
     assert code != 0 and named in out, out
@@ -822,11 +661,14 @@ class TestProofTakesAClosedProof:
     def test_a_closed_proof_transcribes_to_one_alteration_per_decided_place(
         self, tmp_path, monkeypatch, capsys
     ):
+        from helpers import chief_docket_of
+
+        from comment_review.flows.proof_io import load_proof
+
         proof, repo = a_closed_proof(tmp_path, monkeypatch, capsys)
-        where = tmp_path / "d.json"
-        assert proof_to_docket(proof, repo, where) == []
-        docket, why = Docket.deserialize(str(where), json.loads(where.read_text()))
-        assert docket is not None, why
+        loaded, why = load_proof(proof)
+        assert loaded is not None, why
+        docket = chief_docket_of(loaded, repo)
         (schedule,) = docket.schedules
         assert schedule.path == "m.py"
         assert [one.text for one in schedule.alterations] == [BOTH_FIXED]
@@ -834,14 +676,18 @@ class TestProofTakesAClosedProof:
     def test_a_proof_still_carrying_a_place_forward_is_refused(
         self, tmp_path, monkeypatch, capsys
     ):
-        """The fold has not settled that text, so there is nothing to set and
-        no revise is pulled. The place is named on stdout."""
+        """The fold has not settled that text, so no chief copy is built and
+        no revise is pulled. The place is named in the refusal."""
+        from comment_review.flows.chief_copy import synthesize_chief_copy
+        from comment_review.flows.proof_io import load_proof
+        from comment_review.flows.transcribe import CannotTranscribe
+
         assert a_stage_dealt(tmp_path, monkeypatch, capsys) == report.REREADS
-        code, out = _set(
-            tmp_path, monkeypatch, capsys, tmp_path / "proof0.json", tmp_path / "repo"
-        )
-        assert code == 1, out
-        assert PLACE in out and "nothing drafted" in out
+        loaded, why = load_proof(tmp_path / "proof0.json")
+        assert loaded is not None, why
+        with pytest.raises(CannotTranscribe) as raised:
+            synthesize_chief_copy(loaded, tmp_path / "repo")
+        assert any(PLACE in reason for reason in raised.value.reasons)
         assert not (tmp_path / "r1").exists()
 
     def test_a_jacket_that_will_not_read_reports_and_writes_nothing(
@@ -889,8 +735,8 @@ class TestProofTakesAClosedProof:
         # Its own opener: the proof decided everything it holds, and what
         # could not be honoured is the list of places -- so this must not
         # read as a fact about the proof.
-        assert "the approval names a place this proof cannot set" in out
-        assert "the proof decided nothing that can be set" not in out
+        assert "the approval names a place this chief copy cannot set" in out
+        assert "this chief copy decided nothing that can be set" not in out
 
     def test_an_unchanged_approved_place_produces_no_message_or_alteration(
         self, tmp_path, monkeypatch, capsys
@@ -952,10 +798,7 @@ class TestProofTakesAClosedProof:
         assert code == 2, out
         assert "--only" in out and "--jacket" in out
 
-    @pytest.mark.parametrize("other", ["--copy", "--from-docket"])
-    def test_the_proof_is_exclusive_with_the_other_inputs(
-        self, tmp_path, monkeypatch, capsys, other
-    ):
+    def test_the_proof_is_exclusive_with_a_copy(self, tmp_path, monkeypatch, capsys):
         """One run has one input, and argparse states it rather than a
         hand-written check."""
         with pytest.raises(SystemExit):
@@ -965,7 +808,7 @@ class TestProofTakesAClosedProof:
                 proof_command,
                 "--jacket",
                 "j.json",
-                other,
+                "--copy",
                 "x.json",
                 "--repo",
                 ".",
@@ -1037,8 +880,7 @@ class TestTheCommand:
         arrives from outside the system, so a helper building it would only
         agree with the reader"* -- true while `--docket` was the input, and not
         true now: what arrives from outside is a role's copy, and the docket is
-        transcribed from it inside the flow. The hand-written docket is the
-        `--from-docket` case at `P59`, where it is an input again.
+        transcribed from it inside the flow.
         """
         repo, binder, _page = _tree(tmp_path)
         # ! THE ADDRESS IS DISCOVERED FROM THE BINDER, never hardcoded -- see
@@ -1295,111 +1137,3 @@ def test_prove_unchanged_admits_f0_shebang_drop_only_with_imprimatur(
     )
     assert code == 0, out
     assert f"PROVEN    {rel}" in out
-
-
-def test_to_docket_guards_refuse_repo_overlap_and_existing_targets(
-    tmp_path, monkeypatch, capsys
-):
-    repo, binder, _page = _tree(tmp_path)
-    copy, _address = a_copy_on_disk(tmp_path, binder)
-    page_path = repo / "m.py"
-    page_bytes = page_path.read_bytes()
-    existing_file = tmp_path / "existing.json"
-    existing_file.write_bytes(b"keep me")
-    existing_dir = tmp_path / "existing_dir"
-    existing_dir.mkdir()
-    parent_file = tmp_path / "parent_file"
-    parent_file.write_bytes(b"not a dir")
-
-    cases = [
-        (page_path, "already exists"),
-        (repo, "already exists"),
-        (repo / "docket.json", "overlaps"),
-        (existing_file, "already exists"),
-        (existing_dir, "already exists"),
-        (parent_file / "docket.json", "not a directory"),
-    ]
-    for target, expected in cases:
-        code, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            str(copy),
-            "--repo",
-            str(repo),
-            "--to-docket",
-            str(target),
-        )
-        assert code == 2, (target, out)
-        assert "REFUSED: --to-docket" in out, out
-        assert expected in out, out
-
-    assert page_path.read_bytes() == page_bytes
-    assert existing_file.read_bytes() == b"keep me"
-    assert not (repo / "docket.json").exists()
-
-
-def test_to_docket_refuses_dangling_symlink_target_and_parent(
-    tmp_path, monkeypatch, capsys
-):
-    repo, binder, _page = _tree(tmp_path)
-    copy, _address = a_copy_on_disk(tmp_path, binder)
-    missing = tmp_path / "missing-target.json"
-    dangling = tmp_path / "dangling.json"
-    dangling_parent = tmp_path / "dangling-dir"
-    nested = dangling_parent / "docket.json"
-
-    try:
-        dangling.symlink_to(missing)
-        dangling_parent.symlink_to(tmp_path / "missing-dir")
-    except OSError:
-        real_resolve = Path.resolve
-        real_is_symlink = Path.is_symlink
-
-        def fake_resolve(self, strict=False):
-            if self == dangling:
-                return missing
-            if self == dangling_parent:
-                return tmp_path / "missing-dir"
-            if self == nested:
-                return tmp_path / "missing-dir" / "docket.json"
-            return real_resolve(self, strict=strict)
-
-        def fake_is_symlink(self):
-            if self in (dangling, dangling_parent):
-                return True
-            return real_is_symlink(self)
-
-        monkeypatch.setattr(Path, "resolve", fake_resolve)
-        monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof_command,
-        "--copy",
-        str(copy),
-        "--repo",
-        str(repo),
-        "--to-docket",
-        str(dangling),
-    )
-    assert code == 2, out
-    assert "REFUSED: --to-docket" in out and "already exists" in out
-    assert not missing.exists()
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof_command,
-        "--copy",
-        str(copy),
-        "--repo",
-        str(repo),
-        "--to-docket",
-        str(nested),
-    )
-    assert code == 2, out
-    assert "REFUSED: --to-docket" in out and "not a directory" in out
-    assert not (tmp_path / "missing-dir").exists()

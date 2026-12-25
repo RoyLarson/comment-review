@@ -16,6 +16,7 @@ from helpers import (
     a_real_binder_over,
     a_source,
     an_add,
+    chief_docket_of,
     copies_over,
     patched,
     returned,
@@ -41,7 +42,6 @@ from comment_review.flows.human import HumanAnswer
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import load_proof, save_proof
 from comment_review.flows.revise import pull
-from comment_review.flows.transcribe import docket_of_proof
 
 BASE = "# one\n# two\n# three"
 OTHER = "# four\n# five\n# six"
@@ -104,7 +104,7 @@ def test_resumed_context_refusal_precedes_addresses_without_mutation(
         "_moves_on",
         "moves_in",
         "turn_of",
-        "slots_of",
+        "answers_of",
         "read_disposition",
         "Fold",
     ):
@@ -299,7 +299,7 @@ def test_two_moves_keep_both_origins_and_one_arrival_after_proof_reload(
         assert (
             one.mark is reloaded.edit_copies[copy - 1].sheets[sheet - 1].marks[mark - 1]
         )
-    schedules = docket_of_proof(reloaded, root).schedules
+    schedules = chief_docket_of(reloaded, root).schedules
     assert {
         one.cue: one.text for schedule in schedules for one in schedule.alterations
     } == {"b1": "# one", "b2": "# two", "b3": arrival}
@@ -403,7 +403,7 @@ def test_two_moves_and_a_composition_deferral_write_the_expected_page(
         "m.py@b1 -> m.py@b3",
         "m.py@b2 -> m.py@b3",
     }
-    pulled = pull(docket_of_proof(proof, root), root, tmp_path / "revise")
+    pulled = pull(chief_docket_of(proof, root), root, tmp_path / "revise")
     assert pulled.refusals == []
     expected = (
         b"v0 = 0\n# one\nv1 = 1\n# two\nv2 = 2\n"
@@ -874,6 +874,111 @@ def test_a_recast_at_a_still_contested_place_puts_the_chiefs_prose_on_its_copy(
     assert closed is not None, out
     assert next(p for p in closed.proof.places if p.address == PLACE).text == RECAST
     assert _state_at(closed.proof, PLACE) == "stands"
+
+
+def test_contested_turn_batch_slot_embeds_diff3_with_base_and_sides(tmp_path):
+    collated = _collated(tmp_path, TWO_SIDES)
+    assert collated.batch is not None
+    slot = collated.batch["block-context"][0]
+    assert slot["question"] == "escalation"
+    assert "diff3" in slot
+    rendered = slot["diff3"]
+    assert "<<<<<<< conflict\n||||||| base\n" in rendered
+    assert "# two\n" in rendered
+    assert "======= block-context\n" in rendered
+    assert "======= function-context\n" in rendered
+    assert ">>>>>>> end\n" in rendered
+    composition = _collated(tmp_path, TWO_ROLES)
+    assert composition.batch is not None
+    assert "diff3" not in composition.batch["function-context"][0]
+
+
+def test_unterminated_paragraph_diff3_keeps_every_marker_on_its_own_line(tmp_path):
+    # Replace the final line of an unterminated paragraph so `diff3` emits
+    # `======= <role>` and `>>>>>>> end` right after the final content line.
+    by_role = {
+        "block-context": {
+            PLACE: a_correct_setting(PLACE, "three", "# one\n# two\n# THREE"),
+            "m.py@b2": a_clean("m.py@b2"),
+        },
+        "function-context": {
+            PLACE: a_correct_setting(PLACE, "three", "# one\n# two\n# tres"),
+            "m.py@b2": a_clean("m.py@b2"),
+        },
+    }
+    collated = _collated(tmp_path, by_role)
+    assert collated.batch is not None
+    rendered = collated.batch["block-context"][0]["diff3"]
+    for line in rendered.splitlines():
+        if any(
+            marker in line
+            for marker in ("<<<<<<< ", "||||||| ", "======= ", ">>>>>>> ")
+        ):
+            assert line.startswith(("<<<<<<< ", "||||||| ", "======= ", ">>>>>>> ")), (
+                rendered
+            )
+    assert rendered.endswith(">>>>>>> end\n")
+
+
+def test_escalation_agree_round_trips_through_bus(tmp_path):
+    collated = _collated(tmp_path, JUST_THE_TWO)
+    answers = {
+        "block-context": [
+            _answer(
+                PLACE,
+                "agree",
+                "adopts function-context",
+                claim={"side": "function-context"},
+            )
+        ],
+        "function-context": [_answer(PLACE, "hold", "keeps mine")],
+    }
+    out, result = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
+    assert result is not None, out
+    place = next(p for p in result.proof.places if p.address == PLACE)
+    assert place.state == "agreed"
+    assert place.text == DOS
+    assert place.answers[1]["block-context"].serialize()["claim"] == {
+        "side": "function-context"
+    }
+    bad = {
+        "block-context": [
+            _answer(PLACE, "agree", "bad side", claim={"side": "nobody"})
+        ],
+        "function-context": [_answer(PLACE, "hold", "keeps mine")],
+    }
+    out, rejected = handle(AnswersReturned(collated.proof, bad, tmp_path / "repo"))
+    assert rejected is None
+    assert any("nobody" in why for _, _, why in _refusals(out))
+
+
+@pytest.mark.parametrize("side", ["block-context", "function-context", "original"])
+def test_mutual_withdrawal_carries_to_copy_chief_and_accepts_taken_in(tmp_path, side):
+    collated = _collated(tmp_path, JUST_THE_TWO)
+    answers = {
+        "block-context": [_answer(PLACE, "withdraw", "withdrawing")],
+        "function-context": [_answer(PLACE, "withdraw", "withdrawing too")],
+    }
+    out, carried = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
+    assert carried is not None, out
+    assert (
+        events.CarriedForward(
+            PLACE, State.CONTESTED, Question.ESCALATION, ("copy-chief",)
+        )
+        in out
+    )
+    assert carried.batch == {}
+    out, closed = handle(
+        DispositionsWritten(
+            carried.proof,
+            [_ruling(PLACE, "taken_in", side=side)],
+        )
+    )
+    assert closed is not None, out
+    place = next(p for p in closed.proof.places if p.address == PLACE)
+    assert place.state == "stands"
+    expected = {"block-context": CORRECTED, "function-context": DOS, "original": None}
+    assert place.text == expected[side]
 
 
 #: block-context moves b1's middle line to b2, which reads with it at the end;
@@ -1536,6 +1641,30 @@ def test_a_recast_at_a_place_riding_to_the_human_is_refused(tmp_path):
     )
     assert result is None
     assert ("copy-chief", PLACE, "not carried forward") in _refusals(out)
+
+
+@pytest.mark.parametrize("prose", [RECAST, ""])
+def test_sourceless_recast_without_message_root_is_refused(tmp_path, prose):
+    proof = deepcopy(_settled(tmp_path))
+    assert proof.read_from.get("root")
+    (place,) = [one for one in proof.places if one.address == PLACE]
+    place.filed = []
+    place.answers = {}
+    place.state = State.CONTESTED
+    place.owed = ()
+    place.text = None
+    out, result = handle(
+        DispositionsWritten(
+            proof,
+            [{"address": PLACE, "answer": "recast", "prose": prose, "reason": STYLE}],
+        )
+    )
+    assert result is None
+    assert (
+        "copy-chief",
+        PLACE,
+        "recast needs --cite when this place has no contributing sources",
+    ) in _refusals(out)
 
 
 def test_a_human_question_answered_at_a_place_rolls_the_turn_back(tmp_path):
@@ -2226,7 +2355,7 @@ class TestAnOpenMoveIsNotTranscribed:
     def test_a_contested_move_the_chief_ruled_is_transcribed(self, tmp_path):
         proof, root = self._ruled(tmp_path)
         assert [m.placement for m in proof.moves] == ["agreed"]
-        (schedule,) = docket_of_proof(proof, root).schedules
+        (schedule,) = chief_docket_of(proof, root).schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# one\n# three"),
             ("b2", ARRIVAL),

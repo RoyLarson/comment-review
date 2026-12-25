@@ -5,6 +5,7 @@ from helpers import (
     a_move,
     a_real_binder_over,
     a_source,
+    chief_docket_of,
     copies_over,
     returned,
 )
@@ -20,7 +21,6 @@ from comment_review.flows.bus import (
 )
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_setter import run
-from comment_review.flows.transcribe import docket_of_proof
 from comment_review.reading.diagnostics import ReadFailure
 from comment_review.results import compositor, galley
 
@@ -55,22 +55,34 @@ PLACEMENT = {
 
 
 @pytest.mark.parametrize(
-    "changed",
+    ("changed", "stage"),
     [
-        "v0 = 0\n# newer destination\nv1 = 1\n",
-        "v0 = 0\n# destination\nv1 = 1\nv2 = 2\n",
+        ("v0 = 0\n# newer destination\nv1 = 1\n", "admit"),
+        ("v0 = 0\n# destination\nv1 = 1\nv2 = 2\n", "pull"),
     ],
 )
-def test_saved_proof_refuses_a_destination_changed_after_collation(tmp_path, changed):
+def test_saved_proof_refuses_a_destination_changed_after_collation(
+    tmp_path, changed, stage
+):
     collated, repo = _move_into_ungathered_page(tmp_path)
     events, result = handle(DispositionsWritten(collated.proof, [PLACEMENT]))
     assert result is not None, events
     proof = result.proof
     proof, problems = MasterProof.deserialize("proof", proof.serialize())
     assert proof is not None and not problems
+    from comment_review.flows.transcribe import CannotTranscribe
+
     (repo / "n.py").write_text(changed, encoding="utf-8")
-    drafted, refused = run(docket_of_proof(proof, repo), repo, tmp_path / "draft")
-    assert refused and not drafted
+    if stage == "admit":
+        with pytest.raises(CannotTranscribe) as raised:
+            chief_docket_of(proof, repo)
+        assert any("n.py" in reason for reason in raised.value.reasons), (
+            raised.value.reasons
+        )
+    else:
+        drafted, refused = run(chief_docket_of(proof, repo), repo, tmp_path / "draft")
+        assert refused and not drafted
+        assert any("n.py" in str(one) for one in refused), refused
     assert not (tmp_path / "draft" / "n.py").exists()
     assert (repo / "n.py").read_text(encoding="utf-8") == changed
 
@@ -83,7 +95,7 @@ def test_unchanged_destination_identity_survives_a_committed_transition(tmp_path
     assert result.proof.page_shas == proof.page_shas
     assert "n.py" in proof.page_shas
     drafted, refused = run(
-        docket_of_proof(result.proof, repo), repo, tmp_path / "draft"
+        chief_docket_of(result.proof, repo), repo, tmp_path / "draft"
     )
     assert not refused and len(drafted) == 2
 
@@ -148,7 +160,7 @@ def test_destination_identity_survives_an_answer_turn(tmp_path):
     assert result is not None, events
     assert result.proof.page_shas == proof.page_shas
     drafted, refused = run(
-        docket_of_proof(result.proof, repo), repo, tmp_path / "draft"
+        chief_docket_of(result.proof, repo), repo, tmp_path / "draft"
     )
     assert not refused and len(drafted) == 2
 
