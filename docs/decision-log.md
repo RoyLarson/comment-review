@@ -7880,3 +7880,156 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   across `verify`, `transcribe`, `fill`, `bus`, and `check` (T40); `folded` and schedule/draft
   collision keys use `.lower()` rather than `.casefold()` so `Strasse.py` and its sharp-s
   spelling remain distinct (T29); and `addresses resolve` uses `folded` for CLI lookup (T25).
+
+- **#434.** **All structured containers are written through CLI subcommands (`diff-mark`, `human`,
+  and `disposition` flags); `--dispositions`, `check --contract`, `distribute --shape`, and
+  multi-shape `slots_of` are removed** (Roy, 2026-12-25, on
+  [`copy-chief-final-edit-copy`](../TODO/copy-chief-final-edit-copy.md) T2, T5, T6 and
+  [`smoke-drives-only-cli-and-raw-text`](../TODO/smoke-drives-only-cli-and-raw-text.md) T1--T5;
+  offered (a) adding `diff-mark`, `human`, and direct CLI ruling flags onto `disposition` while
+  retiring raw JSON/TOML container inputs, wire-schema publishers, and multi-shape `slots_of`
+  fallbacks, or (b) retaining raw JSON/TOML input flags alongside CLI writers):
+
+  *"It should only be allowed to use the programs commands and some raw text inputs to make the
+  system run"* / *"1A"*
+
+  **What it settles.** Reinforces `Process: #30` ("No agent ever authors a container"):
+  1. `diff-mark` writes and updates a role's turn answers file from `--sent <batch.json>` and
+     `--prose` / `.txt` inputs, using one strict envelope in `flows/answers.py:slots_of` (retiring
+     the three-shape fallback and `"or its file-write tool"` guidance).
+  2. `human` writes and updates `[[answer]]` rows in `human.toml` by looking up pending questions
+     at `--at` from `--from-copy` or `--from-proof` without manual TOML formatting or `[<12-hex>]`
+     copying.
+  3. `disposition` accepts direct CLI ruling flags (`--address`, `--to`, `--ruling
+     taken_in|recast`, `--side`, `--prose`, `--reason`, `--cite`, `--out <chief-copy.json>`);
+     `--dispositions <file.json>`, `check --contract`, `flows/answers.py:contracts()`,
+     `Disposition.contract()`, `Source.contract()`, and `distribute --shape` /
+     `desk.marks.rules.allowed()` are removed.
+
+- **#435.** **Stage 5 closes on a synthesized `EditCopy(role="copy-chief")`, restoring
+  `transcribe_copy` as the single door into `Docket` and superseding `Process: #184` and `#313`**
+  (Roy, 2026-12-25, on [`copy-chief-final-edit-copy`](../TODO/copy-chief-final-edit-copy.md) T1,
+  T3; offered (a) synthesizing `EditCopy(role="copy-chief")` on closed folds (`collate`, `turn`,
+  `disposition`) by mapping each place's `(base, text, move, sources)` onto the seven `Mark`
+  subclasses and deleting `docket_of_proof`, `--from-docket`, `--to-docket`, and `Docket` JSON
+  wire serialization, or (b) keeping `MasterProof` as a second transcription source):
+
+  *"What happened to the copy-chief being able to easily have its own final edit-copy?"* / *"That
+  is broken and I should gave realized that the agents were subverting the intent of the
+  program"* / *"1A"*
+
+  **What it settles.** Supersedes `Process: #184` and `Process: #313`, restoring `Process: #29`:
+  every closed Stage 5 fold emits `<stage>_chief.json` (`EditCopy(role="copy-chief")`) carrying
+  standard `Mark` rows with attributed `sources`; `transcribe_copy` over `EditCopy` is the sole
+  entry into `Docket` (`flows/transcribe.py` is gated against importing `MasterProof`);
+  `stage close` takes `--chief <chief-copy.json>` instead of `--proof <master_proof.json>`; and
+  `docket_of_proof`, `proof --from-docket`, `proof --to-docket`, `load_docket`,
+  `validate_docket_out`, and `Docket.serialize` / `Docket.deserialize` are removed.
+
+- **#436.** **Turn batch slots embed `differences.diff3` conflict views (`||||||| base`),
+  `Question.ESCALATION` admits `agree --side <role>`, all-withdrawn changed places carry forward to
+  `copy-chief`, and `MASTER PROOF` leaves turn reviewer packets** (Roy, 2026-12-25, on
+  [`diffmark-and-diff3-turn-view`](../TODO/diffmark-and-diff3-turn-view.md) T1--T3 and
+  [`large-run-findings`](../TODO/large-run-findings.md) T1--T2; extending `Process: #429`'s
+  restoration of `differences.diff3` over `Process: #418`):
+
+  *"Also the one that I think I am most frustrated about was the DiffMark (along with the Diff3
+  view) that never got properly implemented and therefore got deleted. I feel that it would have
+  been more helpful to the agents."* / *"1A"*
+
+  **What it settles.** Restores `Process: #20` and `#33` on the turn path:
+  1. Contested turn batch `Slot`s embed `differences.diff3` hunks (`||||||| base` beside each
+     role's side), readable via `diff-mark --show`.
+  2. `Question.ESCALATION` admits `agree --side <role>` so a role adopts another role's side
+     explicitly without mutual withdrawal.
+  3. When every role that changed a place withdraws without adopting a side, evaluation carries the
+     place forward to `copy-chief` (`State.CONTESTED`) rather than settling it as `original`.
+  4. Turn reviewer packets carry `BATCH` and `EDIT COPY`, omitting `MASTER PROOF`.
+
+- **#437.** **Stages followed by a multi-role editorial stage in topology (`4a` -> `4c`)
+  auto-settle non-conflicting lone-proposer edits and `move`s, narrowing `Process: #385`** (Roy,
+  2026-12-25, on [`copy-chief-final-edit-copy`](../TODO/copy-chief-final-edit-copy.md) T4 after a
+  98-page run where `4a` produced 198 lone-proposer rulings and 197 were accepted before `4c` read
+  `root4c`; offered (a) auto-settling non-conflicting in-place edits and `move`s when `jacket.json`
+  schedules a downstream multi-role editorial stage while still routing whole-paragraph `drop`s and
+  pending human questions to Stage 5, or (b) auto-settling `drop`s at `4a` as well):
+
+  *"2A"*
+
+  **What it settles.** Narrows `Process: #385`: when `jacket.json`'s topology schedules a later
+  multi-role editorial stage (`4a` followed by `4c`), `4a` auto-settles non-conflicting in-place
+  edits (`correct`, `patch`, `add`) and `move`s because `4c`'s three roles read the resulting
+  paragraphs on `root4c`, while whole-paragraph `drop`s (which vanish before `4c` reads `root4c`)
+  and pending human questions still stop at Stage 5. Stages with no downstream multi-role editorial
+  readers (`4c`, `6`) retain `#385` in full.
+
+- **#438.** **Every stage sets a proof in `<run-dir>` beside untouched `<repo>`, and Stage 8
+  (Proofreader) reads `<run-dir>/proof` before Author presentation and before copying back into
+  `<repo>`, superseding `Process: #276` and fulfilling `Process: #159`** (Roy, 2026-12-25, on
+  [`stage-5-is-the-only-stage-with-no-independent-reader`](../TODO/stage-5-is-the-only-stage-with-no-independent-reader.md)
+  T6, T15, T20, T21 and [`copy-chief-final-edit-copy`](../TODO/copy-chief-final-edit-copy.md)):
+
+  *"2A - the agents should also get a set proof of the pages they are reviewing not just the
+  edit-copy. This way they can compare the original still in the root to the modified version that
+  has gone through whatever the previous steps in the topology would have made. This goes for the
+  copy-chief as well. This will at least make it easier to ensure that the proof is set in a
+  temporary directory before being copied back over. This goes for the proofreader stage as well."*
+  / *"1A"*
+
+  **What it settles.** `<repo>` stays untouched as `ORIGINAL ROOT` until the final Stage 7b
+  copy-back:
+  1. `stage open` sets prior closed stages into `<run-dir>/root<stage>` (`PROOF ROOT`) together
+     with `<rel>.diff` and `<rel>.diff3` views against `<repo>`, handing reviewers both
+     `ORIGINAL ROOT` and `PROOF ROOT`.
+  2. Closing Stage 5 sets `<stage>_chief.json` into `<run-dir>/proof_<stage>/` (with `.diff` /
+     `.diff3` views against `<repo>` and code-preservation verification) for the copy chief, and
+     `stage close --chief` refuses unless that set proof verifies.
+  3. Before Author presentation, the run's proof is set and code-proved in `<run-dir>/proof`, and
+     the read-only Proofreader (`comment-review-review.md`, with `Write` and `Edit` tools removed)
+     reads `<run-dir>/proof` beside `<repo>` (superseding `#276`'s post-write Stage 8 placement
+     and fulfilling `#159`). When the author approves a `--only` subset, `<run-dir>/accepted` is
+     set, proved, and re-read by the Proofreader on narrowed pages before Stage 7b copies accepted
+     files into `<repo>`.
+
+- **#439.** **Stage 7a hands the author direct `git diff --no-index` commands against
+  `<run-dir>/proof` instead of a grouped-by-instruction paraphrase summary** (Roy, 2026-12-25, on
+  [`task-agent-proactive-edits`](../TODO/task-agent-proactive-edits.md) T5):
+
+  *"1A - and the author gets the git diff command to compare the files directly instead of a
+  summary or being told where to look"*
+
+  **What it settles.** Stage 7a retires the grouped-by-instruction prose paraphrase summary and
+  gives the author direct `git diff --no-index "<repo>/<path>" "<run-dir>/proof/<path>"` commands
+  alongside Proofreader findings, `lost` sentences, and code concerns.
+
+- **#440.** **Standalone `distribute` and `compare` CLI subcommands are removed (superseding
+  `Process: #395`); read-only `compositor` remains dev-only** (Roy, 2026-12-25, on removing
+  alternative CLI paths that bypass `stage open` or duplicate `git diff --no-index`; offered (a)
+  removing `distribute`, `compare`, and `compositor`, or (b) removing `distribute` and `compare`
+  while keeping read-only `compositor` in `DEV_ONLY`):
+
+  *"2A"*
+
+  **What it settles.** Supersedes `Process: #395`: standalone `distribute` (`commands/distribute.py`,
+  keeping internal `flows/distribute.py:seed` for `stage open`) and standalone `compare`
+  (`commands/compare.py` and `flows/compare.py`) leave `__main__.py:COMMANDS`; read-only
+  `compositor` remains the sole `DEV_ONLY` CLI entry in `tests/gates/test_skill_commands.py`.
+
+- **#441.** **Desk CLI, smoke-gate, and agent-instruction restoration lands across three sequenced
+  lane plans (`backend` -> `systems` -> `agents`) under seven anti-subversion gates** (Roy,
+  2026-12-25, on two-lane attribution (`AGENTS.md:34-43`) and anti-subversion completion gates):
+
+  *"3A"* / *"2A"*
+
+  **What it settles.** Implementation runs as three sequenced plans --
+  `0.2.4-restore-desk-cli-backend` (`backend`), `0.2.4-restore-desk-cli-systems` (`systems`), and
+  `0.2.4-restore-desk-cli-agents` (`agents`, taking reissued `large-run-findings` T9 and T10) --
+  enforcing seven gates: (1) `flows/transcribe.py` imports no `MasterProof`; (2) zero raw-container
+  CLI backdoors; (3) AST/script gate failing RED on happy-path JSON/TOML container writes in
+  `smoke_middle.ps1` and `smoke_fixture.py` with a self-firing negative test; (4) live `diff3`
+  (`||||||| base`) consumption in turn batches, `diff-mark --show`, and `smoke_middle.ps1`; (5)
+  production-shape `4a -> 4c(/2) -> 6` smoke topology asserting wrap agreement, set-proof
+  directories with `<repo>` untouched, and `ruff format --check`; (6) upfront decision-log
+  supersessions and overturned-test deletion rather than assertion flipping; and (7)
+  `test_skill_commands.py` extended to `src/plugin/agents/*.md` with zero `dispositions.json`,
+  `docket_of_proof`, or pre-proofreader `<repo>` writes in shipped files.
