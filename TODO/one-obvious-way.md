@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 11 of 40 tasks closed
+Progress: 18 of 40 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-05 (Process #281 and the three flow audits, 2026-11-05)
@@ -39,19 +39,25 @@ evidence is checked when the task is worked.
 - [ ] T9 | Make the compositor, prove_unchanged and taken_in read a file through
       one page reader
 - [ ] T10 | Make fill's quoted_sources use the collator's line reader
-- [ ] T11 | Make every command save its JSON through proof_io
-- [ ] T12 | Add load_topology to proof_io for collate, distribute and topology
-- [ ] T13 | Make the answers file read through proof_io with READ_ERRORS
-- [ ] T14 | Make every command resolve its repo root once, from the binder's
-      root where it has one
+- [x] T11 | Routed command JSON writes through flows.proof_io | f026072e | Make
+      every command save its JSON through proof_io
+- [x] T12 | Added load_topology to flows.proof_io and used in topology --verify | f026072e | Add
+      load_topology to proof_io for collate, distribute and topology
+- [x] T13 | Added READ_ERRORS-backed load_answers to flows.proof_io | f026072e | Make
+      the answers file read through proof_io with READ_ERRORS
+- [x] T14 | Unified repo_root_of in flows.proof_io across check, mark, turn | f026072e | Make
+      every command resolve its repo root once, from the binder's root where it
+      has one
 - [ ] T15 | Move the exit codes and refusal printing into one console module
 - [-] T16 | SUPERSEDED by T22: 82cee747 removed the collate/bus repeats; only the carry command repeats | 22c3a0abcbc86509c74296319ce5b719a43338ca | Remove
       the reading-context checks repeated in bus, the carry command and the
       collate command
 - [ ] T17 | Move the flow logic out of the commands into flows
 - [ ] T18 | Remove stable() from binder/addresses
-- [ ] T19 | Add load_docket to proof_io
-- [ ] T20 | Make proof load its proof, copy and docket through proof_io
+- [x] T19 | Added load_docket to flows.proof_io with unit tests | f026072e | Add
+      load_docket to proof_io
+- [x] T20 | Routed proof --copy and --from-docket loading through flows.proof_io | f026072e | Make
+      proof load its proof, copy and docket through proof_io
 - [x] T21 | Ruled: flows return (result, reasons), filed as T23; Process #353 | 4e5eaa107e34071d082f7b76568d207f176bb478 | Decide
       how a flow reports a refusal
         > 2026-11-05 Today: raise, return a reason tuple, or emit events
@@ -110,7 +116,8 @@ evidence is checked when the task is worked.
         > 2026-11-23 Both skip untouched entries, read_mark the rest
 - [ ] T37 | State the checked: dict ty workaround's reason in one place
         > 2026-11-23 Stated in docket, answers, edit_copy, binder; two reasons differ
-- [ ] T38 | Move each command's file reads and writes into the flow it invokes
+- [x] T38 | Moved command text/token reads and writes into flows | f026072e | Move
+      each command's file reads and writes into the flow it invokes
 - [x] T39 | Ruled exact path-half matching, .lower() folding; Process #433 | 8feaa5c1 | Decide
       whether an address's path half is matched folded or exact
         > 2026-12-24 Outcome: match exact; .lower() for diagnostics and duplicate guards
