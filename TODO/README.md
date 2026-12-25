@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (86)
+### open  (88)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -268,6 +268,8 @@ that changed a published name or rule:
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
+| [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/5 | Keep the task agent out of code and reviewer outputs |
+| [copy-chief-final-edit-copy](copy-chief-final-edit-copy.md) | backend | -- | 0/4 | Restore the copy-chief final edit_copy and CLI workflow |
 
 ### in-progress  (8)
 
