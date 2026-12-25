@@ -38,6 +38,7 @@ class Command(StrEnum):
     DISPOSITION = auto()
     DISTRIBUTE = auto()
     GATHER = auto()
+    HUMAN = auto()
     LOST = auto()
     MARK = auto()
     PROOF = auto()
