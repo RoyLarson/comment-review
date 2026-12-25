@@ -178,14 +178,13 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (92)
+### open  (90)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
 | [a-role-can-reverse-itself-between-runs](a-role-can-reverse-itself-between-runs.md) | agents | -- | 4/7 | A role can reverse itself between runs, and nothing measures it |
 | [a-scope-declaration-costs-as-much-as-a-finding](a-scope-declaration-costs-as-much-as-a-finding.md) | agents | -- | 5/8 | A scope declaration costs as much as a finding |
 | [block-comment-markers-survive-into-the-prose](block-comment-markers-survive-into-the-prose.md) | backend | -- | 11/12 | Block-comment markers survive into the prose the reviewers read |
-| [stage-5-is-the-only-stage-with-no-independent-reader](stage-5-is-the-only-stage-with-no-independent-reader.md) | agents | -- | 17/21 | Stage 5 is the only stage whose writer is also its checker |
 | [the-emitted-vocabulary-can-collide-with-the-repo](the-emitted-vocabulary-can-collide-with-the-repo.md) | agents | yes | 4/8 | The emitted vocabulary can collide with the reviewed repo's own terms |
 | [docstrings-need-their-own-address-series](docstrings-need-their-own-address-series.md) | backend | -- | 11/13 | A docstring needs its own address series, and it names what it documents |
 | [line-0-places-are-unreachable](line-0-places-are-unreachable.md) | backend | -- | 5/7 | **An empty place sits at line 0 by ruling, and both tools that answer by LINE filter on `start &lt;= line &lt;= end`.** So the places an `add` exists to cite are the ones no line lookup can name -- while the brief forbids the only remaining route, counting. |
@@ -268,8 +267,7 @@ that changed a published name or rule:
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/8 | Keep the task agent out of code and reviewer outputs |
-| [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 0/6 | Align agent tool grants, stage references, and single-source tables |
+| [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 3/6 | Align agent tool grants, stage references, and single-source tables |
 | [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 1/10 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 0/12 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 2/11 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
@@ -576,3 +574,5 @@ the reason is inside the file.
 | [large-run-findings](completed/large-run-findings.md) | 7 finished, 4 superseded |
 | [copy-chief-final-edit-copy](completed/copy-chief-final-edit-copy.md) | 15 finished |
 | [smoke-drives-only-cli-and-raw-text](completed/smoke-drives-only-cli-and-raw-text.md) | 7 finished |
+| [task-agent-proactive-edits](completed/task-agent-proactive-edits.md) | 8 finished |
+| [stage-5-is-the-only-stage-with-no-independent-reader](completed/stage-5-is-the-only-stage-with-no-independent-reader.md) | 17 finished, 4 superseded |

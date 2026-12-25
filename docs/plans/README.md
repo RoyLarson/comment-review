@@ -19,7 +19,7 @@
 | [0.2.4-r3-composition-and-answer-resolution](0.2.4-r3-composition-and-answer-resolution.md) | closed | 16/16 | 68/68 |
 | [0.2.4-ready-for-the-beta](0.2.4-ready-for-the-beta.md) | closed | 2/2 | 1/1 |
 | [0.2.4-received-binder-checks](0.2.4-received-binder-checks.md) | closed | 6/6 | 5/5 |
-| [0.2.4-restore-desk-cli-agents](0.2.4-restore-desk-cli-agents.md) | open | 0/18 | 0/2 |
+| [0.2.4-restore-desk-cli-agents](0.2.4-restore-desk-cli-agents.md) | in-progress | 15/18 | 1/2 |
 | [0.2.4-restore-desk-cli-backend](0.2.4-restore-desk-cli-backend.md) | closed | 26/26 | 9/9 |
 | [0.2.4-restore-desk-cli-systems](0.2.4-restore-desk-cli-systems.md) | closed | 9/9 | 2/2 |
 | [0.2.4-review-write-boundaries](0.2.4-review-write-boundaries.md) | closed | 4/4 | 4/4 |
