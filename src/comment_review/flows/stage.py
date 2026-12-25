@@ -59,7 +59,7 @@ and `lost` each catch it and exit on it as an unreadable input.
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
@@ -104,9 +104,7 @@ from comment_review.flows.transcribe import (
     unclosed,
 )
 from comment_review.machine.repo import (
-    EXCLUDED_DIRS,
-    git_ls_files,
-    git_untracked,
+    can_escape,
     git_worktree_add,
     git_worktree_remove,
     remove_tree,
@@ -236,7 +234,7 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if why:
         raise _Refused([why])
     try:
-        written = _build(root, run_dir, proofs, repo)
+        written = _build(root, run_dir, proofs, repo, jacket.scope)
         return _gather_and_seed(jacket_file, jacket, stage, root.resolve(), written)
     except BaseException:
         # An unrecorded root would be a leftover the next `stage open` refuses.
@@ -280,7 +278,11 @@ def _closed_proof(jacket_file: Path, name: str, closed: Closed) -> MasterProof:
 
 
 def _build(
-    root: Path, run_dir: Path, proofs: list[MasterProof], repo: Path
+    root: Path,
+    run_dir: Path,
+    proofs: list[MasterProof],
+    repo: Path,
+    scope: tuple[str, ...],
 ) -> list[str]:
     """Set the manuscript, each proof and the freeform drafts over `root`.
 
@@ -290,9 +292,10 @@ def _build(
     written: set[str] = set()
     with _setting(root):
         _start(root, run_dir)
-        _verify_checkout_unchanged(repo, root, run_dir)
+        checked = _verify_checkout_unchanged(repo, root, run_dir, scope)
         for proof in proofs:
             docket = docket_of_proof(proof, root)
+            _verify_unseen(repo, root, run_dir, docket, checked)
             refusals, _ = _set(docket, root, run_dir)
             if refusals:
                 raise _Refused(_refusal_lines(proof.stage, refusals))
@@ -324,42 +327,44 @@ def _start(root: Path, run_dir: Path) -> None:
         (root / rel).unlink(missing_ok=True)
 
 
-def _checkout_files(root: Path, *, exclude: Path | None = None) -> set[str] | None:
-    """Tracked and unignored untracked paths under `root`, excluding `exclude`."""
-    tracked = git_ls_files(root)
-    untracked = git_untracked(root)
-    if tracked is None or untracked is None:
-        return None
-    rels = set(tracked)
-    rels.update(
-        rel for rel in untracked if not EXCLUDED_DIRS.intersection(Path(rel).parts)
-    )
-    if exclude is not None:
-        rels = exclude_paths(rels, root, exclude)
-    return rels
+def _normalize_eol(raw: bytes) -> bytes:
+    """Collapse CRLF, CR, and LF line endings to LF before comparing files."""
+    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
 
-def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
-    """Refuse when any file in `repo` differs from the run's starting `tree`."""
+def _scoped_files(
+    base: Path, scope: Iterable[str], repo: Path, exclude: Path | None
+) -> set[str]:
+    """Repo-relative posix paths matched by `scope` under `base`, outside `exclude`."""
+    rels: set[str] = set()
+    for target in scope:
+        if can_escape(target):
+            continue
+        rels.update(
+            path.relative_to(base).as_posix() for path in walk_files(base / target)
+        )
+    return exclude_paths(rels, repo, exclude)
+
+
+def _verify_checkout_unchanged(
+    repo: Path,
+    tree: Path,
+    run_dir: Path,
+    scope: tuple[str, ...] = (),
+    paths: Iterable[str] = (),
+) -> set[str]:
+    """Refuse when any run file in `repo` differs from `tree`, ignoring line endings."""
     repo_resolved = repo.resolve()
     tree_resolved = tree.resolve()
     run_resolved = run_dir.resolve()
     exclude = run_exclusion(repo_resolved, run_resolved)
-    expected = _checkout_files(tree_resolved)
-    actual = _checkout_files(repo_resolved, exclude=exclude)
-    if expected is None or actual is None:
-        raise _Refused(
-            [f"git could not list files in {repo_resolved} or {tree_resolved}"]
-        )
-    manuscript = run_resolved / MANUSCRIPT
-    if manuscript.is_dir():
-        expected.update(
-            path.relative_to(manuscript).as_posix() for path in walk_files(manuscript)
-        )
-    if exclude is not None:
-        expected = exclude_paths(expected, repo_resolved, exclude)
+    candidates = (
+        _scoped_files(tree_resolved, scope, repo_resolved, exclude)
+        | _scoped_files(repo_resolved, scope, repo_resolved, exclude)
+        | exclude_paths(paths, repo_resolved, exclude)
+    )
     problems: list[str] = []
-    for rel in sorted(expected | actual):
+    for rel in sorted(candidates):
         was_path = tree_resolved / rel
         now_path = repo_resolved / rel
         was_file = was_path.is_file()
@@ -373,7 +378,7 @@ def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
         else:
             was_bytes = was_path.read_bytes()
             now_bytes = now_path.read_bytes()
-            if was_bytes != now_bytes:
+            if _normalize_eol(was_bytes) != _normalize_eol(now_bytes):
                 problems.append(
                     f"{rel}: changed since the run started -- started at"
                     f" {sha256_hex(was_bytes)[:16]}, reads now as"
@@ -381,6 +386,22 @@ def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
                 )
     if problems:
         raise _Refused(problems)
+    return candidates
+
+
+def _verify_unseen(
+    repo: Path,
+    tree: Path,
+    run_dir: Path,
+    docket: Docket,
+    checked: set[str],
+) -> None:
+    """Verify each page `docket` schedules not yet verified against `repo`."""
+    unseen = [
+        schedule.path for schedule in docket.schedules if schedule.path not in checked
+    ]
+    if unseen:
+        checked.update(_verify_checkout_unchanged(repo, tree, run_dir, paths=unseen))
 
 
 def _set(
@@ -688,8 +709,8 @@ def _replay(
             raise _Refused([why])
         with _setting(tree):
             _start(tree, run_dir)
-            _verify_checkout_unchanged(repo, tree, run_dir)
-        written, views = _replayed(tree, run_dir, proofs, accepted)
+            checked = _verify_checkout_unchanged(repo, tree, run_dir, jacket.scope)
+        written, views = _replayed(tree, run_dir, proofs, accepted, repo, checked)
         try:
             for rel in written:
                 (out / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -735,6 +756,8 @@ def _replayed(
     run_dir: Path,
     proofs: list[tuple[str, MasterProof]],
     accepted: dict[str, tuple[str, ...]] | None,
+    repo: Path,
+    checked: set[str],
 ) -> tuple[dict[str, set[str]], list[proof_views.StageView]]:
     """Set the manuscript and each stage's accepted places over `tree`.
 
@@ -776,6 +799,7 @@ def _replayed(
                         *refused.reasons,
                     ]
                 ) from refused
+            _verify_unseen(repo, tree, run_dir, docket, checked)
             refusals, documented = _set(docket, tree, run_dir)
             if refusals:
                 raise _Refused(

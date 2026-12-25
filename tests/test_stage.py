@@ -237,11 +237,54 @@ def _run_two_stage_clean(
     return jacket_file
 
 
-def test_untracked_file_outside_scope_passes_when_untouched_and_refuses_when_modified(
+def _close_stage_clean(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    jacket_file: Path,
+    stage: str,
+    proof_name: str,
+) -> None:
+    """Fill every mark as `clean`, collate, and close `stage`."""
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    for stored in jacket.stages[stage].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        marks = {
+            mark["address"]: a_clean(mark["address"])
+            for sheet in copy["sheets"]
+            for mark in sheet["marks"]
+        }
+        _overlaid(copy, marks)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    proof_path = tmp_path / proof_name
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        stage,
+        "--proof-out",
+        str(proof_path),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
+    assert close_stage(jacket_file, stage, proof_path) == []
+
+
+def test_out_of_scope_changes_do_not_block_open_or_replay(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     repo = tmp_path / "repo"
     a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    tracked_other = repo / "tracked_other.py"
+    tracked_other.write_text("x = 1\n", encoding="utf-8", newline="\n")
+    tracked_gone = repo / "tracked_gone.py"
+    tracked_gone.write_text("y = 2\n", encoding="utf-8", newline="\n")
     git_in(repo, "init", "-q")
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-q", "-m", "fixture")
@@ -254,56 +297,109 @@ def test_untracked_file_outside_scope_passes_when_untouched_and_refuses_when_mod
         tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
     )
 
+    notes.write_text("modified mid-run\n", encoding="utf-8", newline="\n")
+    tracked_other.write_text("x = 2\n", encoding="utf-8", newline="\n")
+    tracked_gone.unlink()
+    board_dir = repo / "TODO"
+    board_dir.mkdir()
+    (board_dir / "board.md").write_text("- [~] item\n", encoding="utf-8", newline="\n")
+
     lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
     assert reasons_4c == [], reasons_4c
     assert lines_4c
 
-    jacket, problems = load_jacket(jacket_file)
-    assert jacket is not None, problems
-    for stored in jacket.stages["4c"].dispatched:
-        copy_path = resolved_path(stored, jacket_file)
-        copy = json.loads(copy_path.read_text(encoding="utf-8"))
-        marks = {
-            mark["address"]: a_clean(mark["address"])
-            for sheet in copy["sheets"]
-            for mark in sheet["marks"]
-        }
-        _overlaid(copy, marks)
-        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+    _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
 
-    proof_4c = tmp_path / "proof4c.json"
-    code, printed = run_command(
-        monkeypatch,
-        capsys,
-        collate_command,
-        "--jacket",
-        str(jacket_file),
-        "--stage",
-        "4c",
-        "--proof-out",
-        str(proof_4c),
-        with_stderr=True,
-    )
-    assert code == report.OK, printed
-    assert close_stage(jacket_file, "4c", proof_4c) == []
-
+    notes.unlink()
+    (board_dir / "board.md").write_text("- [x] item\n", encoding="utf-8", newline="\n")
     lines_replay, reasons_replay = replay(jacket_file, repo, tmp_path / "out_ok")
     assert reasons_replay == [], reasons_replay
     assert lines_replay == ["0 page(s) drafted for review"]
 
-    notes.write_text("modified mid-run\n", encoding="utf-8", newline="\n")
-    _lines, refused_edit = replay(jacket_file, repo, tmp_path / "out_modified")
-    assert any(
-        "notes_outside_scope.txt: changed since the run started" in r
-        for r in refused_edit
-    ), refused_edit
 
-    notes.unlink()
-    _lines, refused_delete = replay(jacket_file, repo, tmp_path / "out_deleted")
+def test_scoped_directory_addition_and_deletion_refuse_open_and_replay(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"other.py@b1": BASE})
+    (repo / "pkg").mkdir(parents=True)
+    for name in ("a.py", "b.py"):
+        (repo / "pkg" / name).write_text(
+            f"v0 = 0\n{BASE}v1 = 1\n", encoding="utf-8", newline="\n"
+        )
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("pkg",)
+    )
+
+    added = repo / "pkg" / "extra.py"
+    added.write_text("z = 3\n", encoding="utf-8", newline="\n")
+    _lines, refused_add_open = open_stage(jacket_file, "4c", repo)
     assert any(
-        "notes_outside_scope.txt: deleted since the run started" in r
-        for r in refused_delete
-    ), refused_delete
+        "pkg/extra.py: added since the run started" in r for r in refused_add_open
+    ), refused_add_open
+    added.unlink()
+
+    removed = repo / "pkg" / "b.py"
+    saved_b = removed.read_bytes()
+    removed.unlink()
+    _lines, refused_del_open = open_stage(jacket_file, "4c", repo)
+    assert any(
+        "pkg/b.py: deleted since the run started" in r for r in refused_del_open
+    ), refused_del_open
+    removed.write_bytes(saved_b)
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [], reasons_4c
+    assert lines_4c
+    _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
+
+    added.write_text("z = 3\n", encoding="utf-8", newline="\n")
+    _lines, refused_add_replay = replay(jacket_file, repo, tmp_path / "out_added")
+    assert any(
+        "pkg/extra.py: added since the run started" in r for r in refused_add_replay
+    ), refused_add_replay
+    added.unlink()
+
+    removed.unlink()
+    _lines, refused_del_replay = replay(jacket_file, repo, tmp_path / "out_deleted")
+    assert any(
+        "pkg/b.py: deleted since the run started" in r for r in refused_del_replay
+    ), refused_del_replay
+
+
+def test_eol_only_rewrite_on_in_scope_files_allows_open_and_replay(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    (repo / "b.py").write_bytes((repo / "b.py").read_bytes().replace(b"\n", b"\r\n"))
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+
+    # Rewrite a.py LF -> CRLF and b.py CRLF -> LF after 4a opened.
+    (repo / "a.py").write_bytes((repo / "a.py").read_bytes().replace(b"\n", b"\r\n"))
+    (repo / "b.py").write_bytes((repo / "b.py").read_bytes().replace(b"\r\n", b"\n"))
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [], reasons_4c
+    assert lines_4c
+    _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
+
+    lines_replay, reasons_replay = replay(jacket_file, repo, tmp_path / "out_eol")
+    assert reasons_replay == [], reasons_replay
+    assert lines_replay == ["0 page(s) drafted for review"]
 
 
 def test_unignored_run_dir_inside_repo_excludes_itself_and_checks_when_equal_to_repo(
@@ -333,4 +429,4 @@ def test_unignored_run_dir_inside_repo_excludes_itself_and_checks_when_equal_to_
     # Passing `run_dir == repo` to `_verify_checkout_unchanged` must not exclude `repo`.
     (repo / "a.py").write_text("# changed\n", encoding="utf-8", newline="\n")
     with pytest.raises(_Refused, match="a.py: changed since the run started"):
-        _verify_checkout_unchanged(repo, root_4c, repo)
+        _verify_checkout_unchanged(repo, root_4c, repo, ("a.py", "b.py"))
