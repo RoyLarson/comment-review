@@ -36,9 +36,12 @@ from comment_review.desk.proof.mark import Shape
 from comment_review.flows.bus import CopiesReturned, handle
 from comment_review.flows.human import (
     HumanAnswer,
+    HumanQuery,
+    answered,
     corrections_to_matter,
     format_answers,
     read_answers,
+    upsert_answer,
 )
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import save_batch, save_proof
@@ -252,6 +255,91 @@ def test_jacket_stage_code_concern_satisfies_both_roles_in_collate(
     )
     assert code == report.ASKS_THE_HUMAN, out
     assert out.count("Confirmed as intentional") == 2
+
+
+def test_updating_code_concern_without_role_collapses_sibling_and_chief(
+    tmp_path, monkeypatch, capsys
+):
+    binder = a_real_binder_over(tmp_path / "repo", {B1: BASE})
+    q1_text = "branch A is unreachable"
+    q2_text = "helper duplicates guard"
+    wires = copies_over(
+        binder,
+        {
+            "block-context": {B1: _query_mark(B1, q1_text, settles="code concern")},
+            "function-context": {B1: _query_mark(B1, q2_text, settles="code concern")},
+        },
+    )
+    c1 = _write_json(tmp_path / "c1.json", wires[0])
+    c2 = _write_json(tmp_path / "c2.json", wires[1])
+    human_path = tmp_path / "human.toml"
+    prior_entries = [
+        HumanAnswer("function-context", B1, q2_text, "old answer"),
+        HumanAnswer(CHIEF, B1, "old chief note", "old chief"),
+        HumanAnswer("block-context", "m.py@b2", "other q", "keep me"),
+    ]
+    prior_text, problems = format_answers(prior_entries, str(human_path))
+    assert problems == [] and prior_text is not None
+    human_path.write_text(prior_text, encoding="utf-8")
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--human",
+        str(human_path),
+        "--from-copy",
+        str(c1),
+        "--from-copy",
+        str(c2),
+        "--at",
+        B1,
+        "--answer",
+        "new answer",
+    )
+    assert code == report.OK, out
+    loaded, problems = read_answers(
+        human_path.read_text(encoding="utf-8"), str(human_path)
+    )
+    assert problems == []
+    queries = [
+        HumanQuery("block-context", B1, q1_text, code_concern=True),
+        HumanQuery("function-context", B1, q2_text, code_concern=True),
+    ]
+    resolved = [(q.role, a.answer if a else None) for q, a in answered(queries, loaded)]
+    assert resolved == [
+        ("block-context", "new answer"),
+        ("function-context", "new answer"),
+    ]
+    assert [one for one in loaded if one.at == B1] == [
+        HumanAnswer("block-context", B1, q1_text, "new answer")
+    ]
+    assert [one for one in loaded if one.at == "m.py@b2"] == [
+        HumanAnswer("block-context", "m.py@b2", "other q", "keep me")
+    ]
+
+    ordinary = HumanQuery("module-context", B1, "ordinary q")
+    approval = HumanQuery(
+        "block-context",
+        B1,
+        "approve this correct [0123456789ab] to the file's matter: reason",
+    )
+    mixed_existing = [
+        HumanAnswer("function-context", B1, q2_text, "old answer"),
+        HumanAnswer(ordinary.role, B1, ordinary.question, "keep ordinary"),
+        HumanAnswer(approval.role, B1, approval.question, "yes"),
+    ]
+    collapsed = upsert_answer(
+        mixed_existing,
+        HumanAnswer("block-context", B1, q1_text, "new answer"),
+        queries=[*queries, ordinary, approval],
+        collapse_code_concern=True,
+    )
+    assert collapsed == [
+        HumanAnswer("block-context", B1, q1_text, "new answer"),
+        HumanAnswer(ordinary.role, B1, ordinary.question, "keep ordinary"),
+        HumanAnswer(approval.role, B1, approval.question, "yes"),
+    ]
 
 
 def test_multiline_answer_at_file_and_control_escapes_round_trip(

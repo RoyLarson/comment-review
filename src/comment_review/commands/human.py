@@ -326,7 +326,10 @@ def main() -> int:
         return BROKEN
 
     updated = upsert_answer(
-        existing, HumanAnswer(chosen.role, chosen.at, chosen.question, args.answer)
+        existing,
+        HumanAnswer(chosen.role, chosen.at, chosen.question, args.answer),
+        queries=queries,
+        collapse_code_concern=args.role is None and chosen.code_concern,
     )
     serialized, why = format_answers(updated, args.human)
     if serialized is None:

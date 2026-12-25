@@ -500,16 +500,52 @@ def match_query(
 
 
 def upsert_answer(
-    existing: Sequence[HumanAnswer], entry: HumanAnswer
+    existing: Sequence[HumanAnswer],
+    entry: HumanAnswer,
+    *,
+    queries: Sequence[HumanQuery] = (),
+    collapse_code_concern: bool = False,
 ) -> list[HumanAnswer]:
-    """Replace an existing `(role, at, question)` answer in place, or append."""
+    """Replace matching answer(s) in place, or append `entry`.
+
+    When `collapse_code_concern` is True, any sibling code-concern answer or
+    `copy-chief` fallback entry at `entry.at` that `_code_concern_answer` could
+    read (excluding matter approvals and live ordinary queries in `queries`) is
+    collapsed into `entry` so every sibling concern at `entry.at` resolves to
+    the updated answer.
+    """
     key = (entry.role, entry.at, entry.question)
-    out = list(existing)
-    for i, one in enumerate(out):
-        if (one.role, one.at, one.question) == key:
-            out[i] = entry
-            return out
-    out.append(entry)
+    concern_questions = (
+        {q.question for q in queries if q.code_concern and q.at == entry.at}
+        if collapse_code_concern
+        else set()
+    )
+    non_concern_keys = (
+        {(q.role, q.at, q.question) for q in queries if not q.code_concern}
+        if collapse_code_concern
+        else set()
+    )
+
+    def _superseded(one: HumanAnswer) -> bool:
+        one_key = (one.role, one.at, one.question)
+        if one_key == key:
+            return True
+        if not collapse_code_concern or one.at != entry.at:
+            return False
+        if _is_matter_approval(one.question) or one_key in non_concern_keys:
+            return False
+        return one.question in concern_questions or one.role == CHIEF
+
+    out: list[HumanAnswer] = []
+    placed = False
+    for one in existing:
+        if not _superseded(one):
+            out.append(one)
+        elif not placed:
+            out.append(entry)
+            placed = True
+    if not placed:
+        out.append(entry)
     return out
 
 
