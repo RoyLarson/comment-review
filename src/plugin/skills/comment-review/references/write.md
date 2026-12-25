@@ -3,8 +3,9 @@
 The author has read each set page and freeform draft beside the manuscript (along with the
 Proofreader's pre-presentation findings on `<run-dir>/proof` and `<run-dir>/freeform/draft`) and
 accepted all of it, some places, or none. This stage re-runs the Proofreader when selective
-approval or author edits invalidate that blanket read, proves the code in every accepted draft is
-unchanged, runs the repo's own check on the drafts, and writes them into the working tree.
+approval or any edit to a freeform draft after the last Proofreader read invalidates that blanket
+read, proves the code in every accepted draft is unchanged, runs the repo's own check on the
+drafts, and writes them into the working tree.
 
 ## Choose the drafts
 

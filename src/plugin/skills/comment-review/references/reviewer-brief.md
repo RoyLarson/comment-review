@@ -517,4 +517,4 @@ asking role when a code concern at `at` was collapsed across roles) and the answ
 that query with the ruling the answer settles. In a copy, run
 `mark --edit-copy "<EDIT COPY>" --withdraw --address <at> --instruction query` and file the ruling the answer settles;
 in a batch, replace that slot's answer with `diff_mark` (without `--append`, or `--clear` then
-`diff_mark`). Then run the check and proof steps again.
+`diff_mark`). Then run the check (and, for a copy, proof) steps again.

@@ -107,7 +107,7 @@ Each stage hands the next one of these; your vocabulary defines each one:
 | **docket** | `proof`, from each stage's closed copy-chief **edit copy** | the compositor |
 | **schedule**, one per page in the docket | `proof` | the compositor |
 | **alteration**, one per place in a schedule | `proof` | the compositor |
-| **proof**, the pages as set (`<run-dir>/proof_<stage>/`, `<run-dir>/proof`, or `<run-dir>/accepted`) | the compositor, through `stage close` and `proof` | stage 6, the proofreader, the author, stage 7b |
+| **proof**, the pages as set (`<run-dir>/root<stage>`, `<run-dir>/proof_<stage>/`, `<run-dir>/proof`, or `<run-dir>/accepted`) | the compositor, through `stage open`, `stage close`, and `proof` | `<run-dir>/root<stage>` by later stages (`stage 4c`, `stage 6`); `<run-dir>/proof_<stage>/` by the copy chief on `stage close`; `<run-dir>/proof` (or `<run-dir>/accepted`) by the proofreader, the author, and stage 7b |
 | `human.toml` | `human` | `check`, `collate`, `turn`, `disposition` |
 | a role's freeform copies and `findings.json` | the reviewers | you, at stage 5 |
 | `freeform/draft/<path>`, one per freeform file changed | you, at stage 5 | stage 7a, the proofreader, the author, stage 7b |
@@ -137,8 +137,9 @@ each schedule's alterations onto a copy of its page.
    manuscript, and gives the author direct `git diff --no-index` commands beside the manuscript
    with the proofreader's findings. A freeform file is set on a draft, formatted and compiled
    there, audited hunk by hunk instead of proved, and read by the proofreader. **Write** re-runs
-   the proofreader on changed pages when selective approval or author edits invalidate the blanket
-   read, validates, and puts what the author accepted into the working tree.
+   the proofreader on changed pages or any freeform draft edited after the last Proofreader read
+   when selective approval or post-read freeform edits invalidate the blanket read, validates, and
+   puts what the author accepted into the working tree.
 8. **Review** reads the set pages and freeform drafts as a reader meets them before anything is
    written into the working tree, catching anything the stages let through.
 
@@ -460,10 +461,10 @@ A place is decided when every role that read it proposed the same text or answer
 a change to it was read by a party besides its proposer: another role, or you. A role whose only
 marks there are `outside-my-role` or `unable-to-determine` queries does not count as that party.
 `collate` prints each decided place as `decided <place>: original` or `decided <place>: <roles>`.
-A change only its proposer read (except a lone-proposer non-`drop` mark at `4a` when `4c` follows
-on the same addressed series, which `collate` auto-settles) is put to you: it prints as `composed <place>: copy-chief
-(composition)`, or for a move `open <origin> -> <destination>: copy-chief (placement)`, and takes
-no turn. The lines under `for the chief` name a `correct`
+A change only its proposer read (except a lone-proposer mark other than a whole-paragraph `drop`
+at `4a` when `4c` follows on the same addressed series, which `collate` auto-settles) is put to
+you: it prints as `composed <place>: copy-chief (composition)`, or for a move `open <origin> ->
+<destination>: copy-chief (placement)`, and takes no turn. The lines under `for the chief` name a `correct`
 whose change removes words its claim never quoted; weigh that when you rule, and show it to
 the author at 7a.
 
@@ -477,11 +478,12 @@ it.
 
 When two or more roles raise the same code concern at one place `<at>` (or on the same freeform
 comment), collapse them into one `AskUserQuestion` showing the paragraph at `<at>` and each
-role's raised concern together, rather than asking once per role. Inspect pending questions and
-record every answer in `<run-dir>/human.toml` solely through the `human` command (omitting
-`--role` when multiple roles raised a `code concern` at `<at>` collapses their questions into one
-`copy-chief` entry, which `collate` and `turn` match by `at` across every asking role at that
-place):
+role's raised concern together, rather than asking once per role. For a place on a page, inspect
+pending questions and record every answer in `<run-dir>/human.toml` solely through the `human`
+command (omitting `--role` when multiple roles raised a `code concern` at `<at>` collapses their
+questions into one entry under the first matching asking role, which `collate` and `turn` match
+by `at` across every asking role at that place); for a freeform comment, no `human.toml` entry
+is written (it settles directly in step 3 of **Freeform findings.** below):
 
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" human --jacket "<run-dir>/jacket.json" --stage <stage> \
@@ -541,9 +543,10 @@ pages. Dispatch one agent per shard batch (or one per role when unsharded), with
 `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading its role's
 `[roles]` keys plus `all`), `PYTHON` (`<python>`), `SKILL DIR` (`<skill>`), `ORIGINAL ROOT`
 (absolute repo root holding the untouched manuscript), `PROOF ROOT` (`<stage-root>`),
-`STYLE SHEET`, `FREEFORM DIR`, `BATCH` (that agent's shard or role batch path), and `ANSWERS OUT`
-(that agent's answer path, filled via `diff_mark`). Check each returned file with
-`check --answers "<file>" --sent "<shard-or-role-batch>" --role <role> --repo "<stage-root>"`; and
+`STYLE SHEET`, `FREEFORM DIR`, `BATCH` (that agent's shard batch, or the stage batch
+`<run-dir>/<stage>_batch<t>.json` when unsharded), and `ANSWERS OUT` (that agent's answer path,
+filled via `diff_mark`). Check each returned file with
+`check --answers "<file>" --sent "<shard-or-stage-batch>" --role <role> --repo "<stage-root>"`; and
 fold them with
 `turn --proof "<last proof>" --answers <role>="<file>" ... --proof-out "<run-dir>/<stage>_proof<t>.json" --batch-out "<run-dir>/<stage>_batch<t+1>.json" --chief-out "<run-dir>/<stage>_chief.json"`.
 Repeated `--answers <role>="<file>"` across a sharded role's dispatches joins those shard answer
@@ -613,7 +616,8 @@ A `recast` on a decided place that failed the whole-paragraph read or style-shee
 through `disposition`, citing code with `--cite` when changing claims. A `recast` of an `f` place
 asks the author first: `disposition` exits `5` and prints the question. Ask it with
 `AskUserQuestion`, showing the paragraph and your prose, record the answer with
-`human --at <f-place> --recast-prose '@<file>' --reason '<why>' --human "<run-dir>/human.toml" --answer '<the human answer>'`,
+`human --at <f-place> --recast-prose '@<file>' --reason '<why>' --human "<run-dir>/human.toml" --answer '<the human answer>'`
+(with `--reason` and `--recast-prose` matching the `disposition` invocation verbatim),
 and run `disposition` again with `--human "<run-dir>/human.toml"`. Where the author refuses,
 change the ruling.
 
@@ -696,8 +700,9 @@ Otherwise dispatch `comment-review:comment-review-compact` with `VOCABULARY`
 `all`), `PYTHON` (`<python>`), its edit copy and received binder,
 [`references/compact.md`](references/compact.md) pasted whole, the style sheet, the cap, the
 helper script's path (`<skill>/scripts/comment-review.py`) and `<skill>`, `ORIGINAL ROOT`
-(absolute repo root, the manuscript), and `PROOF ROOT` (`"<run-dir>/root6"`, the set proof pages
-root). Check the copy against its received binder with `--repo "<run-dir>/root6"`, fold with
+(absolute repo root, the manuscript), `PROOF ROOT` (`"<run-dir>/root6"`, the set proof pages
+root), and `<scratch-dir>` (a scratch directory outside the repo root, such as
+`"<run-dir>/compact"`). Check the copy against its received binder with `--repo "<run-dir>/root6"`, fold with
 `collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json" --chief-out "<run-dir>/6_chief.json"`,
 rule as in stage 5 via `disposition --out "<run-dir>/6_chief.json"`, and close with
 `stage close --jacket "<run-dir>/jacket.json" --stage 6 --chief "<run-dir>/6_chief.json" --repo .`:
