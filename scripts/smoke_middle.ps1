@@ -26,10 +26,11 @@ $PSNativeCommandUseErrorActionPreference = $false
 # One row per command name, so a rename touches this table alone. Flags for
 # each call are written at the call site below.
 $Cmd = @{
-    gather = 'gather'; topology = 'topology'; distribute = 'distribute'
-    mark = 'mark'; check = 'check'; collate = 'collate'; turn = 'turn'
-    disposition = 'disposition'; proof = 'proof'; addresses = 'addresses'
-    stage = 'stage'
+    gather = 'gather'; topology = 'topology'; mark = 'mark'; check = 'check'
+    collate = 'collate'; turn = 'turn'; disposition = 'disposition'
+    proof = 'proof'; addresses = 'addresses'; stage = 'stage'
+    diff_mark = 'diff_mark'; human = 'human'
+    prove_unchanged = 'prove_unchanged'; lost = 'lost'
 }
 
 # The launcher every comment-review command runs through, written once so
@@ -102,7 +103,7 @@ function Format-CommandLine {
 # With -Capture it returns the command's standard output instead, for the
 # calls whose output the script reads, and -AndErrors merges the command's
 # standard error into what comes back -- a command that prints its refusals
-# there, as `distribute` does, says nothing on stdout to assert against.
+# there, as `stage` does, says nothing on stdout to assert against.
 #
 # A wrong exit code stops the script: it prints any captured output, runs
 # -OnFailure if given, then prints the stage name, the expected and actual
@@ -188,31 +189,26 @@ $Batch2File = Join-Path $Run 'batch2.json'
 # stage further down, so the proof this turn writes is named for the turn.
 $TurnTwoProofFile = Join-Path $Run 'proof-turn2.json'
 $Batch3File = Join-Path $Run 'batch3.json'
-$DispositionsFile = Join-Path $Run 'dispositions.json'
-# The chief's first ruling leaves the ends of the move it agreed carried: what
-# that call writes, and the rulings the second call takes on its proof.
+# The chief's first ruling leaves the ends of the move it agreed carried, and
+# the final ruling emits the stage's closed copy-chief edit copy.
 $PlacedFile = Join-Path $Run 'placed.json'
-$EndsFile = Join-Path $Run 'dispositions-ends.json'
 $FinalFile = Join-Path $Run 'final.json'
+$Stage4ChiefFile = Join-Path $Run 'chief-4.json'
 # What `proof --jacket` sets for the whole run, and the pages it must hold:
 # the first stage's expected pages with the second stage's fib.py and the
 # compacting stage's store.py written over them.
 $ProofDir = Join-Path $Run 'proof'
 $ProofExpectedDir = Join-Path $Run 'proof-expected'
 $ExpectedDir = Join-Path $Run 'expected'
-# The partial approval (Process #192): the places the author approved, the
-# revise `proof --only` pulls for them, the page that revise must hold, and
-# the same two for the approval of one end of an agreed move alone
-# (Process #195 item 5).
-$ApprovalFile = Join-Path $Run 'approval.json'
+# The partial approval (Process #192): the revise `proof --only` pulls for the
+# approved places, the page that revise must hold, and the path a refused
+# single-end approval must not write (Process #195 item 5).
 $PartialDir = Join-Path $Run 'partial'
 $PartialExpectedDir = Join-Path $Run 'partial-expected'
 $OneEndDir = Join-Path $Run 'one-end'
 # The author's answers to the roles' human questions (Process #197, #198):
-# the TOML answers file `collate`, `turn` and `check` read with --human, and
-# the places whose query the asking role replaces once it is answered.
+# the TOML answers file `human` writes and `collate`, `turn` and `check` read.
 $HumanFile = Join-Path $Run 'human.toml'
-$HumanReplacedFile = Join-Path $Run 'human-replaced.json'
 $RoleDraftDir = Join-Path $Run 'role-draft'
 $RoleExpectedDir = Join-Path $Run 'role-expected'
 $CollideCopyFile = Join-Path $Run 'collide-copy.json'
@@ -226,31 +222,36 @@ $SameSentenceCopyFile = Join-Path $Run 'same-sentence-copy.json'
 $SameSentenceDraftDir = Join-Path $Run 'same-sentence-draft'
 $SameSentenceExpectedDir = Join-Path $Run 'same-sentence-expected'
 
-# The root refusal sub-plant (Process #178): a second tree holding the same
-# fixture, a binder over it, the copy `distribute --seed` seeds from that
-# binder, and where ownership-context's own copy is kept while that one stands
-# in its place. The two paths below them are what a refused collate must not
-# write.
+# The root refusal sub-plant (Process #178): a second checkout holding the same
+# fixture, a binder and jacket over it, and where ownership-context's own copy
+# is kept while that one stands in its place. The two paths below them are what
+# a refused collate must not write.
 $OtherDir = Join-Path $Run 'other'
 $OtherBinderFile = Join-Path $Run 'other-binder.json'
-$OtherCopyFile = Join-Path $Run 'other-copy.json'
+$OtherRun = Join-Path $Run 'other-run'
+$OtherJacketFile = Join-Path $OtherRun 'jacket.json'
 $KeptCopyFile = Join-Path $Run 'kept-copy.json'
 $OtherProofFile = Join-Path $Run 'other-proof.json'
 $OtherBatchFile = Join-Path $Run 'other-batch.json'
 
 # The ungathered-destination sub-plant (Process #187): a checkout holding the
 # four fixture files and a fifth the binder never gathered, a run of its own
-# whose one stage dispatches block-context alone, and the two paths a refused
-# collate must not write.
+# whose one stage dispatches block-context alone, and its outputs through
+# `mark`, `collate`, `disposition`, `stage close`, and `proof --jacket`.
 $UngatheredDir = Join-Path $Run 'ungathered'
 $UngatheredBinderFile = Join-Path $Run 'ungathered-binder.json'
 $UngatheredRun = Join-Path $Run 'ungathered-run'
 $UngatheredJacketFile = Join-Path $UngatheredRun 'jacket.json'
 $UngatheredProofFile = Join-Path $Run 'ungathered-proof.json'
+$UngatheredClosedProofFile = Join-Path $Run 'ungathered-proof-closed.json'
+$UngatheredChiefFile = Join-Path $Run 'ungathered-chief.json'
 $UngatheredBatchFile = Join-Path $Run 'ungathered-batch.json'
+$UngatheredOutDir = Join-Path $Run 'ungathered-out'
 
 # The cite refusal sub-plant (Process #181), and what a refused turn must not
 # write.
+$BadCiteDiffMarkFile = Join-Path $Run 'answers-block-context-bad-diff-mark.json'
+$BadCiteAnswersFile = Join-Path $Run 'answers-block-context-bad-cite.json'
 $BadCiteProofFile = Join-Path $Run 'bad-cite-proof.json'
 $BadCiteBatchFile = Join-Path $Run 'bad-cite-batch.json'
 
@@ -262,18 +263,19 @@ $BadCiteBatchFile = Join-Path $Run 'bad-cite-batch.json'
 $SecondStage = '5'
 $SecondRole = 'ownership-context'
 $SecondProofFile = Join-Path $Run 'proof2.json'
+$SecondChiefFile = Join-Path $Run 'chief-5.json'
 # What collate writes for it before the chief rules, and the batch it must not
 # write, since no role is owed a turn.
 $SecondCollatedFile = Join-Path $Run 'proof2-collated.json'
 $SecondBatchFile = Join-Path $Run 'batch-second.json'
 $SecondExpectedDir = Join-Path $Run 'second-expected'
 
-# The compacting stage (Process #193): its plant, its proof, and the page
+# The compacting stage (Process #193): its proof, its chief copy, and the page
 # that proof must make. The refusal sub-plant needs no path of its own --
 # `mark` writes nothing on a ruling it refuses.
 $CompactingStage = '6'
-$CompactingFile = Join-Path $Run 'compacting.json'
 $CompactingProofFile = Join-Path $Run 'proof3.json'
+$CompactingChiefFile = Join-Path $Run 'chief-6.json'
 $CompactingCollatedFile = Join-Path $Run 'proof3-collated.json'
 $CompactingExpectedDir = Join-Path $Run 'compacted-expected'
 # The widened-copy sub-plant (Process #193): a copy that added `correct` to
@@ -282,6 +284,24 @@ $CompactingExpectedDir = Join-Path $Run 'compacted-expected'
 $WidenedCopyFile = Join-Path $Run 'copy3-widened.json'
 $KeptCompactingCopyFile = Join-Path $Run 'copy3-kept.json'
 $WidenedProofFile = Join-Path $Run 'proof3-widened.json'
+
+# The `4a -> 4c(/2) -> 6` set-proof section (Process #441 Gate 5).
+$SetProofRepo = Join-Path $Run 'set-proof-repo'
+$SetProofBinder = Join-Path $Run 'set-proof-binder.json'
+$SetProofRun = Join-Path $Run 'set-proof-run'
+$SetProofJacket = Join-Path $SetProofRun 'jacket.json'
+$SetProofHuman = Join-Path $SetProofRun 'human.toml'
+$SetProof4a = Join-Path $SetProofRun 'proof4a.json'
+$SetProof4aChief = Join-Path $SetProofRun 'chief-4a.json'
+$SetProof4c = Join-Path $SetProofRun 'proof4c.json'
+$SetProof4cBatch = Join-Path $SetProofRun 'batch4c.json'
+$SetProof4cTurn1 = Join-Path $SetProofRun 'proof4c-turn1.json'
+$SetProof4cBatch2 = Join-Path $SetProofRun 'batch4c-turn2.json'
+$SetProof4cFinal = Join-Path $SetProofRun 'proof4c-final.json'
+$SetProof4cChief = Join-Path $SetProofRun 'chief-4c.json'
+$SetProof6 = Join-Path $SetProofRun 'proof6.json'
+$SetProof6Chief = Join-Path $SetProofRun 'chief-6.json'
+$SetProofOut = Join-Path $Run 'set-proof-out'
 
 # The one-liner that writes the four fixture files into a directory, used by
 # the fixture stage and by the second tree the root refusal sub-plant gathers.
@@ -361,24 +381,97 @@ function Assert-NotWritten {
     }
 }
 
-# The lines a command prints for the human questions `write_human` answers
-# up to -Stage: `asks the human <at>: <role> -- <question>; <tail>` before
-# the answer is recorded, `answered by the human <at>: <role> -- <answer>;
-# <tail>` once it is. The tail is the command's own, so each caller names it,
-# writing {role} where the command names the role that asked.
+# Splits line-oriented argv records emitted by `smoke_fixture.emit_*`, where
+# each token occupies one line and a blank line separates records.
+function Split-Records {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [AllowEmptyString()] [string[]]$Lines)
+    $records = @()
+    $current = @()
+    foreach ($line in $Lines) {
+        if ($line -eq '') {
+            if ($current.Count -gt 0) {
+                $records += ,$current
+                $current = @()
+            }
+        } else {
+            $current += $line
+        }
+    }
+    if ($current.Count -gt 0) {
+        $records += ,$current
+    }
+    return ,$records
+}
+
+# Captures SHA-256 digests of every file directly inside -Dir (excluding .git).
+function Get-FileHashes {
+    param([Parameter(Mandatory)] [string]$Dir)
+    $hashes = @{}
+    foreach ($file in (Get-ChildItem -LiteralPath $Dir -File)) {
+        $hashes[$file.Name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    return $hashes
+}
+
+# Stops the script if any file directly inside -Dir changed from -Expected.
+function Assert-SameHashes {
+    param(
+        [Parameter(Mandatory)] [string]$Stage,
+        [Parameter(Mandatory)] [string]$Dir,
+        [Parameter(Mandatory)] [hashtable]$Expected
+    )
+    $now = Get-FileHashes -Dir $Dir
+    if ($now.Count -ne $Expected.Count) {
+        Write-Host "stage failed: $Stage"
+        Write-Host "file count changed in ${Dir}: expected $($Expected.Count), got $($now.Count)"
+        exit 1
+    }
+    foreach ($name in $Expected.Keys) {
+        if (-not $now.ContainsKey($name) -or $now[$name] -cne $Expected[$name]) {
+            Write-Host "stage failed: $Stage"
+            Write-Host "checkout file changed: $name"
+            exit 1
+        }
+    }
+}
+
+# Stops the script unless -Path exists.
+function Assert-Exists {
+    param(
+        [Parameter(Mandatory)] [string]$Stage,
+        [Parameter(Mandatory)] [string]$Path
+    )
+    if (-not (Test-Path -LiteralPath $Path)) {
+        Write-Host "stage failed: $Stage"
+        Write-Host "expected path to exist: $Path"
+        exit 1
+    }
+}
+
+# The lines a command prints for the human questions in `HUMAN[Stage]`:
+# `asks the human <at>: <role> -- <question>; <tail>` before the answer is
+# recorded, `answered by the human <at>: <role> -- <answer>; <tail>` once it
+# is. The tail is the command's own, so each caller names it, writing {role}
+# where the command names the role that asked.
 function Get-HumanLines {
     param(
         [Parameter(Mandatory)] [string]$Stage,
         [Parameter(Mandatory)] [ValidateSet('asks', 'answered')] [string]$As,
         [Parameter(Mandatory)] [string]$Tail
     )
-    $json = & uv run python -c 'import json, sys; sys.path.insert(0, "scripts"); from smoke_fixture import HUMAN; print(json.dumps(HUMAN[sys.argv[1]]))' $Stage
-    foreach ($one in ($json | ConvertFrom-Json)) {
-        $end = $Tail.Replace('{role}', $one.role)
+    $rows = Invoke-Checked -Stage "human rows $Stage" -Capture -CommandLine @(
+        'uv', 'run', 'python', '-c',
+        'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import emit_human_rows; emit_human_rows(sys.argv[1])',
+        $Stage
+    )
+    foreach ($line in $rows) {
+        $parts = $line -split "`t", 4
+        $role, $at, $question, $answer = $parts[0], $parts[1], $parts[2], $parts[3]
+        $end = $Tail.Replace('{role}', $role)
         if ($As -eq 'asks') {
-            "asks the human $($one.at): $($one.role) -- $($one.question); $end"
+            "asks the human ${at}: $role -- $question; $end"
         } else {
-            "answered by the human $($one.at): $($one.role) -- $($one.answer); $end"
+            "answered by the human ${at}: $role -- $answer; $end"
         }
     }
 }
@@ -411,10 +504,8 @@ $Stages = [ordered]@{
         # revise the first stage's closed proof makes, then the compacting
         # stage. A jacket's stages are one chain, so `compose` writes each
         # later stage's `reads` as the revise of the stage before it, which is
-        # what decides the tree `stage open` builds for it. The compacting
-        # stage's cap, series and admits are read off the row the plant
-        # writes (Process #193); `--build` verifies the rows it writes, so they
-        # are held to the same parse as the built ones.
+        # what decides the tree `stage open` builds for it. `--build` verifies
+        # the rows it writes.
         Invoke-Checked -Stage 'plant-compacting' -CommandLine @(
             'uv', 'run', 'python', '-c',
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_compacting; write_compacting(Path(sys.argv[1]))',
@@ -422,8 +513,7 @@ $Stages = [ordered]@{
         )
         $compacting = @(Invoke-Checked -Stage 'compacting row' -Capture -CommandLine @(
             'uv', 'run', 'python', '-c',
-            'import json, sys, tomllib; row = tomllib.loads(json.load(open(sys.argv[1]))["row"])["stage"][0]; n = row["name"]; print("\n".join(["--stage", n + "=" + row["dispatch"][0]["role"], "--cap", n + "=" + str(row["cap"]), "--series", n + "=" + ",".join(row["series"]), "--admits", n + "=" + ",".join(row["admits"])]))',
-            $CompactingFile
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import emit_compacting_topology_args; emit_compacting_topology_args()'
         ))
         Invoke-Checked -Stage 'topology-build' -CommandLine ($Launcher + @(
             $Cmd.topology, '--build', '--binder', $BinderFile, '--run', $Run,
@@ -460,6 +550,9 @@ $Stages = [ordered]@{
             $CopyFile[$role] = $held[0].Path
             $ReceivedFile[$role] = $held[0].Received
         }
+        # Save an unruled seeded copy for the wrap draft check before `mark`
+        # modifies ownership-context's copy.
+        Copy-Item -LiteralPath $CopyFile['ownership-context'] -Destination $WrapCopyFile
     }
     # One `mark` call per ruling per role: `mark` takes one ruling per call
     # and has no bulk pass. `LANDINGS` in smoke_fixture.py names what each
@@ -475,10 +568,11 @@ $Stages = [ordered]@{
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_texts; write_texts(Path(sys.argv[1]))',
             $Run
         )
-        # The places `summary` adds, which every role cleans below. The
-        # compacting stage's plant was written at the topology stage, which
-        # needed its row; this reads the one value the mark stage wants.
-        $Untouched = (Get-Content -LiteralPath $CompactingFile -Raw | ConvertFrom-Json).untouched
+        # The places `summary` adds, which every role cleans below.
+        $Untouched = @(Invoke-Checked -Stage 'untouched places' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import UNTOUCHED; print("\n".join(UNTOUCHED))'
+        ))
         # One file per text a `mark` call below plants from
         # `smoke_fixture.LANDINGS` -- written above by `write_texts`, named
         # here to match its own naming rather than read back from it. A
@@ -598,20 +692,24 @@ $Stages = [ordered]@{
             '--reason', 'the decorator is why wrapper still looks like fn',
             '--cite', 'fib.py:12', '--repo', $OriginalDir
         ))
-        # a1 -- the code concern (Process #199), read from code-concern.json,
-        # which `write_texts` wrote from `CODE_CONCERN`: a human-review query
-        # whose `settles` reads `code concern`. block-context raises it; the
-        # other three have nothing to add. `check` names it, and the collate
-        # stage has the author answer it `add a TODO` and block-context
-        # replace it with a correct and the TODO before the fold.
-        $concern = Get-Content -LiteralPath (Join-Path $Run 'code-concern.json') -Raw | ConvertFrom-Json
-        Invoke-Checked -Stage "mark $($concern.address) block-context code concern" -CommandLine ($Launcher + @(
-            $Cmd.mark, '--edit-copy', $CopyFile['block-context'], '--address', $concern.address,
-            '--instruction', 'query', '--shape', $concern.shape,
-            '--attempted', $concern.attempted,
-            '--settles', $concern.settles,
-            '--reason', $concern.reason,
-            '--cite', $concern.cite, '--repo', $OriginalDir
+        # a1 -- the code concern (Process #199), read from `CODE_CONCERN`: a
+        # human-review query whose `settles` reads `code concern`.
+        # block-context raises it; the other three have nothing to add.
+        # `check` names it, and the collate stage has the author answer it
+        # `add a TODO` and block-context replace it with a correct and the TODO
+        # before the fold.
+        $concernLines = @(Invoke-Checked -Stage 'code concern fields' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import CODE_CONCERN as c; print("\n".join([c["address"], c["shape"], c["attempted"], c["settles"], c["reason"], c["cite"]]))'
+        ))
+        $cAddr, $cShape, $cAttempted, $cSettles, $cReason, $cCite = $concernLines
+        Invoke-Checked -Stage "mark $cAddr block-context code concern" -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $CopyFile['block-context'], '--address', $cAddr,
+            '--instruction', 'query', '--shape', $cShape,
+            '--attempted', $cAttempted,
+            '--settles', $cSettles,
+            '--reason', $cReason,
+            '--cite', $cCite, '--repo', $OriginalDir
         ))
         foreach ($role in @('ownership-context', 'function-context', 'module-context')) {
             Invoke-Checked -Stage "mark a1 $role clean" -CommandLine ($Launcher + @(
@@ -815,21 +913,23 @@ $Stages = [ordered]@{
         ))
         # The addresses row -- one add whose address this script does not
         # spell. It asks `addresses find` for the `b` place at the line
-        # `write_texts` put in addresser-row.json, and stops unless the
-        # address that comes back is the one beside it there. `addresses`
-        # reads the page from the repo and prints one tab-separated line: the
-        # address and the line of code as Python's repr quotes it.
-        $row = Get-Content -LiteralPath (Join-Path $Run 'addresser-row.json') -Raw | ConvertFrom-Json
+        # `smoke_fixture.LANDINGS[ADDRESSER_ROW].line` gives, and stops unless
+        # the address that comes back is `ADDRESSER_ROW`.
+        $rowLines = @(Invoke-Checked -Stage 'addresser row' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import ADDRESSER_ROW, LANDINGS; print(ADDRESSER_ROW); print(LANDINGS[ADDRESSER_ROW].line)'
+        ))
+        $rowAddress, $rowLine = $rowLines[0], $rowLines[1]
         $addresserCommand = $Launcher + @(
             $Cmd.addresses, 'find', '--repo', $OriginalDir, '--file', 'fib.py',
-            '--line', $row.line, '--series', 'b'
+            '--line', $rowLine, '--series', 'b'
         )
         $found = Invoke-Checked -Stage 'addresser' -Capture -CommandLine $addresserCommand
         $fields = @($found)[0] -split "`t"
         $addedAddress = $fields[0]
-        if ($addedAddress -cne $row.address) {
+        if ($addedAddress -cne $rowAddress) {
             Write-Host 'stage failed: addresser'
-            Write-Host "planted address: $($row.address)"
+            Write-Host "planted address: $rowAddress"
             Write-Host "addresser returned: $addedAddress"
             Write-Host "directory: $((Get-Location).Path)"
             Write-Host "command: $(Format-CommandLine $addresserCommand)"
@@ -846,7 +946,7 @@ $Stages = [ordered]@{
             '--anchor', '`__name__`',
             '--change', "@$addedFile",
             '--reason', 'the entry point is where a reader looks to see how it runs',
-            '--cite', "fib.py:$($row.line)", '--repo', $OriginalDir
+            '--cite', "fib.py:$rowLine", '--repo', $OriginalDir
         ))
         # rate.py@b1 -- the composition. block-context corrects the first
         # sentence on the paragraph's first line and function-context the
@@ -1220,7 +1320,7 @@ $Stages = [ordered]@{
         }
         Invoke-Checked -Stage 'check parity plant' -CommandLine @(
             'uv', 'run', 'python', '-c',
-            'import json, sys; from pathlib import Path; copy = Path(sys.argv[1]); held = json.loads(copy.read_text(encoding="utf-8")); line = Path(sys.argv[2], "fib.py").read_text(encoding="utf-8").splitlines()[28].strip(); text = "    # Two calls per level, which is what the counter measures."; [slot.update({"instruction": "move", "claim": {"from": "fib.py@b14", "to": "fib.py@b99"}, "change": text, "raw_text": text, "reason": "the counting note belongs with the counter", "sources": [{"cite": "fib.py:29", "verbatim": line}]}) for sheet in held["sheets"] for slot in sheet["marks"] if slot["address"] == "fib.py@b14"]; copy.write_text(json.dumps(held, indent=2), encoding="utf-8")',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import tamper_parity_copy; tamper_parity_copy(Path(sys.argv[1]), Path(sys.argv[2]))',
             $ParityCopyFile, $OriginalDir
         )
         $parity = $Launcher + @($Cmd.check, '--edit-copy', $ParityCopyFile, '--binder', $ReceivedFile['module-context'])
@@ -1358,15 +1458,11 @@ $Stages = [ordered]@{
             $CollideExpectedDir, $CollideDraftDir
         )
         # mark-defects T25, smoke T8: a drop across a line break joins the text
-        # either side onto one line. A copy seeded again holds no rulings, so
-        # ownership-context's fresh copy, seeded from the binder it received,
+        # either side onto one line. `$WrapCopyFile` was copied right after
+        # `stage open 4` before `mark` modified ownership-context's copy, so it
         # carries this one drop alone, and its draft of rate.py is compared
         # with smoke_fixture.py's WRAP_RATE_DRAFT: the paragraph rewrapped to
         # b1's widest before it.
-        Invoke-Checked -Stage 'wrap seed' -CommandLine ($Launcher + @(
-            $Cmd.distribute, '--seed', '--binder', $ReceivedFile['ownership-context'],
-            '--role', 'ownership-context', '--out', $WrapCopyFile
-        ))
         $wrapCopy = $WrapCopyFile
         New-Item -ItemType Directory -Path $WrapExpectedDir | Out-Null
         Invoke-Checked -Stage 'wrap plant' -CommandLine @(
@@ -1394,12 +1490,11 @@ $Stages = [ordered]@{
     # `turn` below is the other stage that `-Expect`s something else.
     #
     # Before it folds, the two human questions `check` named are answered
-    # (Process #197, #198). `write_human` records the author's answers in the
-    # TOML answers file; `collate --human` still rolls the round back while a
-    # query stands, exit 5, printing each question with its answer and
-    # writing nothing. block-context then replaces each query as
-    # human-replaced.json says -- `mark --withdraw`, then the marks it files
-    # in its place: for the code concern answered `add a TODO`, a correct of
+    # (Process #197, #198). `human` records the author's answers in the TOML
+    # answers file; `collate --human` still rolls the round back while a query
+    # stands, exit 5, printing each question with its answer and writing
+    # nothing. block-context then replaces each query as `REPLACED_MARKS` says
+    # -- `mark --withdraw`, then the marks it files in its place: for the code concern answered `add a TODO`, a correct of
     # the docstring and the TODO's add in the margin of `global CALLS`
     # (Process #199) -- `check` passes its copy, and `collate` folds.
     collate = {
@@ -1410,26 +1505,52 @@ $Stages = [ordered]@{
             '--proof-out', $Proof0File, '--batch-out', $Batch1File,
             '--human', $HumanFile
         )
-        Invoke-Checked -Stage 'plant-human' -CommandLine @(
+        $shownHuman = Invoke-Checked -Stage 'human show collate' -Capture -CommandLine ($Launcher + @(
+            $Cmd.human, '--jacket', $JacketFile, '--stage', '4', '--show'
+        ))
+        $shownText = $shownHuman -join "`n"
+        if (-not ($shownText.Contains('fib.py@a1') -and $shownText.Contains('store.py@b5') -and $shownText.Contains('(unanswered)'))) {
+            Write-Host 'stage failed: human show collate'
+            Write-Host 'expected pending human questions for fib.py@a1 and store.py@b5; human --show printed:'
+            $shownHuman | Out-Host
+            exit 1
+        }
+        $humanRows = Invoke-Checked -Stage 'human rows collate' -Capture -CommandLine @(
             'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_human; write_human(Path(sys.argv[1]), "collate")',
-            $Run
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import emit_human_rows; emit_human_rows("collate")'
         )
+        foreach ($row in $humanRows) {
+            $parts = $row -split "`t", 4
+            $hRole, $hAt, $hAnswer = $parts[0], $parts[1], $parts[3]
+            Invoke-Checked -Stage "human record $hAt" -CommandLine ($Launcher + @(
+                $Cmd.human, '--human', $HumanFile, '--jacket', $JacketFile, '--stage', '4',
+                '--at', $hAt, '--role', $hRole, '--answer', $hAnswer
+            ))
+        }
         $printed = Invoke-Checked -Stage 'collate asks the human' -Expect 5 -Capture -CommandLine $collateLine
         Assert-Lines -Stage 'collate asks the human' -Printed $printed -CommandLine $collateLine -Expected @(
             Get-HumanLines -Stage 'collate' -As 'answered' -Tail '{role} replaces this query with its mark or answer'
         )
         Assert-NotWritten -Stage 'collate asks the human' -Paths @($Proof0File, $Batch1File)
-        foreach ($one in (Get-Content -LiteralPath $HumanReplacedFile -Raw | ConvertFrom-Json)) {
-            Invoke-Checked -Stage "replace $($one.query) $($one.role) query" -CommandLine ($Launcher + @(
-                $Cmd.mark, '--edit-copy', $CopyFile[$one.role], '--address', $one.query,
-                '--withdraw', '--instruction', 'query'
-            ))
-            foreach ($placed in $one.marks) {
-                Invoke-Checked -Stage "replace $($one.query) $($one.role) at $($placed.address)" -CommandLine ($Launcher + @(
-                    $Cmd.mark, '--edit-copy', $CopyFile[$one.role], '--address', $placed.address
-                ) + @($placed.args) + @('--repo', $OriginalDir))
+        $replacedLines = @(Invoke-Checked -Stage 'replaced marks args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_replaced_marks; emit_replaced_marks(Path(sys.argv[1]))',
+            $Run
+        ))
+        $withdrawn = @{}
+        foreach ($rec in (Split-Records $replacedLines)) {
+            $rQuery, $rRole, $rAddr = $rec[0], $rec[1], $rec[2]
+            $rFlags = @($rec | Select-Object -Skip 3)
+            if (-not $withdrawn.ContainsKey("$rRole|$rQuery")) {
+                Invoke-Checked -Stage "replace $rQuery $rRole query" -CommandLine ($Launcher + @(
+                    $Cmd.mark, '--edit-copy', $CopyFile[$rRole], '--address', $rQuery,
+                    '--withdraw', '--instruction', 'query'
+                ))
+                $withdrawn["$rRole|$rQuery"] = $true
             }
+            Invoke-Checked -Stage "replace $rQuery $rRole at $rAddr" -CommandLine ($Launcher + @(
+                $Cmd.mark, '--edit-copy', $CopyFile[$rRole], '--address', $rAddr
+            ) + $rFlags + @('--repo', $OriginalDir))
         }
         Invoke-Checked -Stage 'check block-context replaced' -CommandLine ($Launcher + @(
             $Cmd.check, '--edit-copy', $CopyFile['block-context'], '--binder', $ReceivedFile['block-context'],
@@ -1437,30 +1558,36 @@ $Stages = [ordered]@{
         ))
         Invoke-Checked -Stage 'collate' -Expect 4 -CommandLine $collateLine
         # Process #178, beside the main line: the same fixture written to a
-        # second tree, gathered, and a copy seeded from that binder. Standing
+        # second checkout, gathered, built into a jacket, and opened. Standing
         # in for ownership-context's own copy, it is one copy from another
         # tree, whose addresses answer to another address space, and the round
-        # rolls back. The copy is unruled, so the report also carries one line
-        # per place it left alone; what is asserted is the root line, the exit
-        # code, and that nothing was written. The role's own copy is put back
-        # once the refusal is read.
+        # rolls back.
         New-Item -ItemType Directory -Path $OtherDir | Out-Null
         Invoke-Checked -Stage 'other fixture' -CommandLine @(
             'uv', 'run', 'python', '-c',
             $WriteFixtures,
             $OtherDir
         )
+        Initialize-Checkout -Stage 'other fixture' -Dir $OtherDir
         Invoke-Checked -Stage 'other gather' -CommandLine ($Launcher + @(
             $Cmd.gather, '--repo', $OtherDir, '--out', $OtherBinderFile,
             (Join-Path $OtherDir 'fib.py'), (Join-Path $OtherDir 'rate.py'),
             (Join-Path $OtherDir 'store.py'), (Join-Path $OtherDir 'tally.py')
         ))
-        Invoke-Checked -Stage 'other seed' -CommandLine ($Launcher + @(
-            $Cmd.distribute, '--seed', '--binder', $OtherBinderFile,
-            '--role', 'ownership-context', '--out', $OtherCopyFile
+        New-Item -ItemType Directory -Path $OtherRun | Out-Null
+        Invoke-Checked -Stage 'other topology' -CommandLine ($Launcher + @(
+            $Cmd.topology, '--build', '--binder', $OtherBinderFile, '--run', $OtherRun,
+            '--ref', 'HEAD', '--repo', $OtherDir,
+            'fib.py', 'rate.py', 'store.py', 'tally.py',
+            '--stage', '4=ownership-context'
         ))
+        Invoke-Checked -Stage 'other open' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $OtherJacketFile, '--stage', '4',
+            '--repo', $OtherDir
+        ))
+        $otherCopy = (Get-StageEntry -Name '4' -Jacket $OtherJacketFile).Copies[0]
         Copy-Item -LiteralPath $CopyFile['ownership-context'] -Destination $KeptCopyFile
-        Copy-Item -LiteralPath $OtherCopyFile -Destination $CopyFile['ownership-context']
+        Copy-Item -LiteralPath $otherCopy -Destination $CopyFile['ownership-context']
         $mismatched = $Launcher + @(
             $Cmd.collate, '--jacket', $JacketFile, '--stage', '4',
             '--proof-out', $OtherProofFile,
@@ -1483,20 +1610,25 @@ $Stages = [ordered]@{
                 exit 1
             }
         }
-        # Process #187, beside the main line: a move into a file the binder
-        # never gathered, whose destination text drops a word of the
-        # paragraph already there. A run of its own over a checkout holding
-        # the four fixture files dispatches block-context alone; the plant
-        # rules every slot of its copy clean but the move, and writes the
-        # fifth file into the checkout `collate` reads. The fold measures the
-        # destination against the page's paragraph, so the move's own row
-        # refuses it and the round rolls back. What is asserted is that line,
-        # the exit code, and that nothing was written.
+        # Process #187 and Process #443, beside the main line: a move into a
+        # file the binder never gathered. `write_ungathered_notes` writes only
+        # `notes.py` and `.txt` inputs; every ruling goes through `mark`. First
+        # assert `mark` refuses a destination text dropping 'report', then
+        # place a destination text keeping all words, pass `check`, fold via
+        # `collate` and `disposition`, close via `stage close`, and run
+        # `proof --jacket` so `original_binder.json` grows to include notes.py.
         New-Item -ItemType Directory -Path $UngatheredDir | Out-Null
         Invoke-Checked -Stage 'ungathered fixture' -CommandLine @(
             'uv', 'run', 'python', '-c',
             $WriteFixtures,
             $UngatheredDir
+        )
+        # Write `notes.py` before committing so it is tracked at HEAD (and
+        # visible in replay worktrees) while omitted from gather and scope.
+        Invoke-Checked -Stage 'ungathered notes' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_ungathered_notes; write_ungathered_notes(Path(sys.argv[1]), Path(sys.argv[2]))',
+            $UngatheredDir, $Run
         )
         Initialize-Checkout -Stage 'ungathered fixture' -Dir $UngatheredDir
         Invoke-Checked -Stage 'ungathered gather' -CommandLine ($Launcher + @(
@@ -1515,64 +1647,126 @@ $Stages = [ordered]@{
             $Cmd.stage, 'open', '--jacket', $UngatheredJacketFile, '--stage', '4',
             '--repo', $UngatheredDir
         ))
-        $ungatheredCopy = (Get-StageEntry -Name '4' -Jacket $UngatheredJacketFile).Copies[0]
-        Invoke-Checked -Stage 'ungathered plant' -CommandLine @(
+        $ungatheredEntry = Get-StageEntry -Name '4' -Jacket $UngatheredJacketFile
+        $ungatheredCopy = $ungatheredEntry.Copies[0]
+        $ungatheredSnippetLine = @(Invoke-Checked -Stage 'ungathered snippet line' -Capture -CommandLine @(
             'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_ungathered_plant; write_ungathered_plant(Path(sys.argv[1]), Path(sys.argv[2]))',
-            $ungatheredCopy, $UngatheredDir
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import UNGATHERED_SNIPPET_LINE; print(UNGATHERED_SNIPPET_LINE)'
+        ))[0]
+        $ungatheredOrigin = ''
+        $ungatheredLine = 0
+        $ungatheredDoc = Get-Content -LiteralPath $ungatheredCopy -Raw | ConvertFrom-Json
+        foreach ($sheet in $ungatheredDoc.sheets) {
+            foreach ($slot in $sheet.marks) {
+                if ($slot.raw_text -ceq $ungatheredSnippetLine) {
+                    $ungatheredOrigin = $slot.address
+                    $ungatheredLine = (Get-Content -LiteralPath (Join-Path $UngatheredDir 'store.py')).IndexOf($ungatheredSnippetLine) + 1
+                    continue
+                }
+                $pageName = ($slot.address -split '@')[0]
+                Invoke-Checked -Stage "ungathered clean $($slot.address)" -CommandLine ($Launcher + @(
+                    $Cmd.mark, '--edit-copy', $ungatheredCopy, '--address', $slot.address,
+                    '--instruction', 'clean', '--cite', "${pageName}:1", '--repo', $UngatheredDir
+                ))
+            }
+        }
+        $badRawFile = Join-Path $Run 'ungathered-bad-raw.txt'
+        $goodRawFile = Join-Path $Run 'ungathered-good-raw.txt'
+        $snippetFile = Join-Path $Run 'ungathered-snippet.txt'
+        $ungatheredBad = $Launcher + @(
+            $Cmd.mark, '--edit-copy', $ungatheredCopy, '--address', $ungatheredOrigin,
+            '--instruction', 'move', '--from', $ungatheredOrigin, '--to', 'notes.py@b1',
+            '--change', "@$snippetFile", '--raw-text', "@$badRawFile",
+            '--reason', 'the note belongs with the count it describes',
+            '--cite', "store.py:$ungatheredLine", '--repo', $UngatheredDir
         )
-        $refusal = (& uv run python -c 'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import UNGATHERED_REFUSAL; print(UNGATHERED_REFUSAL)')
-        $ungathered = $Launcher + @(
-            $Cmd.collate, '--jacket', $UngatheredJacketFile, '--stage', '4',
-            '--proof-out', $UngatheredProofFile,
-            '--batch-out', $UngatheredBatchFile
-        )
-        $refused = Invoke-Checked -Stage 'collate a move into an ungathered file refused' -Expect 1 -Capture -CommandLine $ungathered
-        if (-not (@($refused) -contains $refusal)) {
-            Write-Host 'stage failed: collate a move into an ungathered file refused'
-            Write-Host "expected the line: $refusal"
-            Write-Host 'collate printed:'
+        $refused = Invoke-Checked -Stage 'mark move into ungathered file refused' -Expect 1 -Capture -CommandLine $ungatheredBad
+        if (-not (($refused -join "`n").Contains("the destination text does not keep 'report'"))) {
+            Write-Host 'stage failed: mark move into ungathered file refused'
+            Write-Host "expected refusal containing `"the destination text does not keep 'report'`"; mark printed:"
             $refused | Out-Host
-            Write-Host "command: $(Format-CommandLine $ungathered)"
+            Write-Host "command: $(Format-CommandLine $ungatheredBad)"
             exit 1
         }
-        foreach ($written in @($UngatheredProofFile, $UngatheredBatchFile)) {
-            if (Test-Path -LiteralPath $written) {
-                Write-Host 'stage failed: collate a move into an ungathered file refused'
-                Write-Host "a rolled-back collate wrote $written"
+        Invoke-Checked -Stage 'mark move into ungathered file' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $ungatheredCopy, '--address', $ungatheredOrigin,
+            '--instruction', 'move', '--from', $ungatheredOrigin, '--to', 'notes.py@b1',
+            '--change', "@$snippetFile", '--raw-text', "@$goodRawFile",
+            '--reason', 'the note belongs with the count it describes',
+            '--cite', "store.py:$ungatheredLine", '--repo', $UngatheredDir
+        ))
+        Invoke-Checked -Stage 'ungathered check' -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $ungatheredCopy, '--binder', $ungatheredEntry.Received[0]
+        ))
+        Invoke-Checked -Stage 'ungathered collate' -Expect 3 -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $UngatheredJacketFile, '--stage', '4',
+            '--proof-out', $UngatheredProofFile, '--batch-out', $UngatheredBatchFile
+        ))
+        Assert-NotWritten -Stage 'ungathered collate' -Paths @($UngatheredBatchFile)
+        Invoke-Checked -Stage 'ungathered disposition' -CommandLine ($Launcher + @(
+            $Cmd.disposition, '--proof', $UngatheredProofFile,
+            '--proof-out', $UngatheredClosedProofFile, '--out', $UngatheredChiefFile,
+            '--address', $ungatheredOrigin, '--to', 'notes.py@b1',
+            '--ruling', 'taken_in', '--side', 'block-context',
+            '--reason', 'the note belongs with the count it describes'
+        ))
+        Invoke-Checked -Stage 'ungathered stage close' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $UngatheredJacketFile, '--stage', '4',
+            '--chief', $UngatheredChiefFile
+        ))
+        Invoke-Checked -Stage 'ungathered proof' -CommandLine ($Launcher + @(
+            $Cmd.proof, '--jacket', $UngatheredJacketFile, '--repo', $UngatheredDir,
+            '--out', $UngatheredOutDir
+        ))
+        $grownBinder = Get-Content -LiteralPath (Join-Path $UngatheredRun 'original_binder.json') -Raw | ConvertFrom-Json
+        $grownPages = @($grownBinder.pages | ForEach-Object { $_.path })
+        if ($grownPages -notcontains 'notes.py') {
+            Write-Host 'stage failed: ungathered proof'
+            Write-Host "expected original_binder.json to include notes.py; found: $($grownPages -join ', ')"
+            exit 1
+        }
+    }
+    # The first turn. Every answer is filed via `diff_mark` from `ANSWERS` and
+    # `PROPOSED` cleans in smoke_fixture.py, with multi-line/change prose read
+    # from `.txt` files written by `write_turn_texts`.
+    turn = {
+        Invoke-Checked -Stage 'turn texts' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_turn_texts; write_turn_texts(Path(sys.argv[1]))',
+            $Run
+        )
+        # Inspect an escalated slot with `diff_mark --show` and confirm diff3 markers print.
+        $shown = Invoke-Checked -Stage 'diff_mark show fib.py@c1' -Capture -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $Batch1File, '--role', 'block-context',
+            '--address', 'fib.py@c1', '--show'
+        ))
+        $shownText = $shown -join "`n"
+        foreach ($marker in @('<<<<<<< conflict', '||||||| base', '======= ')) {
+            if (-not $shownText.Contains($marker)) {
+                Write-Host 'stage failed: diff_mark show fib.py@c1'
+                Write-Host "expected marker '$marker' in output:"
+                $shown | Out-Host
                 exit 1
             }
         }
-    }
-    # The first turn. `write_answers` writes each role's answers to the batch
-    # `collate` sent, from `ANSWERS` in smoke_fixture.py. `check --answers`
-    # reads each file against that batch alone -- the slot it was sent
-    # carries the question its answer is read against -- and exits 1 on a
-    # slot left unanswered, which `turn` refuses the whole round for. Then
-    # `turn` folds all four roles' answers onto the places the proof carries;
-    # it reads neither the binder nor the batch, since the places say who
-    # each was put to. The answers also settle the placement of each move the
-    # fold left open: one agreed, two stetted and contested. No
-    # slot is sent at an end of those moves, which are to come while their
-    # placements are undecided. The answers leave b8 and c3 holding an add
-    # beside another role's answer to it, a3, b9 and c1 with texts no role
-    # has taken, the agreed move's two ends newly asked of the roles that
-    # have not seen them, and the two contested moves, so places are carried forward
-    # and `turn`, whose exit codes are `collate`'s, exits 4.
-    turn = {
-        Invoke-Checked -Stage 'plant-answers' -CommandLine @(
-            'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_answers; write_answers(Path(sys.argv[1]))',
-            $Run
-        )
-        # `write_answers` names each role's file after the role; named here
-        # to match rather than read back from what it returns.
         $answerFile = @{}
         foreach ($role in $Roles) {
             $answerFile[$role] = Join-Path $Run "answers-$role.json"
-            # No --repo: the slots the batch sent name the tree they were read
-            # from, so the check resolves an answer's citations against it
-            # without being told where the checkout is.
+        }
+        $turn1Lines = @(Invoke-Checked -Stage 'turn1 args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_turn_commands; emit_turn_commands(Path(sys.argv[1]), "turn1")',
+            $Run
+        ))
+        foreach ($rec in (Split-Records $turn1Lines)) {
+            $rRole = $rec[0]
+            $rFlags = @($rec | Select-Object -Skip 1)
+            Invoke-Checked -Stage "diff_mark turn1 $rRole $($rFlags[1])" -CommandLine ($Launcher + @(
+                $Cmd.diff_mark, '--sent', $Batch1File, '--answers', $answerFile[$rRole],
+                '--role', $rRole
+            ) + $rFlags)
+        }
+        foreach ($role in $Roles) {
             $checkAnswers = $Launcher + @(
                 $Cmd.check, '--answers', $answerFile[$role], '--sent', $Batch1File,
                 '--role', $role
@@ -1581,26 +1775,39 @@ $Stages = [ordered]@{
                 Invoke-Checked -Stage "check answers $role" -CommandLine $checkAnswers
                 continue
             }
-            # block-context answers fib.py@b15 with a human-review query, which
-            # `check` names and exits 5 for, as it did for the copy.
             $printed = Invoke-Checked -Stage "check answers $role asks the human" -Expect 5 -Capture -CommandLine $checkAnswers
             Assert-Lines -Stage "check answers $role asks the human" -Printed $printed -CommandLine $checkAnswers -Expected @(
                 Get-HumanLines -Stage 'turn' -As 'asks' -Tail "this is the role's part done -- hand the copy back, and the task agent asks it"
             )
         }
-        # Process #181, beside the main line: the same role's answers with one
-        # source cited past the end of the page it names. An answer's sources
-        # are verified before the fold, as a mark's are, so `check --answers`
-        # names it and `turn` refuses the whole round for it and writes
-        # nothing.
-        $badCite = Invoke-Checked -Stage 'plant-bad-cite' -Capture -CommandLine @(
-            'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_bad_cite_answers; print(write_bad_cite_answers(Path(sys.argv[1])))',
-            $Run
+        # Refuse a bad cite directly through `diff_mark` before writing.
+        $badDiffMark = $Launcher + @(
+            $Cmd.diff_mark, '--sent', $Batch1File, '--answers', $BadCiteDiffMarkFile,
+            '--role', 'block-context', '--address', 'fib.py@a2',
+            '--instruction', 'query', '--shape', 'outside-my-role',
+            '--attempted', 'read the added docstring against wrapper',
+            '--settles', 'function-context',
+            '--reason', 'bad cite refusal probe',
+            '--cite', 'fib.py:999'
         )
-        $badCiteFile = @($badCite)[-1]
+        $refused = Invoke-Checked -Stage 'diff_mark bad cite refused' -Expect 1 -Capture -CommandLine $badDiffMark
+        if (-not (($refused -join "`n").Contains('names a line past the end of the file'))) {
+            Write-Host 'stage failed: diff_mark bad cite refused'
+            Write-Host 'expected a refusal naming the cite that does not resolve; diff_mark printed:'
+            $refused | Out-Host
+            Write-Host "command: $(Format-CommandLine $badDiffMark)"
+            exit 1
+        }
+        Assert-NotWritten -Stage 'diff_mark bad cite refused' -Paths @($BadCiteDiffMarkFile)
+        # Process #181, beside the main line: tamper a copy of the real
+        # `{role: [...]}` file so `check --answers` and `turn` refuse it too.
+        Invoke-Checked -Stage 'plant-bad-cite' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import tamper_bad_cite_answers; tamper_bad_cite_answers(Path(sys.argv[1]), Path(sys.argv[2]))',
+            $answerFile['block-context'], $BadCiteAnswersFile
+        )
         $badCheck = $Launcher + @(
-            $Cmd.check, '--answers', $badCiteFile, '--sent', $Batch1File,
+            $Cmd.check, '--answers', $BadCiteAnswersFile, '--sent', $Batch1File,
             '--role', 'block-context'
         )
         $refused = Invoke-Checked -Stage 'check answers bad cite refused' -Expect 1 -Capture -CommandLine $badCheck
@@ -1612,7 +1819,7 @@ $Stages = [ordered]@{
             exit 1
         }
         $badAnswers = foreach ($role in $Roles) {
-            '--answers', ($role -eq 'block-context' ? "$role=$badCiteFile" : "$role=$($answerFile[$role])")
+            '--answers', ($role -eq 'block-context' ? "$role=$BadCiteAnswersFile" : "$role=$($answerFile[$role])")
         }
         $badTurn = $Launcher + @($Cmd.turn, '--proof', $Proof0File) + $badAnswers + @(
             '--proof-out', $BadCiteProofFile, '--batch-out', $BadCiteBatchFile
@@ -1625,68 +1832,72 @@ $Stages = [ordered]@{
             Write-Host "command: $(Format-CommandLine $badTurn)"
             exit 1
         }
-        foreach ($written in @($BadCiteProofFile, $BadCiteBatchFile)) {
-            if (Test-Path -LiteralPath $written) {
-                Write-Host 'stage failed: turn bad cite refused'
-                Write-Host "a rolled-back turn wrote $written"
-                exit 1
-            }
-        }
-        # The human question the turn's answers put, answered before the turn
-        # folds (Process #197, #198), as collate's were: the author's answer
-        # is added to the answers file, `turn --human` rolls back with exit 5
-        # and writes nothing while the query stands, block-context rewrites
-        # its answer as `REPLACED_ANSWERS` says, `check` passes the file, and
-        # the turn folds.
+        Assert-NotWritten -Stage 'turn bad cite refused' -Paths @($BadCiteProofFile, $BadCiteBatchFile)
         $answers = foreach ($role in $Roles) { '--answers', "$role=$($answerFile[$role])" }
         $turnLine = $Launcher + @(
             $Cmd.turn, '--proof', $Proof0File
         ) + $answers + @(
             '--proof-out', $Proof1File, '--batch-out', $Batch2File, '--human', $HumanFile
         )
-        Invoke-Checked -Stage 'plant-human-turn' -CommandLine @(
+        $humanTurnRows = Invoke-Checked -Stage 'human rows turn' -Capture -CommandLine @(
             'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_human; write_human(Path(sys.argv[1]), "turn")',
-            $Run
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import emit_human_rows; emit_human_rows("turn")'
         )
+        foreach ($row in $humanTurnRows) {
+            $parts = $row -split "`t", 4
+            $hRole, $hAt, $hAnswer = $parts[0], $parts[1], $parts[3]
+            Invoke-Checked -Stage "human record turn $hAt" -CommandLine ($Launcher + @(
+                $Cmd.human, '--human', $HumanFile, '--from-proof', $Proof0File,
+                '--sent', $Batch1File,
+                '--from-answers', "block-context=$($answerFile['block-context'])",
+                '--at', $hAt, '--role', $hRole, '--answer', $hAnswer
+            ))
+        }
         $printed = Invoke-Checked -Stage 'turn asks the human' -Expect 5 -Capture -CommandLine $turnLine
         Assert-Lines -Stage 'turn asks the human' -Printed $printed -CommandLine $turnLine -Expected @(
             Get-HumanLines -Stage 'turn' -As 'answered' -Tail '{role} replaces this query with its mark or answer'
         )
         Assert-NotWritten -Stage 'turn asks the human' -Paths @($Proof1File, $Batch2File)
-        Invoke-Checked -Stage 'replace-answers' -CommandLine @(
+        $replaceTurnLines = @(Invoke-Checked -Stage 'replace answers args' -Capture -CommandLine @(
             'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import replace_answers; replace_answers(Path(sys.argv[1]))',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_turn_commands; emit_turn_commands(Path(sys.argv[1]), "replace-answers")',
             $Run
-        )
+        ))
+        foreach ($rec in (Split-Records $replaceTurnLines)) {
+            $rRole = $rec[0]
+            $rFlags = @($rec | Select-Object -Skip 1)
+            Invoke-Checked -Stage "diff_mark replace $rRole $($rFlags[1])" -CommandLine ($Launcher + @(
+                $Cmd.diff_mark, '--sent', $Batch1File, '--answers', $answerFile[$rRole],
+                '--role', $rRole
+            ) + $rFlags)
+        }
         Invoke-Checked -Stage 'check answers block-context replaced' -CommandLine ($Launcher + @(
             $Cmd.check, '--answers', $answerFile['block-context'], '--sent', $Batch1File,
             '--role', 'block-context', '--human', $HumanFile
         ))
         Invoke-Checked -Stage 'turn' -Expect 4 -CommandLine $turnLine
     }
-    # The second turn, over the batch the first one wrote. `write_answers2`
-    # writes each role's answers from `ANSWERS2` in smoke_fixture.py, which
-    # answers every slot that batch carries by name. It is where the withdrawn
-    # move is answered: stetted in the first turn, its placement is put again
-    # to its mover, which withdraws it here, so the move comes off both of
-    # its ends, and to the role that stetted, which defers with a placement
-    # query; the withdrawn move's origin then carries a rewording its mover
-    # has not seen. The other contested placement is put again too, and
-    # stays contested. The agreed move's ends are asked here: its arrival at
-    # store.py@b8 is cleaned and settles, and its empty remainder at
-    # store.py@b9 is held against the rewording. Every other place the batch asks about is one
-    # the chief rules below, and the answers keep each of them carried
-    # forward, so `turn` exits 4 again.
+    # The second turn, over the batch the first one wrote. Every answer is
+    # filed via `diff_mark` from `ANSWERS2`.
     turn2 = {
-        Invoke-Checked -Stage 'plant-answers2' -CommandLine @(
-            'uv', 'run', 'python', '-c',
-            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_answers2; write_answers2(Path(sys.argv[1]))',
-            $Run
-        )
         $answerFile = @{}
         foreach ($role in $Roles) {
             $answerFile[$role] = Join-Path $Run "answers2-$role.json"
+        }
+        $turn2Lines = @(Invoke-Checked -Stage 'turn2 args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_turn_commands; emit_turn_commands(Path(sys.argv[1]), "turn2")',
+            $Run
+        ))
+        foreach ($rec in (Split-Records $turn2Lines)) {
+            $rRole = $rec[0]
+            $rFlags = @($rec | Select-Object -Skip 1)
+            Invoke-Checked -Stage "diff_mark turn2 $rRole $($rFlags[1])" -CommandLine ($Launcher + @(
+                $Cmd.diff_mark, '--sent', $Batch2File, '--answers', $answerFile[$rRole],
+                '--role', $rRole
+            ) + $rFlags)
+        }
+        foreach ($role in $Roles) {
             Invoke-Checked -Stage "check answers2 $role" -CommandLine ($Launcher + @(
                 $Cmd.check, '--answers', $answerFile[$role], '--sent', $Batch2File,
                 '--role', $role
@@ -1699,33 +1910,47 @@ $Stages = [ordered]@{
             '--proof-out', $TurnTwoProofFile, '--batch-out', $Batch3File
         ))
     }
-    # `disposition` folds the chief's rulings over the places the second turn
-    # left carried forward, and its rulings on the two placements it left
-    # undecided, in two calls. The first takes dispositions.json, which
-    # `write_texts` wrote at the mark stage from `DISPOSITIONS` in
-    # smoke_fixture.py. Its ruling on store.py@b5's placement keeps the
-    # paragraph where it is, and both ends settle; its ruling on
-    # tally.py@b1's takes the mover's side, which agrees the move and leaves
-    # both ends carried forward: the move's remainder at the origin is a
-    # text the roles that cleaned it have not seen, and at the destination
-    # its arrival composes with function-context's correction into one
-    # they have not seen either. So the call commits its proof and exits 3,
-    # as `collate` does with a place composed. The same call takes in the changes and the two moves only their
-    # proposer read, which no turn was run for (Process #385); taking each
-    # move in settles both its ends (Process #388). The second call takes that
-    # proof and dispositions-ends.json, `ENDS`, which rules the two ends, and
-    # closes the proof with exit 0. The stage closes on that proof; until it
-    # does, the stage reading its revise is refused, since the stage's own
-    # `reads` decides the tree rather than a path typed here.
+    # `disposition` applies each chief ruling sequentially from `DISPOSITIONS`
+    # and `ENDS`, reading recast prose from `.txt` files written by
+    # `write_disposition_texts`. The final ruling writes `$Stage4ChiefFile` for
+    # `stage close --chief`, which builds `<run>/proof_4/`.
     disposition = {
-        Invoke-Checked -Stage 'disposition placements' -Expect 3 -CommandLine ($Launcher + @(
-            $Cmd.disposition, '--proof', $TurnTwoProofFile,
-            '--dispositions', $DispositionsFile, '--proof-out', $PlacedFile
+        Invoke-Checked -Stage 'disposition texts' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_disposition_texts; write_disposition_texts(Path(sys.argv[1]))',
+            $Run
+        )
+        $stage4Lines = @(Invoke-Checked -Stage 'disposition stage4 args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_disposition_commands; emit_disposition_commands(Path(sys.argv[1]), "stage4")',
+            $Run
         ))
-        Invoke-Checked -Stage 'disposition ends' -CommandLine ($Launcher + @(
-            $Cmd.disposition, '--proof', $PlacedFile,
-            '--dispositions', $EndsFile, '--proof-out', $FinalFile
+        $stage4Recs = Split-Records $stage4Lines
+        $curProof = $TurnTwoProofFile
+        for ($i = 0; $i -lt $stage4Recs.Count; $i++) {
+            $nextProof = if ($i -eq $stage4Recs.Count - 1) { $PlacedFile } else { Join-Path $Run "placed-$i.json" }
+            $expect = if ($i -lt 8) { 4 } else { 3 }
+            Invoke-Checked -Stage "disposition stage4 $i $($stage4Recs[$i][1])" -Expect $expect -CommandLine ($Launcher + @(
+                $Cmd.disposition, '--proof', $curProof, '--proof-out', $nextProof
+            ) + $stage4Recs[$i])
+            $curProof = $nextProof
+        }
+        $endsLines = @(Invoke-Checked -Stage 'disposition ends args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_disposition_commands; emit_disposition_commands(Path(sys.argv[1]), "ends")',
+            $Run
         ))
+        $endsRecs = Split-Records $endsLines
+        for ($i = 0; $i -lt $endsRecs.Count; $i++) {
+            $isLast = $i -eq ($endsRecs.Count - 1)
+            $nextProof = if ($isLast) { $FinalFile } else { Join-Path $Run "final-$i.json" }
+            $outArgs = if ($isLast) { @('--out', $Stage4ChiefFile) } else { @() }
+            $expect = if ($isLast) { 0 } else { 3 }
+            Invoke-Checked -Stage "disposition ends $i $($endsRecs[$i][1])" -Expect $expect -CommandLine ($Launcher + @(
+                $Cmd.disposition, '--proof', $curProof, '--proof-out', $nextProof
+            ) + $outArgs + $endsRecs[$i])
+            $curProof = $nextProof
+        }
         $early = $Launcher + @(
             $Cmd.stage, 'open', '--jacket', $JacketFile, '--stage', $SecondStage,
             '--repo', $OriginalDir
@@ -1739,8 +1964,10 @@ $Stages = [ordered]@{
             exit 1
         }
         Invoke-Checked -Stage 'stage close 4' -CommandLine ($Launcher + @(
-            $Cmd.stage, 'close', '--jacket', $JacketFile, '--stage', '4', '--proof', $FinalFile
+            $Cmd.stage, 'close', '--jacket', $JacketFile, '--stage', '4', '--chief', $Stage4ChiefFile
         ))
+        Assert-Exists -Stage 'stage close 4' -Path (Join-Path $Run 'proof_4')
+        Assert-Exists -Stage 'stage close 4' -Path (Join-Path (Join-Path $Run 'proof_4') 'imprimatur.json')
     }
     # `stage open 5` builds the second stage's tree: a worktree of the
     # pre-edit commit with the first stage's closed proof set over it through
@@ -1802,7 +2029,7 @@ $Stages = [ordered]@{
             '--reason', 'what the count is for is the point, not that it happens',
             '--cite', 'fib.py:1', '--repo', $root
         ))
-        $secondClean = Get-Content -LiteralPath (Join-Path $Run 'second-clean.json') -Raw | ConvertFrom-Json
+        $secondClean = @(Get-Content -LiteralPath (Join-Path $Run 'second-clean.txt') | Where-Object { $_ -ne '' })
         $others = @((Get-Content -LiteralPath $secondCopy -Raw | ConvertFrom-Json).sheets |
             ForEach-Object { $_.marks } | ForEach-Object { $_.address } |
             Where-Object { -not $_.StartsWith('fib.py@') })
@@ -1815,24 +2042,27 @@ $Stages = [ordered]@{
         Invoke-Checked -Stage 'second check' -CommandLine ($Launcher + @(
             $Cmd.check, '--edit-copy', $secondCopy, '--binder', $entry.Received[0]
         ))
-        # One role read the place, so its change goes to the chief with no
-        # turn to run (Process #385): collate carries it forward and exits 3,
-        # writing no batch, and `disposition` takes the change in from
-        # second-dispositions.json. The stage closes on that proof.
         Invoke-Checked -Stage 'second collate' -Expect 3 -CommandLine ($Launcher + @(
             $Cmd.collate, '--jacket', $JacketFile, '--stage', $SecondStage,
             '--proof-out', $SecondCollatedFile, '--batch-out', $SecondBatchFile
         ))
         Assert-NotWritten -Stage 'second collate' -Paths @($SecondBatchFile)
+        $secondDispLines = @(Invoke-Checked -Stage 'second disposition args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_disposition_commands; emit_disposition_commands(Path(sys.argv[1]), "second")',
+            $Run
+        ))
+        $secondDispRec = (Split-Records $secondDispLines)[0]
         Invoke-Checked -Stage 'second disposition' -CommandLine ($Launcher + @(
             $Cmd.disposition, '--proof', $SecondCollatedFile,
-            '--dispositions', (Join-Path $Run 'second-dispositions.json'),
-            '--proof-out', $SecondProofFile
-        ))
+            '--proof-out', $SecondProofFile, '--out', $SecondChiefFile
+        ) + $secondDispRec)
         Invoke-Checked -Stage 'stage close 5' -CommandLine ($Launcher + @(
             $Cmd.stage, 'close', '--jacket', $JacketFile, '--stage', $SecondStage,
-            '--proof', $SecondProofFile
+            '--chief', $SecondChiefFile
         ))
+        Assert-Exists -Stage 'stage close 5' -Path (Join-Path $Run 'proof_5')
+        Assert-Exists -Stage 'stage close 5' -Path (Join-Path (Join-Path $Run 'proof_5') 'imprimatur.json')
     }
     # The compacting stage (Process #193), reading the second stage's revise
     # as its row says, since a jacket's stages are one chain. `stage open`
@@ -1848,7 +2078,23 @@ $Stages = [ordered]@{
     # compact.md asks of a paragraph that cannot come under the cap. A
     # `correct` there is refused by `mark`, naming the stage.
     compacting = {
-        $plant = Get-Content -LiteralPath $CompactingFile -Raw | ConvertFrom-Json
+        $plantDealt = @(Invoke-Checked -Stage 'compacting dealt' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import DEALT; print("\n".join(DEALT))'
+        ))
+        $plantMeta = @(Invoke-Checked -Stage 'compacting meta' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from smoke_fixture import PATCHED, KEPT, KEPT_AT_LENGTH, RATE_KEPT, RATE_KEPT_AT_LENGTH, REFUSED_INSTRUCTION; print("\n".join([PATCHED, KEPT, KEPT_AT_LENGTH, RATE_KEPT, RATE_KEPT_AT_LENGTH, REFUSED_INSTRUCTION]))'
+        ))
+        $plant = [pscustomobject]@{
+            dealt = $plantDealt
+            patched = $plantMeta[0]
+            kept = $plantMeta[1]
+            reason = $plantMeta[2]
+            rate_kept = $plantMeta[3]
+            rate_reason = $plantMeta[4]
+            refused = $plantMeta[5]
+        }
         Invoke-Checked -Stage 'stage open 6' -CommandLine ($Launcher + @(
             $Cmd.stage, 'open', '--jacket', $JacketFile, '--stage', $CompactingStage,
             '--repo', $OriginalDir
@@ -1977,21 +2223,28 @@ $Stages = [ordered]@{
         ))
         # One role read each place, so the patch goes to the chief with no
         # turn to run, as any lone change does (Process #385, #387): collate
-        # carries it forward and exits 3, and `disposition` takes it in from
-        # compacting-dispositions.json. The stage closes on that proof.
+        # carries it forward and exits 3, and `disposition` takes it in. The
+        # stage closes on that chief copy.
         Invoke-Checked -Stage 'compacting collate' -Expect 3 -CommandLine ($Launcher + @(
             $Cmd.collate, '--jacket', $JacketFile, '--stage', $CompactingStage,
             '--proof-out', $CompactingCollatedFile
         ))
+        $compDispLines = @(Invoke-Checked -Stage 'compacting disposition args' -Capture -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import emit_disposition_commands; emit_disposition_commands(Path(sys.argv[1]), "compacting")',
+            $Run
+        ))
+        $compDispRec = (Split-Records $compDispLines)[0]
         Invoke-Checked -Stage 'compacting disposition' -CommandLine ($Launcher + @(
             $Cmd.disposition, '--proof', $CompactingCollatedFile,
-            '--dispositions', (Join-Path $Run 'compacting-dispositions.json'),
-            '--proof-out', $CompactingProofFile
-        ))
+            '--proof-out', $CompactingProofFile, '--out', $CompactingChiefFile
+        ) + $compDispRec)
         Invoke-Checked -Stage 'stage close 6' -CommandLine ($Launcher + @(
             $Cmd.stage, 'close', '--jacket', $JacketFile, '--stage', $CompactingStage,
-            '--proof', $CompactingProofFile
+            '--chief', $CompactingChiefFile
         ))
+        Assert-Exists -Stage 'stage close 6' -Path (Join-Path $Run 'proof_6')
+        Assert-Exists -Stage 'stage close 6' -Path (Join-Path (Join-Path $Run 'proof_6') 'imprimatur.json')
     }
     # `proof --jacket` sets the whole run once every stage has closed: the
     # pre-edit commit's tree with each stage's closed proof set over it in
@@ -2049,10 +2302,11 @@ $Stages = [ordered]@{
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_approval; write_approval(Path(sys.argv[1]))',
             $Run
         )
-        $approval = Get-Content -LiteralPath $ApprovalFile -Raw | ConvertFrom-Json
+        $approved = @(Get-Content -LiteralPath (Join-Path $Run 'approved.txt') | Where-Object { $_ -ne '' })
+        $oneEndAddr = (Get-Content -LiteralPath (Join-Path $Run 'one-end.txt') -Raw).Trim()
         # An approved place is named with the stage that decided it.
         $only = @()
-        foreach ($address in $approval.approved) {
+        foreach ($address in $approved) {
             $only += @('--only', "4:$address")
         }
         Invoke-Checked -Stage 'partial approval' -CommandLine ($Launcher + @(
@@ -2076,13 +2330,356 @@ $Stages = [ordered]@{
         # move, and writes nothing.
         $oneEnd = $Launcher + @(
             $Cmd.proof, '--jacket', $JacketFile, '--repo', $OriginalDir,
-            '--only', "4:$($approval.'one-end')", '--out', $OneEndDir
+            '--only', "4:$oneEndAddr", '--out', $OneEndDir
         )
         $refused = Invoke-Checked -Stage 'one end refused' -Expect 1 -Capture -AndErrors -CommandLine $oneEnd
         Assert-Lines -Stage 'one end refused' -Printed $refused -CommandLine $oneEnd -Expected @(
             'copy-chief store.py@b9 -> store.py@b8: approve both ends of this move together'
         )
         Assert-NotWritten -Stage 'one end refused' -Paths @($OneEndDir)
+    }
+    # Production-shape `4a -> 4c(/2) -> 6` set-proof flow (Process #441 Gate 5):
+    # - Stage 4a lone-proposer `f0` edit settles via `collate --chief-out` (exit 0).
+    # - Stage 4c (`/2` sharded) covers two-width wrap agreement, interior `b`
+    #   addition, sharded turn batch dealing & joining, `diff3` (`||||||| base`),
+    #   and all-withdrawn carry-forward (exit 4 -> disposition).
+    # - Stage 6 settles via `collate --chief-out` (exit 0).
+    # - Final `proof --jacket`, `prove_unchanged`, `lost`, checkout SHA-256
+    #   invariance, and `ruff format --check` on the drafted `alpha.py`.
+    set_proof = {
+        New-Item -ItemType Directory -Path $SetProofRepo | Out-Null
+        New-Item -ItemType Directory -Path $SetProofRun | Out-Null
+        Invoke-Checked -Stage 'set_proof plant' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_set_proof_plant; write_set_proof_plant(Path(sys.argv[1]), Path(sys.argv[2]))',
+            $SetProofRepo, $SetProofRun
+        )
+        Initialize-Checkout -Stage 'set_proof fixture' -Dir $SetProofRepo
+        $alphaPath = Join-Path $SetProofRepo 'alpha.py'
+        $betaPath = Join-Path $SetProofRepo 'beta.py'
+        $initialHashes = Get-FileHashes -Dir $SetProofRepo
+        Invoke-Checked -Stage 'set_proof gather' -CommandLine ($Launcher + @(
+            $Cmd.gather, '--repo', $SetProofRepo, '--out', $SetProofBinder,
+            $alphaPath, $betaPath
+        ))
+        Invoke-Checked -Stage 'set_proof topology' -CommandLine ($Launcher + @(
+            $Cmd.topology, '--build', '--binder', $SetProofBinder, '--run', $SetProofRun,
+            '--ref', 'HEAD', '--repo', $SetProofRepo, 'alpha.py', 'beta.py',
+            '--stage', '4a=ownership-context', '--series', '4a=f',
+            '--stage', '4c=block-context/2,function-context/2,module-context/2',
+            '--stage', '6=block-context', '--cap', '6=2', '--series', '6=b,c',
+            '--admits', '6=patch,clean'
+        ))
+        # Stage 4a: lone proposer modifies `alpha.py@f0`, human approves, auto-settles.
+        Invoke-Checked -Stage 'set_proof stage open 4a' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $SetProofJacket, '--stage', '4a',
+            '--repo', $SetProofRepo
+        ))
+        $entry4a = Get-StageEntry -Name '4a' -Jacket $SetProofJacket
+        $copy4a = $entry4a.Copies[0]
+        Invoke-Checked -Stage 'set_proof mark 4a f0' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $copy4a, '--address', 'alpha.py@f0',
+            '--instruction', 'patch',
+            '--from', '#!/usr/bin/env python3', '--to', '#!/usr/bin/env python3 -s',
+            '--reason', 'isolate sys.path from user site packages',
+            '--cite', 'alpha.py:1', '--repo', $SetProofRepo
+        ))
+        Invoke-Checked -Stage 'set_proof human 4a' -CommandLine ($Launcher + @(
+            $Cmd.human, '--human', $SetProofHuman, '--jacket', $SetProofJacket,
+            '--stage', '4a', '--at', 'alpha.py@f0', '--answer', 'approve'
+        ))
+        Invoke-Checked -Stage 'set_proof check 4a' -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $copy4a, '--binder', $entry4a.Received[0],
+            '--human', $SetProofHuman
+        ))
+        Invoke-Checked -Stage 'set_proof collate 4a' -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $SetProofJacket, '--stage', '4a',
+            '--proof-out', $SetProof4a, '--human', $SetProofHuman,
+            '--chief-out', $SetProof4aChief
+        ))
+        Invoke-Checked -Stage 'set_proof stage close 4a' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $SetProofJacket, '--stage', '4a',
+            '--chief', $SetProof4aChief
+        ))
+        Assert-Exists -Stage 'set_proof stage close 4a' -Path (Join-Path $SetProofRun 'proof_4a')
+        Assert-Exists -Stage 'set_proof stage close 4a' -Path (Join-Path (Join-Path $SetProofRun 'proof_4a') 'alpha.py.diff')
+        Assert-SameHashes -Stage 'set_proof after 4a close' -Dir $SetProofRepo -Expected $initialHashes
+        # Stage 4c (/2 sharded across alpha.py and beta.py).
+        Invoke-Checked -Stage 'set_proof stage open 4c' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $SetProofJacket, '--stage', '4c',
+            '--repo', $SetProofRepo
+        ))
+        $entry4c = Get-StageEntry -Name '4c' -Jacket $SetProofJacket
+        $root4c = $entry4c.Root
+        Assert-Exists -Stage 'set_proof stage open 4c' -Path $root4c
+        Assert-Exists -Stage 'set_proof stage open 4c' -Path (Join-Path $root4c 'alpha.py.diff')
+        Assert-SameHashes -Stage 'set_proof after 4c open' -Dir $SetProofRepo -Expected $initialHashes
+        if ($entry4c.Copies.Count -ne 6) {
+            Write-Host 'stage failed: set_proof stage open 4c'
+            Write-Host "expected 6 sharded copies (3 roles x 2), got $($entry4c.Copies.Count)"
+            exit 1
+        }
+        $shardCopy = @{}
+        $shardRecv = @{}
+        for ($i = 0; $i -lt $entry4c.Copies.Count; $i++) {
+            $doc = Get-Content -LiteralPath $entry4c.Copies[$i] -Raw | ConvertFrom-Json
+            foreach ($sheet in $doc.sheets) {
+                $shardCopy["$($doc.role)|$($sheet.path)"] = $entry4c.Copies[$i]
+                $shardRecv["$($doc.role)|$($sheet.path)"] = $entry4c.Received[$i]
+            }
+        }
+        $b1Base = Join-Path $SetProofRun 'set-alpha-b1-base.txt'
+        $b1Sixty = Join-Path $SetProofRun 'set-alpha-b1-60.txt'
+        $b1Eighty = Join-Path $SetProofRun 'set-alpha-b1-80.txt'
+        $b5Add = Join-Path $SetProofRun 'set-alpha-b5-add.txt'
+        $c4Roles = @('block-context', 'function-context', 'module-context')
+        foreach ($role in $c4Roles) {
+            foreach ($addr in @('alpha.py@f0', 'alpha.py@a0', 'alpha.py@a1')) {
+                Invoke-Checked -Stage "set_proof 4c $role clean $addr" -CommandLine ($Launcher + @(
+                    $Cmd.mark, '--edit-copy', $shardCopy["$role|alpha.py"], '--address', $addr,
+                    '--instruction', 'clean', '--cite', 'alpha.py:1', '--repo', $root4c
+                ))
+            }
+            Invoke-Checked -Stage "set_proof 4c $role clean beta.py@a0" -CommandLine ($Launcher + @(
+                $Cmd.mark, '--edit-copy', $shardCopy["$role|beta.py"], '--address', 'beta.py@a0',
+                '--instruction', 'clean', '--cite', 'beta.py:1', '--repo', $root4c
+            ))
+        }
+        # 1. Two-width wrap agreement on alpha.py@b1 (60 cols vs 80 cols).
+        Invoke-Checked -Stage 'set_proof 4c b1 block-context 60' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['block-context|alpha.py'], '--address', 'alpha.py@b1',
+            '--instruction', 'correct', '--false', "@$b1Base", '--true', "@$b1Sixty",
+            '--reason', 'entries are values in compute', '--cite', 'alpha.py:7', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof 4c b1 function-context 80' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['function-context|alpha.py'], '--address', 'alpha.py@b1',
+            '--instruction', 'correct', '--false', "@$b1Base", '--true', "@$b1Eighty",
+            '--reason', 'entries are values in compute', '--cite', 'alpha.py:7', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof 4c b1 module-context query' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['module-context|alpha.py'], '--address', 'alpha.py@b1',
+            '--instruction', 'query', '--shape', 'outside-my-role',
+            '--attempted', 'read comment against compute', '--settles', 'block-context',
+            '--reason', 'local guard wording is outside module remit',
+            '--cite', 'alpha.py:7', '--repo', $root4c
+        ))
+        # 2. Interior function-body `b` addition at alpha.py@b5.
+        Invoke-Checked -Stage 'set_proof 4c b5 block-context add' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['block-context|alpha.py'], '--address', 'alpha.py@b5',
+            '--instruction', 'add', '--missing', 'nothing notes negative values are ignored',
+            '--anchor', '`return total`', '--change', "@$b5Add",
+            '--reason', 'the loop skips non-positive values before returning',
+            '--cite', 'alpha.py:15', '--repo', $root4c
+        ))
+        # 3a. Contested place on alpha.py shard (alpha.py@c6).
+        Invoke-Checked -Stage 'set_proof 4c c6 block-context' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['block-context|alpha.py'], '--address', 'alpha.py@c6',
+            '--instruction', 'correct', '--false', 'unit', '--true', 'hourly',
+            '--reason', 'scale multiplies by factor hourly', '--cite', 'alpha.py:18', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof 4c c6 function-context' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['function-context|alpha.py'], '--address', 'alpha.py@c6',
+            '--instruction', 'correct', '--false', 'unit', '--true', 'scalar',
+            '--reason', 'factor is a scalar multiplier', '--cite', 'alpha.py:18', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof 4c c6 module-context query' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['module-context|alpha.py'], '--address', 'alpha.py@c6',
+            '--instruction', 'query', '--shape', 'outside-my-role',
+            '--attempted', 'read trailing comment on scale', '--settles', 'block-context',
+            '--reason', 'trailing comment wording is outside module remit',
+            '--cite', 'alpha.py:18', '--repo', $root4c
+        ))
+        # 3b. Contested place on beta.py shard (beta.py@b1) for all-withdrawn carry-forward.
+        Invoke-Checked -Stage 'set_proof 4c beta b1 block-context' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['block-context|beta.py'], '--address', 'beta.py@b1',
+            '--instruction', 'correct', '--false', 'Cap value at limit.', '--true', 'Bound value above by limit.',
+            '--reason', 'min bounds value from above', '--cite', 'beta.py:6', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof 4c beta b1 function-context' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['function-context|beta.py'], '--address', 'beta.py@b1',
+            '--instruction', 'correct', '--false', 'Cap value at limit.', '--true', 'Keep value at or below limit.',
+            '--reason', 'describe the upper bound returned by min', '--cite', 'beta.py:6', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof 4c beta b1 module-context query' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $shardCopy['module-context|beta.py'], '--address', 'beta.py@b1',
+            '--instruction', 'query', '--shape', 'outside-my-role',
+            '--attempted', 'read comment on clamp', '--settles', 'block-context',
+            '--reason', 'local clamp wording is outside module remit',
+            '--cite', 'beta.py:5', '--repo', $root4c
+        ))
+        for ($i = 0; $i -lt $entry4c.Copies.Count; $i++) {
+            Invoke-Checked -Stage "set_proof check 4c copy $i" -CommandLine ($Launcher + @(
+                $Cmd.check, '--edit-copy', $entry4c.Copies[$i], '--binder', $entry4c.Received[$i]
+            ))
+        }
+        $collate4cOut = Invoke-Checked -Stage 'set_proof collate 4c' -Expect 4 -Capture -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $SetProofJacket, '--stage', '4c',
+            '--proof-out', $SetProof4c, '--batch-out', $SetProof4cBatch
+        ))
+        $b1Line = @($collate4cOut | Where-Object { $_.Contains('alpha.py@b1') })
+        if (-not (($b1Line -join "`n").Contains('decided alpha.py@b1:'))) {
+            Write-Host 'stage failed: set_proof collate 4c'
+            Write-Host 'expected alpha.py@b1 wrap-equivalent proposals to settle as decided; collate printed:'
+            $collate4cOut | Out-Host
+            exit 1
+        }
+        # Locate emitted per-shard batches for block-context, function-context, and module-context.
+        $bcShards = @()
+        $fcShards = @()
+        $mcShards = @()
+        foreach ($idx in 1..2) {
+            $pBc = Join-Path $SetProofRun "batch4c_block-context_$idx.json"
+            $pFc = Join-Path $SetProofRun "batch4c_function-context_$idx.json"
+            $pMc = Join-Path $SetProofRun "batch4c_module-context_$idx.json"
+            if (Test-Path -LiteralPath $pBc) { $bcShards += $pBc }
+            if (Test-Path -LiteralPath $pFc) { $fcShards += $pFc }
+            if (Test-Path -LiteralPath $pMc) { $mcShards += $pMc }
+        }
+        if ($bcShards.Count -ne 2 -or $fcShards.Count -ne 2) {
+            Write-Host 'stage failed: set_proof shard batches'
+            Write-Host "expected 2 shards each for block-context and function-context; got $($bcShards.Count) and $($fcShards.Count)"
+            exit 1
+        }
+        $bcAlphaShard = ''
+        $bcBetaShard = ''
+        foreach ($shard in $bcShards) {
+            $addrs = @((Get-Content -LiteralPath $shard -Raw | ConvertFrom-Json).'block-context' | ForEach-Object { $_.address })
+            if ($addrs -contains 'alpha.py@c6') { $bcAlphaShard = $shard }
+            if ($addrs -contains 'beta.py@b1') { $bcBetaShard = $shard }
+        }
+        $fcAlphaShard = ''
+        $fcBetaShard = ''
+        foreach ($shard in $fcShards) {
+            $addrs = @((Get-Content -LiteralPath $shard -Raw | ConvertFrom-Json).'function-context' | ForEach-Object { $_.address })
+            if ($addrs -contains 'alpha.py@c6') { $fcAlphaShard = $shard }
+            if ($addrs -contains 'beta.py@b1') { $fcBetaShard = $shard }
+        }
+        $mcAlphaShard = $mcShards[0]
+        $diff3Shown = Invoke-Checked -Stage 'set_proof diff_mark show alpha.py@c6' -Capture -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $bcAlphaShard, '--role', 'block-context',
+            '--address', 'alpha.py@c6', '--show'
+        ))
+        if (-not (($diff3Shown -join "`n").Contains('||||||| base'))) {
+            Write-Host 'stage failed: set_proof diff_mark show alpha.py@c6'
+            Write-Host 'expected ||||||| base marker in output:'
+            $diff3Shown | Out-Host
+            exit 1
+        }
+        $ansBcAlpha = Join-Path $SetProofRun 'ans4c-bc-alpha.json'
+        $ansBcBeta = Join-Path $SetProofRun 'ans4c-bc-beta.json'
+        $ansFcAlpha = Join-Path $SetProofRun 'ans4c-fc-alpha.json'
+        $ansFcBeta = Join-Path $SetProofRun 'ans4c-fc-beta.json'
+        $ansMcAlpha = Join-Path $SetProofRun 'ans4c-mc-alpha.json'
+        Invoke-Checked -Stage 'set_proof ans bc c6 agree' -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $bcAlphaShard, '--answers', $ansBcAlpha,
+            '--role', 'block-context', '--address', 'alpha.py@c6',
+            '--instruction', 'agree', '--side', 'function-context',
+            '--reason', 'scalar unit scaling matches the signature'
+        ))
+        Invoke-Checked -Stage 'set_proof ans fc c6 hold' -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $fcAlphaShard, '--answers', $ansFcAlpha,
+            '--role', 'function-context', '--address', 'alpha.py@c6',
+            '--instruction', 'hold', '--reason', 'factor is a scalar multiplier'
+        ))
+        Invoke-Checked -Stage 'set_proof ans fc b5 clean' -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $fcAlphaShard, '--answers', $ansFcAlpha,
+            '--role', 'function-context', '--address', 'alpha.py@b5',
+            '--instruction', 'clean', '--reason', 'matches the loop condition',
+            '--cite', 'alpha.py:13', '--repo', $root4c
+        ))
+        Invoke-Checked -Stage 'set_proof ans mc b5 clean' -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $mcAlphaShard, '--answers', $ansMcAlpha,
+            '--role', 'module-context', '--address', 'alpha.py@b5',
+            '--instruction', 'clean', '--reason', 'matches the loop condition',
+            '--cite', 'alpha.py:13', '--repo', $root4c
+        ))
+        # Both proposing roles withdraw on beta.py@b1 -> must carry forward (exit 4).
+        Invoke-Checked -Stage 'set_proof ans bc beta withdraw' -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $bcBetaShard, '--answers', $ansBcBeta,
+            '--role', 'block-context', '--address', 'beta.py@b1',
+            '--instruction', 'withdraw', '--reason', 'withdrawing to test carry-forward'
+        ))
+        Invoke-Checked -Stage 'set_proof ans fc beta withdraw' -CommandLine ($Launcher + @(
+            $Cmd.diff_mark, '--sent', $fcBetaShard, '--answers', $ansFcBeta,
+            '--role', 'function-context', '--address', 'beta.py@b1',
+            '--instruction', 'withdraw', '--reason', 'withdrawing to test carry-forward'
+        ))
+        $turn4cOut = Invoke-Checked -Stage 'set_proof turn 4c joined' -Expect 4 -Capture -CommandLine ($Launcher + @(
+            $Cmd.turn, '--proof', $SetProof4c,
+            '--answers', "block-context=$ansBcAlpha",
+            '--answers', "block-context=$ansBcBeta",
+            '--answers', "function-context=$ansFcAlpha",
+            '--answers', "function-context=$ansFcBeta",
+            '--answers', "module-context=$ansMcAlpha",
+            '--proof-out', $SetProof4cTurn1, '--batch-out', $SetProof4cBatch2
+        ))
+        $betaLine = @($turn4cOut | Where-Object { $_.Contains('beta.py@b1') })
+        if (-not (($betaLine -join "`n").Contains('escalation'))) {
+            Write-Host 'stage failed: set_proof turn 4c joined'
+            Write-Host 'expected all-withdrawn beta.py@b1 to remain escalated; turn printed:'
+            $turn4cOut | Out-Host
+            exit 1
+        }
+        Invoke-Checked -Stage 'set_proof disposition 4c' -CommandLine ($Launcher + @(
+            $Cmd.disposition, '--proof', $SetProof4cTurn1,
+            '--proof-out', $SetProof4cFinal, '--out', $SetProof4cChief,
+            '--address', 'beta.py@b1', '--ruling', 'taken_in', '--side', 'block-context',
+            '--reason', 'retain upper-bound wording after both sides withdrew'
+        ))
+        Invoke-Checked -Stage 'set_proof stage close 4c' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $SetProofJacket, '--stage', '4c',
+            '--chief', $SetProof4cChief
+        ))
+        Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path $SetProofRun 'proof_4c')
+        Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'alpha.py.diff')
+        Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'beta.py.diff')
+        # Stage 6: open, mark dealt places clean, auto-close via collate --chief-out.
+        Invoke-Checked -Stage 'set_proof stage open 6' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $SetProofJacket, '--stage', '6',
+            '--repo', $SetProofRepo
+        ))
+        $entry6 = Get-StageEntry -Name '6' -Jacket $SetProofJacket
+        $copy6 = $entry6.Copies[0]
+        $doc6 = Get-Content -LiteralPath $copy6 -Raw | ConvertFrom-Json
+        foreach ($sheet in $doc6.sheets) {
+            foreach ($slot in $sheet.marks) {
+                Invoke-Checked -Stage "set_proof 6 clean $($slot.address)" -CommandLine ($Launcher + @(
+                    $Cmd.mark, '--edit-copy', $copy6, '--address', $slot.address,
+                    '--instruction', 'clean', '--reason', 'each line states a distinct constraint',
+                    '--cite', "$($sheet.path):1", '--repo', $entry6.Root
+                ))
+            }
+        }
+        Invoke-Checked -Stage 'set_proof check 6' -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $copy6, '--binder', $entry6.Received[0]
+        ))
+        Invoke-Checked -Stage 'set_proof collate 6' -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $SetProofJacket, '--stage', '6',
+            '--proof-out', $SetProof6, '--chief-out', $SetProof6Chief
+        ))
+        Invoke-Checked -Stage 'set_proof stage close 6' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $SetProofJacket, '--stage', '6',
+            '--chief', $SetProof6Chief
+        ))
+        Assert-Exists -Stage 'set_proof stage close 6' -Path (Join-Path $SetProofRun 'proof_6')
+        # Final replay, prove_unchanged, lost, checkout invariance, ruff format --check.
+        Invoke-Checked -Stage 'set_proof proof' -CommandLine ($Launcher + @(
+            $Cmd.proof, '--jacket', $SetProofJacket, '--repo', $SetProofRepo,
+            '--out', $SetProofOut
+        ))
+        Invoke-Checked -Stage 'set_proof prove_unchanged' -CommandLine ($Launcher + @(
+            $Cmd.prove_unchanged, '--drafts', $SetProofOut, '--repo', $SetProofRepo,
+            '--imprimatur', (Join-Path $SetProofOut 'imprimatur.json'),
+            'alpha.py', 'beta.py'
+        ))
+        Invoke-Checked -Stage 'set_proof lost' -CommandLine ($Launcher + @(
+            $Cmd.lost, '--repo', $SetProofRepo, '--jacket', $SetProofJacket,
+            $SetProofOut
+        ))
+        Assert-SameHashes -Stage 'set_proof final repo unchanged' -Dir $SetProofRepo -Expected $initialHashes
+        Invoke-Checked -Stage 'set_proof ruff format check alpha.py' -CommandLine @(
+            'uv', 'run', 'ruff', 'format', '--check', (Join-Path $SetProofOut 'alpha.py')
+        )
     }
 }
 
