@@ -269,7 +269,7 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/8 | Keep the task agent out of code and reviewer outputs |
-| [smoke-drives-only-cli-and-raw-text](smoke-drives-only-cli-and-raw-text.md) | systems | -- | 0/7 | Restrict smoke_middle to CLI commands and raw text inputs |
+| [smoke-drives-only-cli-and-raw-text](smoke-drives-only-cli-and-raw-text.md) | systems | -- | 5/7 | Restrict smoke_middle to CLI commands and raw text inputs |
 | [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 0/6 | Align agent tool grants, stage references, and single-source tables |
 | [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 1/10 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 0/12 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
