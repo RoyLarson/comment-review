@@ -859,6 +859,15 @@ def _close(
         raise _Refused(list(refused.reasons)) from refused
 
     proof_stage_dir = jacket_file.parent.resolve() / f"proof_{name}"
+    views: list[proof_views.StageView] | None = None
+    if transcription.docket.schedules and original_repo is not None:
+        drafted_paths = {s.path for s in transcription.docket.schedules}
+        views = [
+            _filtered_view(view, drafted_paths)
+            for view in _views_through_stage(
+                jacket_file, jacket, rows, stage, transcription
+            )
+        ]
     remove_tree(proof_stage_dir, ignore_errors=True)
     scratch_parent: Path | None = None
     try:
@@ -872,14 +881,7 @@ def _close(
             if pulled.refusals:
                 raise _Refused(_refusal_lines(name, pulled.refusals))
             imprimatur.save(target_dir, pulled.documented)
-            if original_repo is not None:
-                drafted_paths = {s.path for s in transcription.docket.schedules}
-                views = [
-                    _filtered_view(view, drafted_paths)
-                    for view in _views_through_stage(
-                        jacket_file, jacket, rows, stage, transcription
-                    )
-                ]
+            if original_repo is not None and views is not None:
                 proof_views.save_replay(target_dir, original_repo, views)
             else:
                 proof_views.save_views(
@@ -903,6 +905,9 @@ def _close(
     except BUILD_ERRORS as err:
         remove_tree(proof_stage_dir, ignore_errors=True)
         raise _Refused([f"stage {name!r}: {err}"]) from err
+    except BaseException:
+        remove_tree(proof_stage_dir, ignore_errors=True)
+        raise
     finally:
         if scratch_parent is not None:
             remove_tree(scratch_parent, ignore_errors=True)

@@ -499,6 +499,9 @@ class TestCompose:
         }
         assert compose(base, sides) == "# ONE\n# two\n# TODO: three"
 
+    def test_empty_delete_side_composes_with_append_on_unterminated_base(self):
+        assert compose("foo", {"a": "", "b": "foo\nnew"}) == "new"
+
     def test_a_line_added_right_after_an_edited_last_line_composes(self):
         """`mark-defects` T28: a correct on the paragraph's last sentence and
         a TODO added right after it. An insert at the edge of another side's

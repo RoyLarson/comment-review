@@ -922,6 +922,52 @@ def test_stage_close_omits_diff_sidecars_for_undrafted_earlier_pages(
     assert (proof_4c_dir / "b.py.diff").read_text(encoding="utf-8") == expected
 
 
+def test_stage_close_preserves_existing_proof_dir_when_predecessor_check_refuses(
+    tmp_path, monkeypatch, capsys
+):
+    import shutil
+
+    _a_run(tmp_path)
+    _stage_closed(tmp_path, monkeypatch, capsys, "4a", CORRECTED)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    chief_4c = _folded(tmp_path, monkeypatch, capsys, RECORRECTED, stage="4c")
+    proof_4c_dir = tmp_path / "run" / "proof_4c"
+    proof_4c_dir.mkdir()
+    sentinel = proof_4c_dir / "sentinel.txt"
+    sentinel.write_text("keep", encoding="utf-8")
+
+    # Point 4a's closed root at a missing directory so _views_through_stage refuses.
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None
+    gone = tmp_path / "gone-root"
+    if gone.exists():
+        shutil.rmtree(gone)
+    updated_4a = jacket.stages["4a"].__class__(
+        "../gone-root",
+        jacket.stages["4a"].binder,
+        jacket.stages["4a"].dispatched,
+        jacket.stages["4a"].closed,
+    )
+    save_jacket(
+        _jacket(tmp_path),
+        jacket.__class__(
+            jacket.ref,
+            jacket.scope,
+            jacket.topology,
+            {**jacket.stages, "4a": updated_4a},
+        ),
+    )
+
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4c", chief_4c)
+    assert code == 1, printed
+    assert "does not exist" in printed
+    assert sentinel.read_text(encoding="utf-8") == "keep"
+    assert not (proof_4c_dir / "m.py").exists()
+    jacket_after, _ = load_jacket(_jacket(tmp_path))
+    assert jacket_after is not None and jacket_after.stages["4c"].closed is None
+
+
 def test_an_earlier_stages_place_accepted_alone_is_drafted(
     tmp_path, monkeypatch, capsys
 ):

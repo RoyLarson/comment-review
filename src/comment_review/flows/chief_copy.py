@@ -314,7 +314,7 @@ def _split_dest_edit(
             **{str(idx + 1): m.change for idx, m in enumerate(marks)},
         }
         try:
-            if compose(base_d, sides) != text_d:
+            if _norm_eol(compose(base_d, sides)) != _norm_eol(text_d):
                 return None
         except CannotCompose:
             return None
@@ -356,6 +356,48 @@ def _segment_bounds(
     return min_i, max_i
 
 
+def _norm_eol(text: str) -> str:
+    """Normalize CRLF/CR line breaks to LF to match `differences.compose`."""
+    return constants.LINE_BREAK.sub("\n", text)
+
+
+def _move_complement(base_o: str, rem_text: str) -> str | None:
+    """Complement text keeping only the terminated LF tokens `MoveMark` deleted."""
+    b_lf = _norm_eol(base_o)
+    r_lf = _norm_eol(rem_text)
+    terminated = not b_lf or b_lf.endswith("\n")
+    b_t = b_lf if terminated else b_lf + "\n"
+    r_t = r_lf if terminated else (r_lf + "\n" if r_lf else "")
+    base_lines = b_t.splitlines(True)
+    side_lines = r_t.splitlines(True)
+    base_tokens = _TOKEN.findall(b_t)
+    starts = [0]
+    for line in base_lines:
+        starts.append(starts[-1] + len(_TOKEN.findall(line)))
+    kept: list[str] = []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(
+        None, base_lines, side_lines, autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            continue
+        at = starts[i1]
+        if tag == "delete":
+            kept.extend(base_tokens[at : starts[i2]])
+            continue
+        if tag != "replace":
+            continue
+        side_tokens = _TOKEN.findall("".join(side_lines[j1:j2]))
+        for w_tag, a1, a2, _b1, _b2 in SequenceMatcher(
+            None, base_tokens[at : starts[i2]], side_tokens, autojunk=False
+        ).get_opcodes():
+            if w_tag == "delete":
+                kept.extend(base_tokens[at + a1 : at + a2])
+    complement = "".join(kept)
+    if not terminated:
+        complement = complement.removesuffix("\n")
+    return complement if complement else None
+
+
 def _vacate_and_append_origin_marks(
     origin_place: Place,
     rem_text: str,
@@ -365,64 +407,50 @@ def _vacate_and_append_origin_marks(
 ) -> list[PatchMark | DropMark] | None:
     """Vacate `base_o` beside `MoveMark` and append `text_o` at its end boundary."""
     base_o = origin_place.base
-    if not base_o or not text_o:
+    if not base_o:
         return None
+    text_o_lf = _norm_eol(text_o)
     marks: list[PatchMark | DropMark] = []
     if rem_text:
-        mapped = _rem_map(base_o, rem_text)
-        if mapped is None:
+        complement = _move_complement(base_o, rem_text)
+        if complement is None:
             return None
-        _, forbidden = mapped
-        pos = 0
-        for f_start, f_end in sorted(forbidden):
-            if pos < f_start:
-                seg = base_o[pos:f_start]
-                if base_o.count(seg) != 1:
-                    return None
-                marks.append(
-                    DropMark(
-                        address=origin_place.address,
-                        anchor=origin_place.anchor,
-                        raw_text=base_o,
-                        reason=reason,
-                        sources=sources,
-                        drop=seg,
-                        change=base_o[:pos] + base_o[f_start:],
-                    )
-                )
-            pos = max(pos, f_end)
-        if pos < len(base_o):
-            seg = base_o[pos:]
-            if base_o.count(seg) != 1:
+        try:
+            if compose(base_o, {"0": rem_text, "1": complement}) != "":
                 return None
-            marks.append(
-                DropMark(
-                    address=origin_place.address,
-                    anchor=origin_place.anchor,
-                    raw_text=base_o,
-                    reason=reason,
-                    sources=sources,
-                    drop=seg,
-                    change=base_o[:pos],
-                )
+        except CannotCompose:
+            return None
+        marks.append(
+            DropMark(
+                address=origin_place.address,
+                anchor=origin_place.anchor,
+                raw_text=base_o,
+                reason=reason,
+                sources=sources,
+                drop=base_o,
+                change=complement,
             )
-    sep = "" if base_o.endswith(("\n", "\r")) else "\n"
-    appended = f"{base_o}{sep}{text_o}"
-    marks.append(
-        PatchMark(
-            address=origin_place.address,
-            anchor=origin_place.anchor,
-            raw_text=base_o,
-            reason=reason,
-            sources=sources,
-            from_=base_o,
-            to=appended,
-            change=appended,
         )
-    )
+    if text_o_lf:
+        sep = "" if base_o.endswith(("\n", "\r")) else "\n"
+        appended = f"{base_o}{sep}{text_o_lf}"
+        marks.append(
+            PatchMark(
+                address=origin_place.address,
+                anchor=origin_place.anchor,
+                raw_text=base_o,
+                reason=reason,
+                sources=sources,
+                from_=base_o,
+                to=appended,
+                change=appended,
+            )
+        )
+    if not marks:
+        return None
     sides = {"0": rem_text, **{str(idx + 1): m.change for idx, m in enumerate(marks)}}
     try:
-        if compose(base_o, sides) != text_o:
+        if compose(base_o, sides) != text_o_lf:
             return None
     except CannotCompose:
         return None
@@ -430,7 +458,7 @@ def _vacate_and_append_origin_marks(
 
 
 def _narrow_move_clauses(change: str, text_d: str) -> list[str]:
-    """Candidate clauses of `change` retained in `text_d`, longest first."""
+    """Candidate whole lines of `change` retained in `text_d`, longest first."""
     candidates: list[str] = []
     seen: set[str] = set()
     for line in change.splitlines():
@@ -438,15 +466,6 @@ def _narrow_move_clauses(change: str, text_d: str) -> list[str]:
         if piece and piece not in seen and first_word_dropped(piece, text_d) is None:
             seen.add(piece)
             candidates.append(piece)
-    for token in _TOKEN.findall(change):
-        if (
-            token.strip()
-            and any(ch.isalnum() for ch in token)
-            and token not in seen
-            and first_word_dropped(token, text_d) is None
-        ):
-            seen.add(token)
-            candidates.append(token)
     candidates.sort(key=len, reverse=True)
     return candidates
 
@@ -460,13 +479,16 @@ def _origin_edit_marks(
 ) -> list[PatchMark | DropMark] | None:
     """Build composable origin marks turning `rem_text` into `text_o` over `base_o`."""
     base_o = origin_place.base
-    if not rem_text:
+    text_o_lf = _norm_eol(text_o)
+    if not rem_text or not text_o_lf:
         return _vacate_and_append_origin_marks(
             origin_place, rem_text, text_o, reason, sources
         )
     mapped = _rem_map(base_o, rem_text)
     if mapped is None:
-        return None
+        return _vacate_and_append_origin_marks(
+            origin_place, rem_text, text_o, reason, sources
+        )
     rem_to_base, forbidden = mapped
     marks: list[PatchMark | DropMark] = []
     for tag, r1, r2, t1, t2 in SequenceMatcher(
@@ -510,7 +532,7 @@ def _origin_edit_marks(
         return None
     sides = {"0": rem_text, **{str(idx + 1): m.change for idx, m in enumerate(marks)}}
     try:
-        if compose(base_o, sides) == text_o:
+        if _norm_eol(compose(base_o, sides)) == text_o_lf:
             return marks
     except CannotCompose:
         pass
@@ -824,7 +846,7 @@ def _verify_round_trip(chief: EditCopy, proof: MasterProof, root: Path) -> None:
             continue
         actual = folded.sides.get(CHIEF, folded.text)
         got = actual if actual is not None else folded.base
-        if got != expected:
+        if _norm_eol(got) != _norm_eol(expected):
             mismatches.append(
                 f"{CHIEF} {place.address}: synthesized text {got!r} disagrees"
                 f" with decided text {expected!r}"
