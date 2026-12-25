@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TypeAlias
+from typing import Protocol
 
 from comment_review.reading.definitions import LanguageDefinition
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
@@ -17,10 +17,19 @@ from comment_review.reading.rust import read_rust
 from comment_review.reading.rust.definition import validate_rust
 from comment_review.reading.rust.records import RustRead
 
-SourceReader: TypeAlias = Callable[
-    [Path, str, LanguageDefinition],
-    PythonRead | RustRead | ReadFailure,
-]
+
+class SourceReader(Protocol):
+    """Callable signature for an installed language reader."""
+
+    def __call__(
+        self,
+        path: Path,
+        text: str,
+        definition: LanguageDefinition,
+        newline: str = "\n",
+    ) -> PythonRead | RustRead | ReadFailure:
+        """Read `text` for `path` using `definition` and decided `newline`."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -76,6 +85,7 @@ def read_source(
     text: str,
     *,
     registry: LanguageRegistry = INSTALLED_REGISTRY,
+    newline: str = "\n",
 ) -> PythonRead | RustRead | ReadFailure:
     """Return the selected reader's admitted records before paragraph decoration."""
     selected = reader_for(path, registry)
@@ -92,18 +102,18 @@ def read_source(
             )
         )
     definition, binding = selected
-    return binding.read(path, text, definition)
+    return binding.read(path, text, definition, newline)
 
 
 def _read_python(
-    path: Path, text: str, definition: LanguageDefinition
+    path: Path, text: str, definition: LanguageDefinition, newline: str = "\n"
 ) -> PythonRead | ReadFailure:
     """Bind canonical Python recognition without paragraph rediscovery."""
-    return read_python(text, definition)
+    return read_python(text, definition, newline=newline)
 
 
 def _read_rust(
-    path: Path, text: str, definition: LanguageDefinition
+    path: Path, text: str, definition: LanguageDefinition, newline: str = "\n"
 ) -> RustRead | ReadFailure:
     """Bind Rust recognition without paragraph rediscovery."""
     return read_rust(text, definition)

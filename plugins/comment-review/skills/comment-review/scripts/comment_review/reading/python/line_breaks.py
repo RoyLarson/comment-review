@@ -38,12 +38,13 @@ def broken_lines(
     structure: PythonPlacement,
     expressions: tuple[DocumentationExpression, ...],
     definition: LanguageDefinition,
+    *,
+    newline: str = "\n",
 ) -> str | None:
     """Return the source with every shared docstring line broken, or None if none is."""
     layout = cast(Mapping[str, object], definition.rules["layout"])
     separator = cast(str, layout["statement_separator"])
     text = scan.text
-    newline = _newline(text)
     edits: list[tuple[int, int, str]] = []
     for expression in expressions:
         statement = expression.statement
@@ -53,10 +54,11 @@ def broken_lines(
             if line.span.start <= statement.start < line.span.end
         )
         indent = _leading(text, line.span.start)
-        if expression.declaration is not None and _after_code(text, statement.start):
+        if expression.declaration is not None:
             header = structure.declarations[expression.declaration].header
-            indent += _step(text, structure.lines)
-            edits.append((header.end, statement.start, newline + indent))
+            if line.span.start <= header.start and header.end <= statement.start:
+                indent += _step(text, structure.lines)
+                edits.append((header.end, statement.start, newline + indent))
         following = [
             scan.tokens[index]
             for index in line.tokens
@@ -91,12 +93,6 @@ def _leading(text: str, start: int) -> str:
     return text[start:end]
 
 
-def _after_code(text: str, position: int) -> bool:
-    """Whether source text precedes `position` on its physical line."""
-    line_start = max(text.rfind("\n", 0, position), text.rfind("\r", 0, position)) + 1
-    return bool(text[line_start:position].strip(_BLANK + constants.BYTE_ORDER_MARK))
-
-
 def _step(text: str, lines: tuple[LogicalLine, ...]) -> str:
     """The indentation the file's first indented line adds to its parent.
 
@@ -111,11 +107,3 @@ def _step(text: str, lines: tuple[LogicalLine, ...]) -> str:
                 return inner[len(outer) :]
             return FALLBACK_STEP
     return FALLBACK_STEP
-
-
-def _newline(text: str) -> str:
-    """The ending of the file's first line, or a newline in a file with none."""
-    index = next((i for i, char in enumerate(text) if char in "\r\n"), None)
-    if index is None:
-        return "\n"
-    return "\r\n" if text.startswith("\r\n", index) else text[index]

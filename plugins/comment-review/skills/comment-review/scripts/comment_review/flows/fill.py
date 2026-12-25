@@ -7,6 +7,7 @@
     marks_on(copy) -> every entry on it that parses as a mark
     quoted_sources(root, sources) -> each source with its `verbatim` read in
     withdraw(copy, address, instruction, quote) -> one placed ruling taken back
+    read_at_value(value) -> `value`, or the normalized file text for `@path`
 
 A placed ruling is admitted as `collate` admits a copy: the copy as it would
 stand with the ruling on it goes through `flows.verify.admit`, and a finding at
@@ -67,7 +68,6 @@ the same splitter `desk.collator.source_problems` will check the result with.
 """
 
 from collections.abc import Mapping
-from copy import deepcopy
 from pathlib import Path
 
 from comment_review import constants
@@ -92,17 +92,85 @@ from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
 from comment_review.flows.verify import admit
 from comment_review.machine.repo import can_escape, read_raw
-from comment_review.reading.addresser import cue_of, unflatten
+from comment_review.reading.addresser import cue_of, holds_carriage_return, unflatten
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
 
+#: The prefix that says "read this value from a file".
+FROM_FILE = "@"
 
-def _slot_at(copy: dict, address: str) -> tuple[list | None, int]:
-    """The sheet's `marks` list holding `address`, and where on it, or `(None, -1)`.
+#: Every known instruction name, sorted for argparse choices.
+INSTRUCTION_NAMES: tuple[str, ...] = tuple(sorted(INSTRUCTIONS))
 
-    The index is the last entry at that address, so a second ruling lands
-    after every earlier one.
+#: Every claim key any type names, in the order `docs/the-mark.md` lists the
+#: instructions. Each is a flag; which ones an instruction accepts is its
+#: type's `claim_all`.
+CLAIM_FLAGS: tuple[str, ...] = tuple(
+    dict.fromkeys(key for name in INSTRUCTIONS for key in mark_type(name).claim_all)
+)
+
+
+def build_entry(
+    address: str,
+    instruction: str,
+    claim_values: Mapping[str, str | None],
+    *,
+    reason: str | None = None,
+    change: str | None = None,
+    raw_text: str | None = None,
+    sources: list[dict] | None = None,
+) -> tuple[dict, list[str]]:
+    """Build a ruling entry for `fill`, or report claim flags the type refuses."""
+    spec = mark_type(Instruction(instruction))
+    given = {key: value for key, value in claim_values.items() if value}
+    stray = sorted(set(given) - set(spec.claim_all))
+    if stray:
+        return {}, [
+            f"{instruction} carries no {', '.join('--' + k for k in stray)}"
+            + (
+                f" -- its claim is {', '.join('--' + k for k in spec.claim_all)}"
+                if spec.claim_all
+                else " -- it carries no claim"
+            )
+        ]
+    entry: dict = {"address": address, "instruction": instruction}
+    if given:
+        entry["claim"] = given
+    if reason is not None:
+        entry["reason"] = reason
+    if change is not None:
+        entry["change"] = change
+    if raw_text is not None:
+        entry["raw_text"] = raw_text
+    if sources:
+        entry["sources"] = sources
+    return entry, []
+
+
+def read_at_value(value: str) -> tuple[str | None, str]:
+    """Return `value`, or the normalized file text when `value` names `@path`.
+
+    A lone `@` is kept literally; `@<path>` reads strict UTF-8 text from
+    `<path>`, strips a leading UTF-8 BOM, normalizes CRLF/CR line breaks to LF
+    so clauses compare against `raw_text`, and strips a single trailing LF added
+    by editors. Returns `(None, reason)` when reading fails.
     """
+    if not (value.startswith(FROM_FILE) and len(value) > 1):
+        return value, ""
+    path = Path(value[1:])
+    try:
+        text = read_raw(path)
+    except READ_ERRORS as err:
+        return None, f"cannot read {path}: {err}"
+    text = constants.without_mark(text)
+    text = constants.LINE_BREAK.sub("\n", text)
+    if text.endswith("\n"):
+        text = text[:-1]
+    return text, ""
+
+
+def _slots_at(copy: dict, address: str) -> tuple[list | None, list[int]]:
+    """The sheet's `marks` list holding `address`, and all matching indices."""
     for sheet in copy.get("sheets", []):
         if not isinstance(sheet, dict):
             continue
@@ -115,8 +183,8 @@ def _slot_at(copy: dict, address: str) -> tuple[list | None, int]:
             if isinstance(entry, dict) and entry.get("address") == address
         ]
         if hits:
-            return marks, hits[-1]
-    return None, -1
+            return marks, hits
+    return None, []
 
 
 def _sheet_for(copy: dict, address: str) -> tuple[list | None, str]:
@@ -125,7 +193,9 @@ def _sheet_for(copy: dict, address: str) -> tuple[list | None, str]:
     Returns that sheet's own path alongside it, or `(None, "")` if no
     sheet names the page at all.
     """
-    name = address.partition("@")[0]
+    name = cue_of(address).path
+    if not name:
+        return None, ""
     sheets = [s for s in copy.get("sheets", []) if isinstance(s, dict)]
     by_path = {str(s.get("path", "")): s for s in sheets}
     path = unflatten(name, list(by_path))
@@ -176,6 +246,8 @@ def place_on_the_page(
         page, there is no checkout, the page cannot be read, or the page
         carries no such place.
     """
+    if holds_carriage_return(address):
+        return None, {}, [f"{address!r} holds a carriage return"]
     found = next(
         (
             (marks, rel)
@@ -193,7 +265,7 @@ def place_on_the_page(
     page = page_of(root / rel, rel=rel, reading_context=imprints[rel].reading)
     if isinstance(page, ReadFailure):
         return None, {}, [f"{address}: {format_failure(page, path=rel)}"]
-    cue = address.partition("@")[2]
+    cue = cue_of(address).cue
     if cue not in page.cues.places:
         return None, {}, [f"{address} names no place on that page"]
     raw_text = next(
@@ -397,13 +469,16 @@ def fill(
     address = entry.get("address")
     if not filled(address):
         return None, ["names no `address`"]
+    if holds_carriage_return(address):
+        return None, [f"{address!r} holds a carriage return"]
     named = entry.get("instruction")
     if not isinstance(named, str) or named not in INSTRUCTIONS:
         return None, [f"`instruction` must be one of {', '.join(sorted(INSTRUCTIONS))}"]
     instruction = Instruction(named)
     row = INSTRUCTIONS[instruction]
 
-    marks, at = _slot_at(copy, address)
+    marks, hits = _slots_at(copy, address)
+    at = hits[-1] if hits else -1
     if marks is None:
         marks, seeded, why = place_on_the_page([copy], address, root, imprints)
         if marks is None:
@@ -461,13 +536,19 @@ def fill(
     # against a place no address names has nothing to say.
     if root is None:
         return None, [f"{address}: no checkout to admit the ruling against"]
-    scratch = deepcopy(copy)
     sheet = next(
         i
         for i, one in enumerate(copy["sheets"])
         if isinstance(one, dict) and one.get("marks") is marks
     )
-    _place(scratch["sheets"][sheet]["marks"], at, in_place, deepcopy(mark))
+    target_sheet = copy["sheets"][sheet]
+    scratch_marks = list(marks)
+    if in_place:
+        scratch_marks[at] = dict(marks[at])
+    _place(scratch_marks, at, in_place, mark)
+    scratch_sheets = list(copy["sheets"])
+    scratch_sheets[sheet] = {**target_sheet, "marks": scratch_marks}
+    scratch = {**copy, "sheets": scratch_sheets}
     placed, why = EditCopy.deserialize("edit_copy", scratch)
     if placed is None:
         return None, why
@@ -534,14 +615,9 @@ def withdraw(
         _, why, unadmitted = admitted(copy)
         if why or unadmitted:
             return None, [*why, *unadmitted]
-    marks, _ = _slot_at(copy, address)
+    marks, here = _slots_at(copy, address)
     if marks is None:
         return None, [f"{address}: this copy holds no slot there"]
-    here = [
-        i
-        for i, entry in enumerate(marks)
-        if isinstance(entry, dict) and entry.get("address") == address
-    ]
     if all(untouched(marks[i]) for i in here):
         return None, [f"{address}: nothing is placed there to withdraw"]
     named = [

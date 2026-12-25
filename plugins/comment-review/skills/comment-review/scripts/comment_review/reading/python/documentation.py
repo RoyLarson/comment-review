@@ -18,6 +18,13 @@ from comment_review.reading.python.records import (
 from comment_review.reading.python.structure import outer_boundaries
 from comment_review.reading.source import SourceSpan
 
+_CONTROLS = dict(zip("abfnrtv", "\a\b\f\n\r\t\v", strict=True))
+_WIDTH_KEYS = {
+    "x": "hex_digits",
+    "u": "unicode_short_digits",
+    "U": "unicode_long_digits",
+}
+
 
 def documentation_in(
     scan: PythonScan, structure: PythonPlacement, definition: LanguageDefinition
@@ -209,6 +216,15 @@ def decode_documentation(
     failure = validate_python(definition)
     if failure is not None:
         return failure
+    return _decode_validated(scan, expression, definition)
+
+
+def _decode_validated(
+    scan: PythonScan,
+    expression: DocumentationExpression,
+    definition: LanguageDefinition,
+) -> DocumentationExpression | ReadFailure:
+    """Decode `expression` assuming `definition` has already been validated."""
     literals = cast(Mapping[str, object], definition.rules["literals"])
     decoding = cast(Mapping[str, object], literals["decoding"])
     prefixes = cast(Mapping[str, tuple[str, ...]], literals["prefixes"])
@@ -267,8 +283,7 @@ def decode_escape(
     if char in "\r\n" and decoding["escaped_newline"] == "remove":
         return "", _newline_end(text, suffix, end)
     if char in cast(tuple[str, ...], decoding["simple_escapes"]):
-        controls = dict(zip("abfnrtv", "\a\b\f\n\r\t\v", strict=True))
-        return controls.get(char, char), suffix + 1
+        return _CONTROLS.get(char, char), suffix + 1
     if char in "01234567":
         following = suffix + 1
         maximum = cast(int, decoding["octal_max_digits"])
@@ -279,16 +294,12 @@ def decode_escape(
         ):
             following += 1
         return chr(int(text[suffix:following], 8)), following
-    widths = {
-        "x": cast(int, decoding["hex_digits"]),
-        "u": cast(int, decoding["unicode_short_digits"]),
-        "U": cast(int, decoding["unicode_long_digits"]),
-    }
-    if char in widths:
+    if char in _WIDTH_KEYS:
+        width = cast(int, decoding[_WIDTH_KEYS[char]])
         digits_start = suffix + 1
-        following = min(digits_start + widths[char], end)
+        following = min(digits_start + width, end)
         digits = text[digits_start:following]
-        if len(digits) != widths[char] or any(
+        if len(digits) != width or any(
             digit not in "0123456789abcdefABCDEF" for digit in digits
         ):
             return _payload_failure("invalid-documentation-escape", start, following)

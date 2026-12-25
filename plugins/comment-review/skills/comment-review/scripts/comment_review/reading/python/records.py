@@ -2,6 +2,7 @@
 
 import ast
 import warnings
+from bisect import bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,7 @@ from comment_review.reading.paragraph import Paragraph
 from comment_review.reading.proof import UNIDENTIFIED_OWNER, PreservationResult
 from comment_review.reading.source import (
     CodeLine,
+    RegionKind,
     SourceDeclaration,
     SourceRegion,
     SourceSpan,
@@ -21,6 +23,73 @@ from comment_review.reading.source import (
 
 #: What `compile` raises for a source it will not parse.
 _COMPILE_ERRORS = exceptions.PARSE_ERRORS + (RecursionError, MemoryError)
+
+
+def _line_indent(text: str, position: int) -> int:
+    """Leading indentation column of the physical line holding `position`."""
+    start = max(text.rfind("\n", 0, position), text.rfind("\r", 0, position)) + 1
+    if start == 0 and text.startswith(constants.BYTE_ORDER_MARK):
+        start = 1
+    indent = 0
+    while start < len(text) and text[start] in " \t\f":
+        char = text[start]
+        if char == "\t":
+            indent = (indent // 8 + 1) * 8
+        elif char == "\f":
+            indent = 0
+        else:
+            indent += 1
+        start += 1
+    return indent
+
+
+def _has_body(source: SourceStructure, declaration: SourceDeclaration) -> bool:
+    """Whether a statement follows `declaration.header` inside its suite."""
+    regions = source.regions
+    starts = [region.span.start for region in regions]
+    index = bisect_right(starts, declaration.header.end) - 1
+    index = max(index, 0)
+    text = source.text
+    header_indent = _line_indent(text, declaration.header.start)
+    for region in regions[index:]:
+        if region.span.end <= declaration.header.end:
+            continue
+        if region.kind not in (RegionKind.CODE, RegionKind.LITERAL):
+            continue
+        start = max(region.span.start, declaration.header.end)
+        chunk = text[start : region.span.end]
+        stripped = chunk.lstrip(" \t\f")
+        offset = start + (len(chunk) - len(stripped))
+        if not stripped or stripped == "\\":
+            continue
+        between = text[declaration.header.end : offset]
+        if "\n" not in between and "\r" not in between:
+            return True
+        return _line_indent(text, offset) > header_indent
+    return False
+
+
+def _emptied_declaration(before: "PythonRead", after: "PythonRead") -> int | None:
+    """Index of a declaration whose docstring was dropped, leaving an empty body."""
+    before_owners = {
+        owner.declaration
+        for owner in before.source.documentation
+        if owner.declaration is not None
+    }
+    after_owners = {
+        owner.declaration
+        for owner in after.source.documentation
+        if owner.declaration is not None
+    }
+    for index in sorted(before_owners - after_owners):
+        if index < len(before.source.declarations) and index < len(
+            after.source.declarations
+        ):
+            if _has_body(before.source, before.source.declarations[index]) and not (
+                _has_body(after.source, after.source.declarations[index])
+            ):
+                return index
+    return None
 
 
 def _parse_error(text: str) -> str | None:
@@ -316,6 +385,7 @@ class PythonRead:
         after: Self,
         *,
         documented: Collection[tuple[int | None, int | None]] | None = None,
+        allow_interpreter_change: bool = False,
     ) -> PreservationResult:
         """Whether `after` holds this read's executable source unchanged.
 
@@ -323,8 +393,9 @@ class PythonRead:
         same single declaration on both sides before its docstring is set aside.
 
         A draft this interpreter cannot parse is refused when it can parse this
-        read's source, which a drop of a body's only statement leaves. Source
-        newer than the interpreter gets the comparison alone.
+        read's source. When the interpreter cannot parse this read's source
+        (such as newer Python syntax), a declaration whose removed docstring
+        leaves an empty suite is still refused.
         """
         # Imported here because `preservation` reads this module's records.
         from comment_review.reading.python.preservation import compare_preservation
@@ -346,17 +417,34 @@ class PythonRead:
                     ),
                 )
             owners.add(before_owner[0])
-        result = compare_preservation(self, after, allowed_documentation_owners=owners)
+        result = compare_preservation(
+            self,
+            after,
+            allowed_documentation_owners=owners,
+            allow_interpreter_change=allow_interpreter_change,
+        )
         if result.unchanged:
-            error = _parse_error(after.source.text)
-            if error is not None and _parse_error(self.source.text) is None:
+            if _parse_error(self.source.text) is None:
+                error = _parse_error(after.source.text)
+                if error is not None:
+                    return PreservationResult(
+                        False,
+                        (
+                            ReadDiagnostic(
+                                ReadStage.PLACE,
+                                "draft-does-not-parse",
+                                f"the page parses and this does not: {error}",
+                            ),
+                        ),
+                    )
+            elif _emptied_declaration(self, after) is not None:
                 return PreservationResult(
                     False,
                     (
                         ReadDiagnostic(
                             ReadStage.PLACE,
                             "draft-does-not-parse",
-                            f"the page parses and this does not: {error}",
+                            "the draft empties a declaration body",
                         ),
                     ),
                 )

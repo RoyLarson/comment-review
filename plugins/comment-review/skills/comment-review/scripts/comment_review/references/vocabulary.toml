@@ -1,12 +1,13 @@
-# The vocabulary, written ONCE.
+# The vocabulary, written once.
 #
-# `scripts/vocabulary.py --reviewer <role>` prints the entries that role needs and
-# the task agent puts the output in that agent's prompt, verbatim. Nothing here is
-# summarised and nothing is restated anywhere else: a shipped file that USES a term
-# does not also define it.
+# SKILL.md and each agent packet pass this file by path, and each role
+# (including `task-agent`, `compact`, and `review`) reads the `[definitions]`
+# entries listed under its key in `[roles]` plus `all`, enforced by
+# `scripts/check_vocabulary.py`. Nothing here is summarised and nothing is
+# restated anywhere else: a shipped file that uses a term does not also define it.
 #
 # [definitions]  term -> what it means. One definition per line.
-# [roles]        role -> the terms it is given, KEYS ONLY. A term wanted by three
+# [roles]        role -> the terms it is given, keys only. A term wanted by three
 #                roles is listed three times and written once; `all` is the set every
 #                agent gets, so a role never repeats those.
 #
@@ -76,7 +77,7 @@ proofreader = "Who reads the finished PROOF and decides whether the document des
 # --- how a place is NAMED ---------------------------------------------------
 address = "The name of a place: `pkg:mod.py@b3` -- a path, an `@`, and a cue. It holds for one reading of the file: change the text at this address and it is set in the right spot relative to its anchor. The next reading may give that text a different address; what must hold is its location relative to the code and to other prose. It is what a record cites."
 cue = "The `b3` half of an address, after the `@`. The mark that says prose belongs at this place -- it carries no content, only the position. A reference mark in publishing, which is what it is here."
-series = "One of the three kinds of address, and which one says what the prose answers to: `a` a declaration's documentation, `b` the gap above a line of code, `c` the room beside one."
+series = "One of the four kinds of address, and which one says what the prose answers to: `a` a declaration's documentation, `b` the gap above a line of code, `c` the room beside one, `f` the file's own front or back matter."
 "line of code" = "A line the gather counts as CODE, and the exact characters on it that are code -- anything that is neither blank nor prose. A trailing comment is NOT part of it; a comment fenced by code on both sides IS. Right-stripped, and not unique: two identical statements are two lines spelled alike."
 
 # --- what the page is made of -----------------------------------------------
@@ -90,7 +91,7 @@ proof = "Pages as set, pulled to be judged -- what a PROOFREADER reads. It is re
 docket = "Every alteration the compositor is to set, as one SCHEDULE per page. `proof` transcribes it from each stage's closed MASTER PROOF and sets it; `proof --copy --to-docket` writes one role's out instead."
 schedule = "One page's ALTERATIONS, with the page's path and the sha of its text when it was read."
 alteration = "One place, and what the compositor sets there: its replacement text, or its deletion."
-imprimatur = "The licence to print: `imprimatur.json`, which `proof` writes beside its drafts, naming for each page the `a` places an accepted alteration set. `prove_unchanged --imprimatur` lets a docstring appear or disappear there and nowhere else."
+imprimatur = "The licence to print: `imprimatur.json`, which `proof` writes beside its drafts, naming for each page the `a` places (docstrings) and `f0` (approved interpreter-line changes) an accepted alteration set. `prove_unchanged --imprimatur` lets a docstring appear or disappear, or an interpreter line change, there and nowhere else."
 
 # --- what carries the work between the stages --------------------------------
 topology = "Which roles each stage dispatches, in what order, how many ways each role is split, and the pages each dispatch covers. A stage may also name a cap, the series it deals and the instructions it admits. `topology --build` writes one that fits the binder."
@@ -115,9 +116,9 @@ undocumented = "A declaration with no docstring -- an `a` place with nothing in 
 
 [roles]
 # Every agent gets these.
-all = ["paragraph", "sentence", "clause", "finding", "move"]
+all = ["paragraph", "sentence", "clause", "move"]
 
-# The task agent reads SKILL.md, and write.md at stage 7b.
+# The task agent reads SKILL.md, freeform.md at stage 5, and write.md at stage 7b.
 "task-agent" = [
   "add",
   "address",
@@ -127,16 +128,19 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "binder",
   "cap",
   "clean",
+  "comment run",
   "compositor",
   "copy chief",
   "correct",
   "cue",
+  "declaration",
   "detached documentation",
   "dispositions",
   "docket",
   "drop",
   "edit copy",
   "editorial role",
+  "finding",
   "freeform",
   "gather",
   "imprimatur",
@@ -155,6 +159,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "proof",
   "proofreader",
   "query",
+  "remit",
   "reviewer",
   "schedule",
   "series",
@@ -182,6 +187,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "annotation",
   "assignment",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -195,6 +201,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "drop",
   "editorial role",
   "expression",
+  "finding",
   "instruction",
   "intermediate comment",
   "interval",
@@ -216,6 +223,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "trailing comment",
   "truthy",
   "undocumented",
+  "width",
   "manuscript",
 ]
 "block-context" = [
@@ -230,6 +238,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "anchor",
   "annotation",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -242,6 +251,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "declaration",
   "drop",
   "editorial role",
+  "finding",
   "guard",
   "instruction",
   "intermediate comment",
@@ -259,11 +269,11 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "remit",
   "reviewer",
   "series",
-  "statement",
   "tombstone",
   "trailing comment",
   "truthy",
   "undocumented",
+  "width",
   "manuscript",
 ]
 "function-context" = [
@@ -279,6 +289,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "annotation",
   "argument",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -291,6 +302,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "declaration",
   "drop",
   "editorial role",
+  "finding",
   "guard",
   "instruction",
   "intermediate comment",
@@ -309,10 +321,10 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "reviewer",
   "series",
   "signature",
-  "statement",
   "trailing comment",
   "truthy",
   "undocumented",
+  "width",
   "manuscript",
 ]
 "module-context" = [
@@ -329,6 +341,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "argument",
   "banner",
   "binder",
+  "cap",
   "clean",
   "compositor",
   "copy chief",
@@ -341,6 +354,7 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "declaration",
   "drop",
   "editorial role",
+  "finding",
   "instruction",
   "intermediate comment",
   "interval",
@@ -360,7 +374,6 @@ all = ["paragraph", "sentence", "clause", "finding", "move"]
   "remit",
   "reviewer",
   "series",
-  "statement",
   "trailing comment",
   "truthy",
   "undocumented",
@@ -395,6 +408,7 @@ review = [
   "address",
   "binder",
   "comment run",
+  "finding",
   "sheet",
   "page",
   "freeform",

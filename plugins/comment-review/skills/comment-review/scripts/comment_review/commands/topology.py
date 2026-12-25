@@ -36,11 +36,16 @@ import argparse
 import sys
 from pathlib import Path
 
-from comment_review import constants, exceptions
-from comment_review.desk.topology import read
+from comment_review.commands.report import refused
 from comment_review.flows.jacket import JACKET_FILE, put_topology
-from comment_review.flows.proof_io import load_binder
-from comment_review.flows.topology import Directive, RowKeys, compose, fit
+from comment_review.flows.proof_io import load_binder, load_topology, save_text
+from comment_review.flows.topology import (
+    Directive,
+    RowKeys,
+    compose,
+    fit,
+    read_topology,
+)
 
 
 def _directive(spec: str) -> Directive:
@@ -75,9 +80,6 @@ def _keys(args: argparse.Namespace) -> RowKeys:
 
 def main() -> int:
     """Verify a topology against a binder, or build one for it."""
-    # `__main__.main` already runs this guard for every command, so this call
-    # repeats it.
-    constants.utf8_console()
     ap = argparse.ArgumentParser(description=__doc__)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--verify", metavar="T.toml", help="the topology to check")
@@ -116,10 +118,9 @@ def main() -> int:
 
     binder, problems = load_binder(Path(args.binder))
     if binder is None:
-        for line in problems:
-            print(line, file=sys.stderr)
-        return 2
+        return refused(problems)
 
+    text = ""
     if args.build:
         if not (args.out or args.run) or not args.stage:
             print("--build needs --out or --run, and a --stage", file=sys.stderr)
@@ -130,20 +131,18 @@ def main() -> int:
             print(str(exc), file=sys.stderr)
             return 2
         target = Path(args.out) if args.out else Path(args.run) / JACKET_FILE
+        stages, why = read_topology(text)
+        if why:
+            print(f"reads  {why}", file=sys.stderr)
+            return 2
     elif args.verify:
         target = Path(args.verify)
-        try:
-            text = target.read_text(encoding="utf-8")
-        except exceptions.READ_ERRORS as exc:
-            print(f"{target}: cannot be read: {exc}", file=sys.stderr)
-            return 2
+        loaded, problems = load_topology(target)
+        if loaded is None:
+            return refused(problems)
+        stages = loaded
     else:
         ap.print_usage()
-        return 2
-
-    stages, why = read(text)
-    if why:
-        print(f"reads  {why}", file=sys.stderr)
         return 2
     misfits = sorted(fit(stages, binder))
     for m in misfits:
@@ -151,14 +150,12 @@ def main() -> int:
     if misfits:
         return 1
     if args.build and args.run:
-        refused = put_topology(
+        problems = put_topology(
             Path(args.run), text, args.ref, tuple(args.paths), Path(args.repo)
         )
-        if refused:
-            for line in refused:
-                print(line, file=sys.stderr)
-            return 2
+        if problems:
+            return refused(problems)
     if args.build and args.out:
-        Path(args.out).write_text(text, encoding="utf-8", newline="")
+        save_text(Path(args.out), text)
     print(f"{target} fits {args.binder}: {len(stages)} stages")
     return 0

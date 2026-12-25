@@ -65,6 +65,7 @@ class SourceRead(Protocol):
         after: Self,
         *,
         documented: Collection[tuple[int | None, int | None]] | None = None,
+        allow_interpreter_change: bool = False,
     ) -> PreservationResult:
         """Whether `after` holds this read's code unchanged.
 
@@ -73,5 +74,7 @@ class SourceRead(Protocol):
             documented: the docstrings an approved alteration may add or remove,
                 each as the anchor line of its declaration before and after, with
                 None for the module. None allows every docstring to change.
+            allow_interpreter_change: whether an approved alteration at `f0`
+                permits changing, adding, or removing the interpreter line.
         """
         ...

@@ -105,7 +105,7 @@ class Paragraph:
     # ! CARRIED ALONGSIDE `anchor`, never instead of it. An ordinal cannot see a
     # rename in place and the text cannot cheaply see an insertion; the pair
     # sees both, which is the whole drift question in two fields.
-    anchor_num: int = 0
+    anchor_num: int = -1
     # !! WHICH PLACE THIS IS, as against where it sits -- see `addresser.address_for`.
     # Stamped in the path-normalising loop, the only place holding the file
     # text, the finished paragraph list and the repo-relative path at once.

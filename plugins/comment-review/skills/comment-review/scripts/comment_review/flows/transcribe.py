@@ -1,6 +1,6 @@
 """TRANSCRIBE -- decided places, as the docket the write chain reads.
 
-    docket_of(copy, repo)        one edit_copy, folded
+    transcribe_copy(copy, repo)  one edit_copy, folded
     docket_of_proof(proof, repo) one closed master proof, read
     docket_of_proof(proof, repo, only=(...))   the approved places of one
 
@@ -19,8 +19,8 @@ fold closed rather than a second artifact pruned by hand.
 The proof is what the write end reads. The chief's copy restated the same
 decisions as marks, found or synthesized, and folding those marks a second time
 made the docket depend on that restatement reproducing the first fold exactly.
-`docket_of` stays for a role's own draft, which is the artifact it was written
-for.
+`transcribe_copy` stays for a role's own draft, which is the artifact it was
+written for.
 
 Neither path reads a mark's `change` or asks which end of a `move` it is
 looking at: the marks table answered both when the fold ran, and a place
@@ -36,9 +36,9 @@ whose marks could not be read.
 without the other. `commands/proof.py` catches it first, so the console says
 the approval failed rather than that the proof decided nothing.
 
-!! `docket_of` transcribes any edit copy, not only the copy chief's, so a stage's own
-output becomes a revise, which is the mechanism `reads = "revise:<name>"` and stage
-`4c` both need.
+!! `transcribe_copy` transcribes any edit copy, not only the copy chief's, so a
+stage's own output becomes a revise, which is the mechanism `reads = "revise:<name>"`
+and stage `4c` both need.
 
 !! Transcription is its own flow because it is its own act: `flows.revise.pull` never
 calls it, and `commands/proof.py` calls both.
@@ -50,7 +50,9 @@ would put a middle type in `docket/docket.py`, which imports only the leaves
 `constants` and `reading`.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
@@ -62,6 +64,7 @@ from comment_review.desk.proof.move import Move, Placement, is_open
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import DECIDED
 from comment_review.docket.docket import Alteration, Docket, Schedule
+from comment_review.flows.human import HumanQuery
 from comment_review.flows.on_the_page import PageCache, no_page, page_named
 from comment_review.flows.reading_context import admit_proof
 from comment_review.flows.verify import admit
@@ -104,19 +107,25 @@ class CannotApprove(CannotTranscribe):
     """
 
 
+def cue_order_key(address: str, order: Mapping[str, int]) -> tuple[int, str]:
+    """Cue position from `order`, sorting unknown cues after known ones."""
+    cue = cue_of(address).cue
+    return (order.get(cue, len(order)), address)
+
+
 def _touched_by_page(copy: EditCopy) -> dict[str, list[str]]:
     """The flattened page name -> every address this copy's marks write there.
 
     Sorted within a page, so two runs over one copy name them in one order.
     Where a mark writes is its row's answer (`desk.marks.table.Row.places`).
     """
-    out: dict[str, list[str]] = {}
+    out: dict[str, set[str]] = {}
     for sheet in copy.sheets:
         for mark in sheet.marks:
             for address, _touch in INSTRUCTIONS[mark.instruction].places(mark):
                 name = cue_of(address).path
-                if name and address not in out.setdefault(name, []):
-                    out[name].append(address)
+                if name:
+                    out.setdefault(name, set()).add(address)
     return {name: sorted(addresses) for name, addresses in out.items()}
 
 
@@ -206,14 +215,8 @@ def _schedules_of(
         # Set in the page's own place order. A cue the page does not carry
         # sorts last rather than raising: the write end is what refuses it,
         # by name, and a console face here would hand over a traceback.
-        order = list(page.cues.places)
-        here.sort(
-            key=lambda place: (
-                order.index(cue_of(place.address).cue)
-                if cue_of(place.address).cue in order
-                else len(order)
-            )
-        )
+        order = {cue: i for i, cue in enumerate(page.cues.places)}
+        here.sort(key=lambda place: cue_order_key(place.address, order)[0])
         schedules.append(
             Schedule(
                 path=rel,
@@ -238,46 +241,45 @@ def _schedules_of(
     return tuple(schedules)
 
 
-def docket_of(copy: EditCopy, repo: Path) -> Docket:
-    """One edit_copy, folded and transcribed into the docket the write chain reads.
+class CopyTranscription(NamedTuple):
+    """One edit copy transcribed into a docket with its fold and pending queries.
+
+    Attributes:
+        docket: the transcribed `Docket`, empty when only human queries stand.
+        pages: flattened page name -> `(real relative path, Page)`.
+        places: address -> folded `Place` with the copy's role text applied.
+        pending: unanswered human queries and unapproved matter changes.
+    """
+
+    docket: Docket
+    pages: dict[str, tuple[str, Page]]
+    places: dict[str, Place]
+    pending: tuple[HumanQuery, ...]
+
+
+def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
+    """Fold one `edit_copy` into its docket, keeping its places and open queries.
 
     Args:
         copy: a returned edit_copy, already through `EditCopy.deserialize`.
-        repo: the checkout whose pages the write end sets. Every base is read
-            from it, so what the fold measures a mark against is the page
-            rather than the mark's own account of it.
-
-    Returns:
-        A `Docket` -- one `Schedule` per page the fold decided a text on, each
-        naming that page's own path and sha and the copy's own role. An
-        alteration carries the anchor at its place -- the role's at a mark's own
-        address, the page's at a move's destination -- and its text, with an
-        emptied place written as the `None` the write end reads as a delete.
-
-        Each place carries the text the copy's role proposes there, whether
-        the fold decided it or carried it to the chief. A place the role
-        proposed no text for gets no alteration: a `clean` and a `query`
-        propose none. A page with no alteration gets no schedule, since an
-        empty one would tell the write end to set a page from nothing.
+        repo: the checkout whose pages the write end sets.
 
     Raises:
         CannotAdmit: a page identity the copy claims will not admit.
-        CannotTranscribe: `flows.verify.admit` refuses the copy or holds a
-            human query, or an edited page is unreadable.
+        CannotTranscribe: `flows.verify.admit` refuses the copy, or an edited
+            page is unreadable.
     """
     # The copy is admitted as `collate` admits one, given no binder: nothing
-    # is required of it, so a partial draft transcribes. A human question is
-    # refused, as nothing answers it here; no answers file is given, so a
-    # change to the file's matter is drafted as filed, and `collate` asks it.
+    # is required of it, so a partial draft transcribes. A human question
+    # proposes no text and is left out of the trial fold, so it does not
+    # stop a draft; no answers file is given, so a change to the file's
+    # matter is drafted as filed, and `collate` asks it.
     admission = admit([copy], repo)
     if admission.unadmitted:
         raise CannotAdmit(tuple(one.message for one in admission.unadmitted))
     refused = [
         events.refusal_line(one.role, one.address or "(the copy)", one.message)
         for one in admission.problems
-    ]
-    refused += [
-        f"{query.role} {query.at}: {query.question}" for query, _ in admission.asks
     ]
     if refused or admission.fold is None:
         raise CannotTranscribe(tuple(refused))
@@ -306,7 +308,18 @@ def docket_of(copy: EditCopy, repo: Path) -> Docket:
 
     shas = {name: page.sha for name, (_rel, page) in pages.items()}
     shas.update({flatten(sheet.path): sheet.sha for sheet in copy.sheets})
-    return Docket(schedules=_schedules_of(pages, decided, shas, copy.role))
+    pending = tuple(
+        [
+            *(query for query, answer in admission.asks if answer is None),
+            *admission.approvals,
+        ]
+    )
+    return CopyTranscription(
+        docket=Docket(schedules=_schedules_of(pages, decided, shas, copy.role)),
+        pages=pages,
+        places=fold.decided,
+        pending=pending,
+    )
 
 
 def _open_moves(moves: list[Move]) -> list[str]:

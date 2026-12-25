@@ -17,10 +17,10 @@ original.
 
 !! And the round trip is a test.
 For a supplied, unchanged `Page`, `set_page(page) == page.text`, byte for byte,
-except where it normalises: a comment between a declaration and the docstring
-inside it (see `_set`) and mixed line endings (see `line_endings`). `identity`
-checks that round trip byte for byte; `lossless` checks only that no line is
-lost or invented, and the `compositor` command fails on that one.
+except where it normalises a comment between a declaration and the docstring
+inside it (see `_set`). `identity` checks that round trip byte for byte;
+`lossless` checks only that no line is lost or invented, and the `compositor`
+command fails on that one.
 ! The code proof answers a different question: `reading.proof`, asked by
 `flows.prove_unchanged`, says whether the executable code survived an edit,
 not whether the model of a page is lossless.
@@ -37,10 +37,10 @@ Every place has an anchor; only a `c` place's anchor is part of what is set:
     `a`, `b`, `f`  are set as their prose alone. An empty one sets no line.
 
 ! The line ending is a fact about the file, not about its paragraphs, and it is
-taken from `page.text`, with the two other facts no paragraph holds: whether
-the file has text at all, and whether it ends on a line break. Nothing a
-paragraph says can state whether the file that held it used CRLF, and a
-compositor that guessed would rewrite every line of a Windows checkout.
+read from `page.newline`, which the read decided before the page was built.
+The two other facts no paragraph holds come from `page.text`: whether the file
+has text at all, and whether it ends on a line break. Nothing here guesses a
+line ending from paragraph text or from `page.text`.
 """
 
 import collections
@@ -51,19 +51,6 @@ from comment_review.binder.page import Page
 from comment_review.machine.repo import write_raw
 from comment_review.reading.addresser import GAP, ON, cue_of
 from comment_review.reading.series import Kind
-
-CRLF = "\r\n"
-LF = "\n"
-
-
-def line_endings(text: str) -> str:
-    """Which ending this text uses: CRLF if any line has one, else LF.
-
-    ! Any CRLF wins and mixed files are normalised. A file holding both
-    is already inconsistent, and picking per line would preserve a defect the
-    author cannot see.
-    """
-    return CRLF if CRLF in text else LF
 
 
 def _held(page: Page) -> dict[str, list[str]]:
@@ -120,8 +107,8 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
 
     Args:
         page: the page to set. Its cues states the order.
-        newline: the ending each line takes. `None` reads it from the page's own
-            text, which is the one fact a paragraph cannot state.
+        newline: the ending each line takes. `None` uses `page.newline`, the
+            ending decided when the file was read.
 
     Returns:
         `(the file's text, cue -> (first line, last line))`.
@@ -130,7 +117,7 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
         Refused: the page has no places over a file with text -- its source
             was never read, and setting it would empty the file.
     """
-    ending = newline if newline is not None else line_endings(page.text)
+    ending = newline if newline is not None else page.newline
     held = _held(page)
     mark = constants.mark_of(page.text)
     if mark:
@@ -420,15 +407,8 @@ def identity(original: str, rendered: str) -> str | None:
     """
     if original.encode("utf-8") == rendered.encode("utf-8"):
         return None
-    was: list[str] = []
-    now: list[str] = []
-    for text, lines in ((original, was), (rendered, now)):
-        start = 0
-        for ending in constants.LINE_BREAK.finditer(text):
-            lines.append(text[start : ending.end()])
-            start = ending.end()
-        if start < len(text):
-            lines.append(text[start:])
+    was = [original[s:b] for s, _, b in constants.line_spans(original)]
+    now = [rendered[s:b] for s, _, b in constants.line_spans(rendered)]
     for n, (a, b) in enumerate(zip(was, now, strict=False), 1):
         if a != b:
             return f"line {n}: was {a!r}, set {b!r}"

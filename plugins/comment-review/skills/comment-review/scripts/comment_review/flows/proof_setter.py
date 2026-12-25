@@ -48,12 +48,17 @@ from typing import NamedTuple
 
 from comment_review import constants
 from comment_review.binder.page import Page
-from comment_review.docket.docket import Alteration, Docket, Schedule
+from comment_review.docket.docket import (
+    Alteration,
+    Docket,
+    Schedule,
+    canonical_schedule_path,
+)
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
-from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source, can_escape, sha_of, undraftable
-from comment_review.reading.addresser import MODULE, address_for, cue_of
+from comment_review.flows.source import source_from_text, source_of
+from comment_review.machine.repo import can_escape, undraftable
+from comment_review.reading.addresser import COVERS, MODULE, address_for, cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 from comment_review.reading.language import documents_in_literals
@@ -102,6 +107,10 @@ class Step(StrEnum):
 STEPS = tuple(Step)
 
 
+#: Errors raised when reconstructing a saved `ReadingContext` from malformed fields.
+_CONTEXT_ERRORS = (TypeError, ValueError)
+
+
 class Refusal(NamedTuple):
     """One reason the run stopped, and where.
 
@@ -119,8 +128,8 @@ class Refusal(NamedTuple):
 class Drafted(NamedTuple):
     """One page set into a temporary file, and the bytes it was reviewed at.
 
-    `documented` is the cues of the `a` places an approved alteration set,
-    whose docstrings the proof let appear or disappear.
+    `documented` is the cues of the `a` places (and `f0`, when an approved
+    alteration touched the front matter) whose changes the proof admitted.
     """
 
     path: str
@@ -211,9 +220,10 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
         ]
     seen: set[str] = set()
     for schedule in schedules:
-        if schedule.path in seen:
+        key = canonical_schedule_path(schedule.path)
+        if key in seen:
             return [], [Refusal("verify", schedule.path, "two schedules for one page")]
-        seen.add(schedule.path)
+        seen.add(key)
     into.mkdir(parents=True, exist_ok=True)
     drafted: list[Drafted] = []
     refusals: list[Refusal] = []
@@ -223,6 +233,9 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
     # that refused. `_one` records the directories it is about to create into
     # this set, and `_discard` removes nothing that is not in it.
     created: set[Path] = set()
+    drafted_targets: set[Path] = set()
+    seen_folded: set[str] = set()
+    seen_ids: set[tuple[int, int]] = set()
 
     # !! NOTHING RESOLVES A PATH HERE ANY MORE. The flat docket keyed by the
     # FLATTENED path an address carries -- `pkg:a:util.py` -- so `run` read the
@@ -236,6 +249,9 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
                 repo,
                 into,
                 created,
+                drafted_targets,
+                seen_folded,
+                seen_ids,
             )
         except Exception:
             # !! THE CLEANUP COVERS AN EXCEPTION, NOT ONLY A REFUSAL. Measured
@@ -289,7 +305,8 @@ def _doing(one: Alteration) -> str:
     """What one alteration would do to its place, in a few words."""
     if one.text is None:
         return "a delete"
-    first = one.text.splitlines()[0] if one.text else ""
+    lines = constants.text_lines(one.text) if one.text else []
+    first = lines[0] if lines else ""
     return f"text {first[:60]!r}"
 
 
@@ -341,11 +358,48 @@ def _discard(draft: Path, created: set[Path]) -> None:
         parent = parent.parent
 
 
+def _file_id(path: Path) -> tuple[int, int] | None:
+    """Return `(st_dev, st_ino)` for an existing `path` when `st_ino` is nonzero."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if st.st_ino else None
+
+
+def _already_drafted(
+    target: Path,
+    drafted_targets: set[Path],
+    seen_folded: set[str] | None = None,
+    seen_ids: set[tuple[int, int]] | None = None,
+) -> bool:
+    """Whether this resolved target was already drafted in this run."""
+    folded_target = str(target).lower()
+    if seen_folded is not None and seen_ids is not None:
+        if folded_target in seen_folded:
+            return True
+        target_id = _file_id(target)
+        if target_id is not None:
+            return target_id in seen_ids
+        return target.exists() and any(
+            prev.exists() and target.samefile(prev) for prev in drafted_targets
+        )
+    for prev in drafted_targets:
+        if str(prev).lower() == folded_target:
+            return True
+        if target.exists() and prev.exists() and target.samefile(prev):
+            return True
+    return False
+
+
 def _one(
     schedule: Schedule,
     repo: Path,
     into: Path,
     created: set[Path],
+    drafted_targets: set[Path] | None = None,
+    seen_folded: set[str] | None = None,
+    seen_ids: set[tuple[int, int]] | None = None,
 ) -> tuple[Drafted | None, Refusal | None]:
     """One page through every step, or the first step that refused."""
     rel, recorded = schedule.path, schedule.sha
@@ -378,8 +432,9 @@ def _one(
     # otherwise compare "" against a real hash, and a future shape that
     # dropped the field would turn this gate off silently rather than loudly.
     # This is also the only check in the tree that catches a reviewer editing
-    # the file it was reading: no agent file declares `tools:`, so all six
-    # inherit Edit and Write, and "read-only" is prose until this compares.
+    # the file it was reading: all six agent files declare `Edit` and `Write` in
+    # `tools:` (for their own edit copies and freeform scratch directories), so
+    # "read-only" on the source checkout is prose until this compares.
     held = source_of(source)
     if isinstance(held, ReadFailure):
         return None, Refusal("read", rel, format_failure(held, path=rel))
@@ -396,7 +451,7 @@ def _one(
         return None, Refusal("read", rel, "malformed saved reading context; regather")
     try:
         ReadingContext(reading.language, reading.reader)
-    except (TypeError, ValueError):
+    except _CONTEXT_ERRORS:
         return None, Refusal("read", rel, "malformed saved reading context; regather")
     page = page_of(source, rel=rel, source=held, reading_context=reading)
     if isinstance(page, ReadFailure):
@@ -441,7 +496,8 @@ def _one(
     # command already kept `rel` under its output directory this way, and this
     # was mirrored from it before that command was emptied --
     # `docs/history.md`.
-    target = (into / rel).resolve()
+    raw_target = into / rel
+    target = raw_target.resolve()
     # !! REFUSE ANYTHING THAT WOULD LAND OUTSIDE `into`, BEFORE ANY WRITE, for
     # the reason given at the read guard above: a resolved target is the only
     # thing that can say where the path actually went. The outcome it stands
@@ -450,6 +506,19 @@ def _one(
     if not target.is_relative_to(into):
         return None, Refusal(
             "draft", rel, "would be written outside the draft directory"
+        )
+    if drafted_targets is not None and _already_drafted(
+        target, drafted_targets, seen_folded, seen_ids
+    ):
+        return None, Refusal(
+            "draft", rel, "this target was already drafted in this run"
+        )
+    if raw_target.is_symlink() or target.exists() or target.is_symlink():
+        shown = raw_target if raw_target.is_symlink() else target
+        return None, Refusal(
+            "draft",
+            rel,
+            f"{shown} already exists -- refuses to overwrite an occupied draft target",
         )
     # !! WHAT THE WRITE IS ABOUT TO MAKE, RECORDED BEFORE IT MAKES IT.
     # `machine.repo.write_raw` mkdirs with `parents=True`, so this is the last
@@ -502,8 +571,18 @@ def _one(
     if unproven is not None:
         _discard(target, created)
         return None, unproven
+    if drafted_targets is not None:
+        drafted_targets.add(target)
+        if seen_folded is not None:
+            seen_folded.add(str(target).lower())
+        if seen_ids is not None:
+            target_id = _file_id(target)
+            if target_id is not None:
+                seen_ids.add(target_id)
     cues = (cue_of(was.address).cue for was, _ in approved)
-    documented = tuple(sorted(c for c in cues if Series.of(c) is Series.DECLARED))
+    documented = tuple(
+        sorted(c for c in cues if Series.of(c) is Series.DECLARED or c == f"{COVERS}0")
+    )
     return Drafted(rel, target, page.sha, documented), None
 
 
@@ -764,11 +843,15 @@ def _prove(
     """
     admitted: list[Page] = []
     for side, value in (("before", before), ("after", after)):
-        page = (
-            value
-            if isinstance(value, Page)
-            else page_of(path, rel=rel, source=Source(value, sha_of(value)))
-        )
+        if isinstance(value, Page):
+            page: Page | ReadFailure = value
+        else:
+            acquired = source_from_text(value, path)
+            page = (
+                acquired
+                if isinstance(acquired, ReadFailure)
+                else page_of(path, rel=rel, source=acquired)
+            )
         if isinstance(page, ReadFailure):
             return Refusal("prove", rel, f"{side}: {format_failure(page, path=rel)}")
         admitted.append(page)
@@ -783,15 +866,24 @@ def _prove(
         "be set aside",
     )
     documented: list[tuple[int | None, int | None]] = []
+    allow_interpreter_change = False
     for was, now in approved:
-        if Series.of(cue_of(was.address).cue) is not Series.DECLARED:
+        cue = cue_of(was.address).cue
+        if cue == f"{COVERS}0":
+            allow_interpreter_change = True
+            continue
+        if Series.of(cue) is not Series.DECLARED:
             continue
         before_line = _documented_line(page_before, was)
         after_line = _documented_line(page_after, now)
         if before_line is None or after_line is None:
             return unidentified
         documented.append((before_line[0], after_line[0]))
-    result = page_before.read.preserved(page_after.read, documented=documented)
+    result = page_before.read.preserved(
+        page_after.read,
+        documented=documented,
+        allow_interpreter_change=allow_interpreter_change,
+    )
     if result.unchanged:
         return None
     if result.unprovable:

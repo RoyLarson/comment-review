@@ -7,9 +7,10 @@ directives into one `PythonRead`; `paragraphs_for` is re-exported from
 
 from comment_review.reading.definitions import LanguageDefinition
 from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.python.definition import validate_python
 from comment_review.reading.python.directives import directives_in
 from comment_review.reading.python.documentation import (
-    decode_documentation,
+    _decode_validated,
     documentation_in,
 )
 from comment_review.reading.python.line_breaks import broken_lines
@@ -25,7 +26,9 @@ from comment_review.reading.python.scanner import scan_python
 from comment_review.reading.python.structure import logical_lines, place_declarations
 
 
-def read_python(text: str, definition: LanguageDefinition) -> PythonRead | ReadFailure:
+def read_python(
+    text: str, definition: LanguageDefinition, *, newline: str = "\n"
+) -> PythonRead | ReadFailure:
     """Compose completed recognition stages over one canonical source string.
 
     A docstring sharing its line with code is first broken onto lines of its
@@ -34,15 +37,19 @@ def read_python(text: str, definition: LanguageDefinition) -> PythonRead | ReadF
     recognized = _recognize(text, definition)
     if isinstance(recognized, ReadFailure):
         return recognized
-    broken = broken_lines(*recognized, definition)
+    broken = broken_lines(*recognized, definition, newline=newline)
     if broken is not None:
         recognized = _recognize(broken, definition)
         if isinstance(recognized, ReadFailure):
             return recognized
     scan, structure, expressions = recognized
+    if expressions:
+        failure = validate_python(definition)
+        if failure is not None:
+            return failure
     payloads = []
     for expression in expressions:
-        payload = decode_documentation(scan, expression, definition)
+        payload = _decode_validated(scan, expression, definition)
         if isinstance(payload, ReadFailure):
             return payload
         payloads.append(payload)

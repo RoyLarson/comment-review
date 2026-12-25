@@ -76,6 +76,53 @@ and rust (`startraders`, 2026-08-17).
 
 ## [Unreleased]
 
+## [0.2.4-beta.13] -- 2026-12-25
+
+A pre-release closing the external-checkout deployability fixes, role tool declarations,
+`.diff`/`.diff3` proof comparison views, persisted Stage-1 style sheets, and command-to-flow
+boundary isolation.
+
+### Added
+
+- Explicit seven-tool `tools:` frontmatter across all six `comment-review-*` agents, enforced by
+  `tests/gates/test_agent_tools.py`.
+- `<rel>.diff` (`DiffMark` plus pending human questions) and `<rel>.diff3` (three-way composition)
+  comparison views written beside drafted pages by `proof --out`, required after `check` in
+  `references/reviewer-brief.md`.
+- Persisted `.claude/comment-review/style-sheet.md` format with `measured_ref` incremental
+  re-measurement, machine/session exclusions, and Stage-1 CodeGraph tool and `.codegraph/` probing.
+- Multi-subject code-concern queries in `module-context`, unenforced-bound checks in
+  `block-context`, and count-and-actor `patch` guidance in `function-context` and `module-context`.
+- Multi-harness repository manuals (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`) and workspace
+  `cut-a-release` skill.
+
+### Changed
+
+- `SKILL.md` and stage references probe once for a Python 3.11 or newer executable, quote CLI
+  paths and sentinels, place `<run-dir>` on the checkout's drive, filter deleted and non-source
+  default-scope paths while including untracked source files, precheck freeform formatting before
+  Stage 4, narrow and record overflowing `referrers` lists, read every changed paragraph whole and
+  sweep style across all changed places at Stage 5, separate `f`-place matter approvals from
+  `query` hand-backs, and skip Stage-6 condenser dispatch when zero places exceed the cap.
+- `referrers` omits tokens matching over one-tenth of tracked files under `DROPPED` and batches
+  `git grep` into a single regular-expression pass.
+- Freeform comment, delimiter, markdown, and fragment paragraph lexing moved from `flows/lost.py`
+  into `reading/prose.py`; command file I/O and orchestration moved into `flows/` and enforced in
+  `tests/test_areas.py`.
+- Address path halves match exact on admission while `.lower()` folding replaces `.casefold()` for
+  misspelling diagnostics, `addresses resolve`, and duplicate-schedule collision checks.
+
+### Fixed
+
+- Unscoped prior-stage move destinations deal onto the lightest role shard on later stages;
+  `human.toml` matches duplicate `code concern` answers by place across roles and enforces
+  `[<12-hex>]` digests on `f`-place matter approvals; `proof --copy` succeeds when human questions
+  are still open.
+- External-repository git/submodule checks, UTF-8 TOML byte-order-mark stripping, single
+  line-ending preservation, cross-drive path refusal, split-comment `b`-gap coalescing, seeded
+  empty-comment drops, detached Stage-4/6/7 worktrees with `<run-dir>/manuscript/` overlays, and
+  post-`parse_args` `@path` expansion in `mark` for dash-led file values.
+
 ## [0.2.4-beta.12] -- 2026-11-25
 
 A pre-release where a role checks its turn answers against the stage tree it was handed.

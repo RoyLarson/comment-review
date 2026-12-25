@@ -142,8 +142,9 @@ class Sheet:
     Attributes:
         path: the page's real repo path, as the binder stated it.
         sha: that page's sha when it was gathered. Read by
-            `flows.transcribe.docket_of`, which writes it onto the docket page so
-            the setter can refuse a page that moved underneath the run.
+            `flows.transcribe.transcribe_copy` and `docket_of_proof`, which
+            write it onto the docket page so the setter can refuse a page that
+            moved underneath the run.
         reading: the page's saved language and reader.
         marks: one `Mark` per place a role ruled on, in the order they came
             back.

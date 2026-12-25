@@ -162,11 +162,9 @@ class Row:
         """Every place a mark of this row writes at, with which touch each is.
 
         This is the one answer to where a mark writes; every flow that walks a
-        mark's places asks it, except `flows.human.corrections_to_matter`,
-        which reads a mark's address and a move's `to` itself. `touches` names
-        the places, in order. A destination is the address the mark sends its
-        paragraph to (`Mark.destination`), and every other touch is the mark's
-        own address.
+        mark's places asks it. `touches` names the places, in order. A
+        destination is the address the mark sends its paragraph to
+        (`Mark.destination`), and every other touch is the mark's own address.
         A place with no address is left out, so a mark that may carry none
         writes nowhere.
         """

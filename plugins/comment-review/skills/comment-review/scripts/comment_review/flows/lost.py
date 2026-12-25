@@ -1,21 +1,19 @@
 """Stage 7a: the sentences a write removes that end up at no place they were sent.
 
-A sentence is read from a page's prose with its comment markers stripped, or
-from a freeform file's text as it stands, and split at every line end and every
-sentence end. So each one is at most one line, and an `Args:` line or a heading
-is not joined to the text after it.
+On a reader-backed page, wrapped prose lines within a fragment are folded
+within paragraph, heading, list, table, fence, and named field boundaries
+before splitting on sentence ends. On a freeform file, comment leaders are
+stripped from delimited comments and contiguous line-comment runs, and prose files
+fold paragraphs, headings, and blockquotes under the same boundaries.
 
 A removed sentence survives when it appears, whitespace-normalized, in its own
-file as written, or when a move a closed proof agreed took it from its place
-and it appears in the file the move's destination names. The match is at file
-granularity: an address holds for one reading of a file, and the drafts are
-read afresh. A sentence removed any other way -- a drop, a correct, a patch --
-is listed, so the author can give it a home.
-
-A freeform file has no reader, so its markers stay in its text.
+file's raw text or folded prose as written, or when a move a closed proof
+agreed took it from its place and it appears in the file the move's destination
+names. The match is at file granularity: an address holds for one reading of a
+file, and the drafts are read afresh. A sentence removed any other way -- a
+drop, a correct, a patch -- is listed, so the author can give it a home.
 """
 
-import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -26,10 +24,15 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import Source, git_ls_files
 from comment_review.reading.addresser import cue_of, unflatten
-from comment_review.reading.comment import Fragment
+from comment_review.reading.comment import comment_form
 from comment_review.reading.diagnostics import ReadFailure
-
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+from comment_review.reading.prose import (
+    fragment_paragraphs,
+    freeform_paragraphs,
+    normalize_prose,
+    prose_sentences,
+)
+from comment_review.reading.series import Series
 
 
 def lost_sentences(
@@ -60,14 +63,17 @@ def lost_sentences(
                 changed.append(rel)
 
     removed = []
+    sources: dict[str, tuple[Source, str] | None] = {}
     for rel in sorted(changed):
         before = _source(repo / rel)
         after = _source(written[rel])
+        sources[rel] = (
+            (after, normalize_prose(after.text)) if after is not None else None
+        )
         if before is None or (after is not None and before.text == after.text):
             continue
         removed.extend((rel, s) for s in _lines(repo / rel, rel, before))
 
-    sources: dict[str, tuple[Source, str] | None] = {}
     proses: dict[str, str] = {}
 
     def holds(rel: str, sentence: str) -> bool:
@@ -79,7 +85,7 @@ def lost_sentences(
             return False
         if rel not in sources:
             got = _source(written[rel])
-            sources[rel] = (got, _normal(got.text)) if got else None
+            sources[rel] = (got, normalize_prose(got.text)) if got else None
         held = sources[rel]
         if held is None:
             return False
@@ -88,7 +94,7 @@ def lost_sentences(
             return True
         if rel not in proses:
             proses[rel] = "\0".join(
-                _normal(t) for t in _prose(written[rel], rel, source)
+                normalize_prose(t) for t in _prose(written[rel], rel, source)
             )
         return sentence in proses[rel]
 
@@ -98,28 +104,34 @@ def lost_sentences(
             (rel, s)
             for rel, s in removed
             if not holds(rel, s)
-            and not any(
-                holds(to, s)
-                for origin, base, to in moves
-                if origin == rel and s in base
-            )
+            and not any(holds(to, s) for base, to in moves.get(rel, ()) if s in base)
         )
     )
 
 
-def _moves(proofs: Sequence[MasterProof]) -> list[tuple[str, str, str]]:
-    """Each agreed move: its origin's path and base text, its destination's path."""
-    out = []
+def _moves(proofs: Sequence[MasterProof]) -> dict[str, list[tuple[str, str]]]:
+    """Each agreed move, keyed by origin path to `(base_prose, destination)` pairs."""
+    out: dict[str, list[tuple[str, str]]] = {}
     for proof in proofs:
         paths = list(proof.page_readings)
         bases = {place.address: place.base for place in proof.places}
         for move in proof.moves:
             if move.placement is not Placement.AGREED:
                 continue
-            origin = unflatten(cue_of(move.origin).path, paths)
+            origin_addr = cue_of(move.origin)
+            origin = unflatten(origin_addr.path, paths)
             to = unflatten(cue_of(move.destination).path, paths)
             if origin and to:
-                out.append((origin, _normal(bases.get(move.origin, "")), to))
+                raw_base = bases.get(move.origin, "")
+                prose_base = comment_form(
+                    Path(origin), Series.of(origin_addr.cue), raw_base
+                ).text
+                combined = "\0".join(
+                    part
+                    for part in (normalize_prose(prose_base), normalize_prose(raw_base))
+                    if part
+                )
+                out.setdefault(origin, []).append((combined, to))
     return out
 
 
@@ -130,48 +142,24 @@ def _source(path: Path) -> Source | None:
 
 
 def _prose(path: Path, rel: str, source: Source) -> list[str]:
-    """The page's paragraph texts, or none where no reader reads it."""
+    """The file's prose paragraphs: page paragraph texts, or freeform paragraphs."""
     page = page_of(path, rel=rel, source=source)
-    return [p.text for p in page.paragraphs if p.text] if isinstance(page, Page) else []
+    if isinstance(page, Page):
+        return [p.text for p in page.paragraphs if p.text]
+    return freeform_paragraphs(rel, source.text)
 
 
 def _lines(path: Path, rel: str, source: Source) -> list[str]:
-    """The file's prose split at line ends and sentence ends, each piece normalized."""
+    """The file's folded paragraphs split at sentence ends, each piece normalized."""
     page = page_of(path, rel=rel, source=source)
     if isinstance(page, Page):
-        lines = [
-            line
+        paragraphs = [
+            paragraph
             for p in page.paragraphs
             if p.text
             for fragment in p.comment.fragments
-            for line in _fragment_lines(fragment)
+            for paragraph in fragment_paragraphs(fragment)
         ]
     else:
-        lines = source.text.splitlines()
-    return [s for line in lines for s in _SENTENCE_END.split(_normal(line)) if s]
-
-
-def _fragment_lines(fragment: Fragment) -> list[str]:
-    """The fragment's prose cut wherever its raw text breaks a line.
-
-    `positions` maps each prose character to its raw one; where the two do not
-    line up the prose is returned whole.
-    """
-    text, at, raw = fragment.text, fragment.positions, fragment.raw_text
-    if len(at) != len(text):
-        return [text]
-    out, start, prev = [], 0, None
-    for i, ch in enumerate(text):
-        if ch.isspace():
-            continue
-        if prev is not None and "\n" in raw[at[prev] : at[i]]:
-            out.append(text[start:i])
-            start = i
-        prev = i
-    out.append(text[start:])
-    return out
-
-
-def _normal(text: str) -> str:
-    """`text` with every whitespace run collapsed to one space."""
-    return " ".join(text.split())
+        paragraphs = freeform_paragraphs(rel, source.text)
+    return prose_sentences(paragraphs)

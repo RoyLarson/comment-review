@@ -31,7 +31,6 @@ beside it.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
 from comment_review.commands.report import (
@@ -40,12 +39,13 @@ from comment_review.commands.report import (
     human_answers,
     print_report,
     refused,
+    save_next_batch,
 )
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
     load_value,
-    save_batch,
+    repo_root_of,
     save_proof,
 )
 
@@ -118,7 +118,7 @@ def main() -> int:
     # The proof names the tree its copies were gathered from, which is the one
     # their citations were written against, so a caller that passed it to
     # `gather` does not pass it again.
-    root = Path(args.repo) if args.repo else Path(str(proof.read_from.get("root", ".")))
+    root = repo_root_of(args.repo, (proof.read_from,)) or Path(".")
     out, result = handle(AnswersReturned(proof, answers, root, human))
     print_report(out)
     if result is None:
@@ -130,18 +130,6 @@ def main() -> int:
         f"{args.proof_out}: the master proof after turn {turn} --"
         f" {counted(result.proof.places)}"
     )
-    # Nothing carried forward is no batch rather than an empty one, as
-    # `collate` has it: a file holding `{}` would be handed to roles as a turn
-    # with nothing in it.
-    if args.batch_out and result.batch:
-        save_batch(Path(args.batch_out), result.batch)
-        sizes = ", ".join(
-            f"{role} {len(slots)}" for role, slots in sorted(result.batch.items())
-        )
-        print(f"{args.batch_out}: turn {turn + 1}'s batch -- {sizes}")
+    save_next_batch(args.batch_out, result.batch, turn + 1)
 
     return code_for(out)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

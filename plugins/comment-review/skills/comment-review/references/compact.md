@@ -16,7 +16,7 @@ and checkable sentence.
   began.
 - **The cap**, in lines.
 - **The style sheet.**
-- Your copy, your received binder, and the helper script.
+- `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].compact` plus `all`), your copy, your received binder, and the helper script (`<script>`).
 
 ## How you condense a paragraph
 
@@ -36,12 +36,13 @@ and checkable sentence.
 ## How you record it
 
 File one ruling at each place your copy deals you with `mark`, and mark no other place.
-`<script>` is the helper path your packet gives. Write each multi-line value to
-a file with your file-write tool and pass it as `@path`:
+`<python>` is the resolved Python path and `<script>` is the helper path your packet gives.
+Write each multi-line value to a file with your file-write tool and pass it as `'@path'`,
+single-quoted so PowerShell does not treat `@` as splatting:
 
 ```bash
-python <script> mark --edit-copy <copy> --repo <proof pages root> --address <address> --instruction patch \
-  --from @<file holding the paragraph> --to @<file holding the condensed text> --reason '<why>' \
+"<python>" "<script>" mark --edit-copy "<copy>" --repo "<proof pages root>" --address <address> --instruction patch \
+  --from '@<file holding the paragraph>' --to '@<file holding the condensed text>' --reason '<why>' \
   --cite <path>:<line>
 ```
 
@@ -49,7 +50,7 @@ When every review place in your received binder has a ruling, check the copy;
 exit 0 means it is ready:
 
 ```bash
-python <script> check --edit-copy <copy> --binder <binder> --repo <proof pages root>
+"<python>" "<script>" check --edit-copy "<copy>" --binder "<binder>" --repo "<proof pages root>"
 ```
 
 Exit 2 from `check` or `mark` means an input will not read: hand the copy back to the task agent
@@ -57,8 +58,8 @@ with the lines printed.
 
 | the paragraph | your instruction |
 |---|---|
-| condensed within the cap | `patch`, with `--from` the whole paragraph and `--to` the condensed text, each as `@path`, and `--cite` the code the paragraph describes |
-| a sentence that the rest already states | `drop`, with the sentence |
+| condensed within the cap | `patch`, with `--from` the whole paragraph and `--to` the condensed text, each as `'@path'`, and `--cite` the code the paragraph describes |
+| a sentence that the rest already states | `drop`, with `--drop '<sentence>'` (or `'@<file>'` when multi-line) |
 | held at length by what it must keep | `clean`, with a reason naming what holds it there, and `--cite` the code that needs it |
 | held at length by a question only the author can answer | `query`, below |
 
@@ -66,15 +67,15 @@ A paragraph that stays over the cap because every sentence is evidence is usuall
 code has no single owner for. Ask the author, naming the owner you can see:
 
 ```bash
-python <script> mark --edit-copy <copy> --repo <proof pages root> --address <address> --instruction query \
+"<python>" "<script>" mark --edit-copy "<copy>" --repo "<proof pages root>" --address <address> --instruction query \
   --shape human-review-necessary --attempted '<what you tried>' \
   --settles '<the answer that would settle it>' --reason '<the question>' --cite <path>:<line>
 ```
 
-A clause you find false is a finding for the author too; ask it the same way.
+A clause you find false is a question for the author too; ask it the same way.
 
 `check` then exits 5, which tells you your part is done; the task agent asks the author and
-hands you the answer. Withdraw the query with `mark --withdraw --address <address> --instruction
+hands you the answer. Withdraw the query with `mark --edit-copy "<copy>" --withdraw --address <address> --instruction
 query`, then file the ruling the answer settles.
 
 ## What you return

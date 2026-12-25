@@ -45,7 +45,12 @@ from typing import Any, ClassVar, Self, TypeGuard, TypeVar
 from comment_review import constants
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.reading.addresser import cue_of, folded
+from comment_review.desk.proof.wire import surrogate_problems
+from comment_review.reading.addresser import (
+    cue_of,
+    folded,
+    holds_carriage_return,
+)
 
 
 class Instruction(StrEnum):
@@ -275,6 +280,7 @@ class Mark:
         """
         address = as_text(data.get("address"))
         anchor = as_text(data.get("anchor"))
+        raw_text = as_text(data.get("raw_text"))
         reason = as_text(data.get("reason"))
         given = data.get("claim")
         claim: dict = dict(given) if isinstance(given, dict) else {}
@@ -283,10 +289,25 @@ class Mark:
         written = data.get("change")
         change = written if isinstance(written, str) else None
 
-        out: list[str] = []
+        out = surrogate_problems(
+            where,
+            (
+                ("address", address),
+                ("anchor", anchor),
+                ("raw_text", raw_text),
+                ("reason", reason),
+                ("change", change),
+                *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
+            ),
+        )
         if cls.substantive and not filled(address):
             out.append(
                 f"{where}: {cls.instruction} needs the `address`, copied from the row"
+            )
+        elif holds_carriage_return(address):
+            out.append(
+                f"{where}: {cls.instruction}'s address {address!r} holds a"
+                " carriage return"
             )
         elif cls.substantive and not _names_a_place(address):
             out.append(
@@ -312,7 +333,7 @@ class Mark:
             cls(
                 address=address,
                 anchor=anchor,
-                raw_text=as_text(data.get("raw_text")),
+                raw_text=raw_text,
                 reason=reason,
                 sources=checked(sources),
                 **own,
@@ -598,6 +619,8 @@ class MoveMark(Amendment):
         destination = claim.get(key)
         if not isinstance(destination, str):
             return []
+        if holds_carriage_return(destination):
+            return [f"{where}: `claim.{key}` {destination!r} holds a carriage return"]
         # Folded, not compared as typed: a destination differing from the origin
         # only in case or surrounding whitespace names the same paragraph on a
         # file system that ignores case.

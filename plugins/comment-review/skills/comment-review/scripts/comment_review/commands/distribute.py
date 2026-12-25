@@ -13,26 +13,18 @@ it back.
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
-from comment_review.desk.marks.rules import allowed
-from comment_review.desk.stages import ROLES
-from comment_review.flows.distribute import IncompatibleBinder, admit_binder, seed
-from comment_review.flows.proof_io import load_binder
-
-
-def _as_json(payload: dict) -> str:
-    """This command's one `json.dumps`, for every JSON it prints or writes.
-
-    !! Two outputs, one spelling. `--shape` prints and `--seed` writes a
-    file. Both are at the save end, which is where the
-    rule allows raw json -- what the rule does not allow is one command holding
-    two answers to *how does this command write JSON*, because that is where an
-    indent or an encoding drifts apart between outputs nobody compares.
-    """
-    return json.dumps(payload, indent=2)
+from comment_review.commands.report import refused
+from comment_review.flows.distribute import (
+    ROLES,
+    IncompatibleBinder,
+    admit_binder,
+    allowed,
+    seed,
+)
+from comment_review.flows.proof_io import format_json, load_binder, save_json
 
 
 def main() -> int:
@@ -63,7 +55,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.shape:
-        print(_as_json(allowed()))
+        print(format_json(allowed()))
         return 0
 
     if args.seed:
@@ -77,16 +69,14 @@ def main() -> int:
             return 2
         binder, problems = load_binder(Path(args.binder))
         if binder is None:
-            for line in problems:
-                print(line, file=sys.stderr)
-            return 2
+            return refused(problems)
         try:
             admit_binder(binder)
         except IncompatibleBinder as exc:
             print(str(exc), file=sys.stderr)
             return 2
         edit_copy = seed(binder, args.role)
-        Path(args.out).write_text(_as_json(edit_copy), encoding="utf-8", newline="")
+        save_json(Path(args.out), edit_copy)
         places = sum(len(sheet["marks"]) for sheet in edit_copy["sheets"])
         print(
             f"{args.out}: {places} places for {args.role} to rule on; "

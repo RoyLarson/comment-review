@@ -12,8 +12,9 @@ console face of them.
 tree and sets every stage's closed proof over it in topology order. `--only`
 is the author's partial approval, each accepted place named as
 `<stage>:<address>`, and nothing set anywhere else. `--out` then holds one
-draft per page a proof set, and `imprimatur.json`, the docstrings each page's
-proof let appear or disappear, which `prove_unchanged --imprimatur` reads.
+draft per page a proof set, and `imprimatur.json`, the `a` places (docstrings)
+and `f0` (approved interpreter-line changes) each page's proof admitted, which
+`prove_unchanged --imprimatur` reads.
 
 `--copy` takes a role's own edit_copy, for that role's own draft.
 
@@ -21,10 +22,10 @@ proof let appear or disappear, which `prove_unchanged --imprimatur` reads.
 `--from-docket` starts a run from such a docket, below the transcribe. They
 are the two ends of one flow, so naming both is refused.
 
-This file parses arguments, reads one file, prints, and with `--to-docket`
-writes the docket; the order of the chain this command exposes lives in
-`flows/revise.py`, and `flows/proof_setter.py` orders the per-page draft steps
-`revise.pull` calls into.
+This file parses arguments, loads its input through `flows.proof_io`, prints,
+and with `--to-docket` writes the docket; the order of the chain this command
+exposes lives in `flows/revise.py`, and `flows/proof_setter.py` orders the
+per-page draft steps `revise.pull` calls into.
 
 `--out` is the revise root: it holds only the pages the docket schedules, as
 drafted, and no other file -- the write phase copies only the files it
@@ -33,17 +34,14 @@ modifies. `pull` is what stage 7a reads, and its own `into.mkdir` requires
 """
 
 import argparse
-import json
 from pathlib import Path
 
 from comment_review import exceptions
 from comment_review.commands import report
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.docket.docket import Docket
-from comment_review.flows import revise, transcribe
+from comment_review.flows import proof_views, revise, transcribe
+from comment_review.flows.proof_io import load_copy, load_docket, save_json
 from comment_review.flows.stage import UnreadableInput, replay
-from comment_review.machine.json_object import object_of
-from comment_review.machine.repo import undraftable, write_raw
+from comment_review.flows.verify import parse_copy
 
 
 def main() -> int:
@@ -67,8 +65,8 @@ def main() -> int:
     source = ap.add_mutually_exclusive_group(required=True)
 
     # The flow's first step transcribes an `edit_copy` into a docket --
-    # `flows.transcribe.docket_of` -- so the input is the artifact the middle
-    # actually produces, and the docket is an internal value.
+    # `flows.transcribe.transcribe_copy` -- so the input is the artifact the
+    # middle actually produces, and the docket is an internal value.
     #
     source.add_argument(
         "--copy",
@@ -141,39 +139,19 @@ def main() -> int:
     # the stop path, which is what makes "nothing reads it" a fact the code
     # states rather than a comment a reader has to trust.
     out = None
+    docket_out = None
     if not args.to_docket:
         if not args.out:
             print("REFUSED: --out is required unless --to-docket stops the run")
             return 2
-        out = Path(args.out).resolve()
-
-        # !! `--out` must be disjoint from `--repo`, and the per-file guard
-        # cannot ask this. On an overlap a target lands inside `--out` by way of
-        # being the source file itself.
-        #
-        # !! The rule is `repo.undraftable`'s and is asked in two places. Asking
-        # it here as well is what keeps a bad `--out` an input error at exit 2
-        # rather than a refusal at exit 1.
-        #
-        # ! It also answers `--out` naming a regular file, with a reason at exit
-        # 2, as every other bad input here is answered.
-        #
-        # `--out` must not exist yet, and the check below is what refuses it:
-        # `pull` makes `--out` itself with `into.mkdir`, which raises
-        # `FileExistsError` on a directory that is already there -- even an
-        # empty one -- so this turns that into a named reason at exit 2 rather
-        # than a traceback out of `pull`. `undraftable` does not ask this: it
-        # refuses a non-directory or an overlap, and a pre-existing, disjoint
-        # `--out` passes it.
-        why = undraftable(out, repo)
-        if why:
-            print(f"REFUSED: --out {why} -- nothing written")
+        out, why = revise.validate_revise_out(Path(args.out), repo)
+        if out is None:
+            print(f"REFUSED: --out {why}")
             return 2
-        if out.exists():
-            print(
-                f"REFUSED: --out {out} already exists, and a revise is pulled"
-                " into a directory that does not exist yet -- nothing written"
-            )
+    else:
+        docket_out, why = revise.validate_docket_out(Path(args.to_docket), repo)
+        if docket_out is None:
+            print(f"REFUSED: --to-docket {why}")
             return 2
     if args.jacket:
         assert out is not None
@@ -191,39 +169,31 @@ def main() -> int:
         for line in lines:
             print(line)
         return 0
-    # !! The load is three steps and each fails for its own reason.
-    #
-    #     read_text     the file is missing, unreadable, undecodable
-    #     object_of     the text is not JSON, or is JSON that is not an object
-    #     deserialize   it is an object, and not the docket or copy named
-    #
-    # ! Both inputs take the same three steps; only the container differs. The
-    # noun in each message is the flag the caller passed, so a reason names the
-    # thing they handed over rather than an internal type.
+    # Each load runs through `flows.proof_io`, which reads strict UTF-8, decodes
+    # the JSON object, and (for a docket) deserializes the container. The noun
+    # names the flag the caller passed rather than an internal type.
     source = args.from_docket or args.copy
     noun = "DOCKET" if args.from_docket else "COPY"
-    try:
-        text = Path(source).read_text(encoding="utf-8")
-    except exceptions.READ_ERRORS as e:
-        print(f"CANNOT READ ({type(e).__name__}) -- nothing written")
-        return 2
-
-    loaded, why = object_of(text, noun.lower())
-    if why:
-        print(f"CANNOT READ THE {noun}: {why} -- nothing written")
-        return 2
-
+    transcription = None
     if args.from_docket:
-        held, problems = Docket.deserialize(source, loaded)
+        held, problems = load_docket(Path(source))
     else:
-        copy, problems = EditCopy.deserialize(source, loaded)
-        # The transcribe folds, so it can refuse. `docket_of` runs the Unit of
-        # Work over the copy's own places, so a mark whose row cannot read it
-        # against the page rolls the fold back and nothing is drafted. A
-        # console face prints the reasons rather than handing over a
+        loaded, problems = load_copy(Path(source))
+        if problems:
+            for line in problems:
+                print(f"CANNOT READ THE {noun}: {line} -- nothing written")
+            return 2
+        copy, problems = parse_copy(source, loaded)
+        # The transcribe folds, so it can refuse. `transcribe_copy` runs the
+        # Unit of Work over the copy's own places, so a mark whose row cannot
+        # read it against the page rolls the fold back and nothing is drafted.
+        # A console face prints the reasons rather than handing over a
         # traceback, the same way `AddressesMoved` is reported below.
         try:
-            held = transcribe.docket_of(copy, repo) if copy is not None else None
+            transcription = (
+                transcribe.transcribe_copy(copy, repo) if copy is not None else None
+            )
+            held = transcription.docket if transcription is not None else None
         # A page identity that will not admit is an input that cannot be read,
         # on stderr at 2 as every command reports one.
         except transcribe.CannotAdmit as unread:
@@ -238,18 +208,13 @@ def main() -> int:
             print(f"CANNOT READ THE {noun}: {line} -- nothing written")
         return 2
 
-    # !! The serialize is the container's and the dump is the command's: two-space
-    # JSON through `write_raw`, the same dump `flows.proof_io.save_proof` gives
-    # the master proof `commands/collate.py` saves. Raw JSON at the save and
-    # nowhere between.
-    #
-    # ! The same fork as the `--out` branch above, and its other side. `out` is
-    # None exactly when this branch is taken, so the pull below reaches it only
-    # where it is a real path -- which is why the two are written as one
-    # question asked twice rather than four independent flag tests.
+    # Serialize through the container and save through `flows.proof_io.save_json`.
+    # The same fork as the `--out` branch above: `out` is None exactly when
+    # `--to-docket` stopped the run, so the pull below runs only with a path.
     if out is None:
+        assert docket_out is not None
         try:
-            write_raw(Path(args.to_docket), json.dumps(held.serialize(), indent=2))
+            save_json(docket_out, held.serialize())
         except exceptions.READ_ERRORS as e:
             print(f"CANNOT WRITE ({type(e).__name__}) -- nothing written")
             return 2
@@ -281,6 +246,11 @@ def main() -> int:
         print(f"REFUSED at {stopped.step}: {where} -- {stopped.why}")
     if pulled.refusals:
         print(f"{len(pulled.refusals)} refusal(s) -- nothing drafted")
+        return 1
+    try:
+        proof_views.save_views(pulled.root, repo, held, transcription)
+    except OSError as err:
+        print(f"REFUSED: cannot write comparison views into {pulled.root}: {err}")
         return 1
     # !! LISTED FROM THE DOCKET'S OWN SCHEDULES, NOT FROM A `Drafted` LIST --
     # `pull` returns the assembled revise, not a per-page record of what it

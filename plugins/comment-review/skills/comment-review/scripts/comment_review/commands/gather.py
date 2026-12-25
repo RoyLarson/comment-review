@@ -6,13 +6,12 @@ flow's page step, and so must not find it here.
 """
 
 import argparse
-import io
-import json
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 
+from comment_review.commands.report import run_with_out
 from comment_review.flows.gather import Gathering, gather, not_gathered
+from comment_review.flows.proof_io import format_json
 from comment_review.reading.readers import supported_definitions
 
 
@@ -68,14 +67,7 @@ def main() -> int:
     # the worktree" -- and the JSON binder is what the stage-5 collator reads, so
     # the only documented route to it was unrunnable there.
     # Written only on exit 0, so a refusal leaves no file for a later stage.
-    if args.out:
-        printed = io.StringIO()
-        with redirect_stdout(printed):
-            code = _report(args)
-        if code == 0:
-            Path(args.out).write_text(printed.getvalue(), encoding="utf-8", newline="")
-        return code
-    return _report(args)
+    return run_with_out(args.out, lambda: _report(args))
 
 
 def _report(args: argparse.Namespace) -> int:
@@ -112,7 +104,7 @@ def _report(args: argparse.Namespace) -> int:
     # the read flow's save end, and one of two places a binder becomes text,
     # with `flows/stage.py`.
     wire = got.binder.serialize()
-    print(json.dumps(wire, indent=1, default=str))
+    print(format_json(wire, indent=1, default=str))
     # Stage 2 sizes a role's dispatches from this count of the places carried.
     places = sum(len(page["rows"]) for page in wire["pages"])
     print(f"GATHERED -- {places} places on {len(wire['pages'])} pages", file=sys.stderr)
@@ -140,8 +132,13 @@ def _passed_over(got: Gathering) -> None:
         print(line, file=sys.stderr)
     if got.unread:
         print("NOT CHECKED -- these are gaps, not passes:", file=sys.stderr)
-        for u in got.unread:
-            print(f"    {u}", file=sys.stderr)
+        _first_twenty(got.unread)
+    if got.no_harvester:
+        print(
+            f"NO HARVESTER -- {len(got.no_harvester)} file(s) have no name harvester:",
+            file=sys.stderr,
+        )
+        _first_twenty(got.no_harvester)
     if got.freeform:
         print(
             f"FREEFORM -- {len(got.freeform)} file(s) have no reader; the binder"

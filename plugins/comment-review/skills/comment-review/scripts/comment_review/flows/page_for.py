@@ -37,6 +37,7 @@ def page_of(
         rel=rel,
         sha=acquired.sha,
         reading=context,
+        newline=acquired.newline,
     )
     if isinstance(page, ReadFailure):
         return LocatedReadFailure(

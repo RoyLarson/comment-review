@@ -2,8 +2,12 @@
 
 from pathlib import Path
 
-from comment_review import constants
-from comment_review.machine.repo import Source, read_source
+from comment_review.machine.repo import (
+    Source,
+    line_ending_of,
+    read_source_checked,
+    sha_of,
+)
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
 
 
@@ -25,19 +29,35 @@ def _acquire_failure(error: OSError) -> ReadFailure:
     return ReadFailure((ReadDiagnostic(ReadStage.ACQUIRE, "io-error", message),))
 
 
-def _without_lone_cr(source: Source) -> Source | ReadFailure:
-    """The source, or a decode failure when it holds a lone CR."""
-    if not constants.holds_lone_cr(source.text):
-        return source
-    message = "the text holds a CR that no LF follows"
-    return ReadFailure((ReadDiagnostic(ReadStage.DECODE, "lone-cr", message),))
+def _refusal_failure(refusal: str) -> ReadFailure:
+    """Turn a line-ending refusal code into a decode failure."""
+    if refusal == "lone-cr":
+        message = "the text holds a CR that no LF follows"
+        return ReadFailure((ReadDiagnostic(ReadStage.DECODE, "lone-cr", message),))
+    message = (
+        "the text mixes CRLF and LF and git applies no eol conversion to this path"
+    )
+    return ReadFailure(
+        (ReadDiagnostic(ReadStage.DECODE, "mixed-line-endings", message),)
+    )
+
+
+def source_from_text(text: str, path: Path | None = None) -> Source | ReadFailure:
+    """Identify `text` with its decided line ending, or report a decode failure."""
+    ending, refusal = line_ending_of(text, path)
+    if ending is None:
+        return _refusal_failure(refusal or "mixed-line-endings")
+    return Source(text, sha_of(text), ending)
 
 
 def source_of(path: Path) -> Source | ReadFailure:
     """Read a filesystem source or report an expected acquisition/decode failure."""
     try:
-        return _without_lone_cr(read_source(path))
+        source, refusal = read_source_checked(path)
     except UnicodeDecodeError as error:
         return _decode_failure(error)
     except OSError as error:
         return _acquire_failure(error)
+    if refusal is not None:
+        return _refusal_failure(refusal)
+    return source

@@ -2,6 +2,8 @@
 
 from typing import NotRequired, TypedDict, cast
 
+from comment_review.desk.proof.wire import surrogate_problems
+
 REQUIRED = ("cite", "verbatim")
 OPTIONAL = ("ran",)
 
@@ -40,6 +42,11 @@ def entry_problems(
         value = source.get(key)
         if not isinstance(value, str) or not value.strip():
             out.append(f"{where} needs `{key}`")
+        else:
+            out += surrogate_problems(where, ((key, value),))
+    out += surrogate_problems(
+        where, ((key, source.get(key)) for key in OPTIONAL if key in source)
+    )
     return out
 
 

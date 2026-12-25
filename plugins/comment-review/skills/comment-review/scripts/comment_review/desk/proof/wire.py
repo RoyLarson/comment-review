@@ -2,6 +2,9 @@
 
     _wire_fields(cls)       the field names on the wire, in the class's order
     _written(cls, values)   `values` as the wire dict, refusing a wrong key set
+    surrogate_problems(where, fields)
+                            one message per string field holding an unpaired
+                            UTF-16 surrogate
 
 !! THE WIRE STAYS DICTS. Each parse has `desk.proof.mark.read_mark`'s own
 contract -- `(T, [])` or `(None, [one message per broken rule])` -- so a caller holds a
@@ -31,7 +34,10 @@ flow CARRIES between its load and its save; a seed is emitted AT a save --
 is handed -- so the dict is where that ruling puts it.
 """
 
+from collections.abc import Iterable
 from dataclasses import fields
+
+from comment_review import constants
 
 
 def _wire_fields(cls) -> list[str]:
@@ -75,3 +81,13 @@ def _written(cls, values: dict) -> dict:
             f"which is not {cls.__name__}'s wire fields {sorted(declared)}"
         )
     return {name: values[name] for name in declared}
+
+
+def surrogate_problems(where: str, fields: Iterable[tuple[str, object]]) -> list[str]:
+    """One message per named string field holding an unpaired UTF-16 surrogate."""
+    return [
+        f"{where}: `{name}` holds a lone UTF-16 surrogate and cannot be"
+        " encoded as UTF-8"
+        for name, value in fields
+        if isinstance(value, str) and constants.holds_surrogate(value)
+    ]

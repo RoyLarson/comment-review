@@ -19,6 +19,7 @@ You file every mark yourself, in your one copy, with the `mark` command.
 
 Your packet gives you:
 
+- `PYTHON` -- the resolved Python 3.11 or newer executable path, written `<python>` in the commands below.
 - `BRIEF` -- this file.
 - `VOCABULARY` -- the vocabulary file. Read the `[definitions]` entries whose keys are listed
   under your role in `[roles]`, plus the `all` list.
@@ -34,6 +35,7 @@ Your packet gives you:
   in the mark it bears on.
 - `STYLE SHEET` -- this repo's documentation templates and conventions.
 - `LANGUAGE SERVERS` -- which languages answered the task agent's probe.
+- `CODEGRAPH` -- whether a CodeGraph tool answered the task agent's probe and a `.codegraph/` index exists.
 - `FREEFORM DIR` -- your own directory for freeform work and every scratch file you write.
 - `FREEFORM SHEET` -- the path of `references/freeform.md`, given when your binder lists a
   freeform file.
@@ -41,7 +43,7 @@ Your packet gives you:
 Read the binder and the copy from their paths. When your edit copy is missing from the packet,
 say so and stop.
 
-Every command below runs `<skill>/scripts/comment-review.py` from the repo root.
+Every command below runs `"<python>"` and `"<skill>/scripts/comment-review.py"` from the repo root.
 
 ## How you work
 
@@ -53,19 +55,15 @@ Every command below runs `<skill>/scripts/comment-review.py` from the repo root.
 3. **Settle each claim by evidence.** Grep, read the definition and its callers, run the worked
    example. Where your tools include LSP and the packet says a server answered for that
    language, use `goToDefinition`, `findReferences`, `workspaceSymbol` and `hover`;
-   `findReferences` settles a claim like "the only caller". A server gives you facts; the
-   ruling is still yours. A claim you could settle neither by a server nor by grep takes a
-   `query` of shape `unable-to-determine`.
+   `findReferences` settles a claim like "the only caller". Where `CODEGRAPH` is available, you
+   may use CodeGraph (`codegraph_explore` or `codegraph explore`) to locate a `move`
+   destination or an `add` anchor -- still open and read the target code before filing -- and
+   treat any CodeGraph no-caller or zero-reference result as a lead that you confirm with `grep`
+   before filing, since type-annotation-only or dynamic references can read as having no caller
+   in the call graph. A tool gives you facts; the ruling is still yours. A claim you could
+   settle by none of these takes a `query` of shape `unable-to-determine`.
 4. **File the ruling with `mark`**, below.
-5. **Check the copy** before you return it.
-
-To read a paragraph as your marks would leave it, pull your own draft:
-
-```bash
-python <skill>/scripts/comment-review.py proof --copy <EDIT COPY> --repo <REPO ROOT> --out <a new directory>
-```
-
-It sets each page your marks change into that directory, which is yours to read and discard.
+5. **Check and proof the copy** before you return it; see *Before you return: run the check*.
 
 ### Reading a paragraph
 
@@ -103,7 +101,7 @@ Each series is counted by its own addresser, so ask for an address by the line o
 belongs to:
 
 ```bash
-python <skill>/scripts/comment-review.py addresses find --repo <REPO ROOT> --file <path> --line LINE --series a|b|c|f
+"<python>" "<skill>/scripts/comment-review.py" addresses find --repo "<REPO ROOT>" --file "<path>" --line LINE --series a|b|c|f
 ```
 
 It prints one line per place: its address and its anchor. Your binder holds only the places
@@ -153,7 +151,7 @@ as they are, and sets the five fields that are yours:
 | --- | --- |
 | `instruction` | one of the seven; `null` until you rule |
 | `claim` | an object whose keys your instruction sets -- the table below. The key naming the existing sentence is checked against `raw_text` |
-| `reason` | what you derived from the sources, and why the claim is wrong -- one statement |
+| `reason` | what you derived from the sources, and why the claim is wrong -- one sentence |
 | `sources` | one `{ "cite": "file:line", "verbatim": "the text at it", "ran": "the command" }` per place you examined |
 | `change` | the paragraph as it reads with this one ruling applied, as raw text, with its indentation and comment markers as they sit on disk |
 
@@ -162,7 +160,7 @@ as they are, and sets the five fields that are yours:
 One invocation per ruling:
 
 ```bash
-python <skill>/scripts/comment-review.py mark --edit-copy <EDIT COPY> --repo <REPO ROOT> \
+"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<REPO ROOT>" \
   --address <the slot's address> --instruction correct \
   --false 'the clause as it stands' --true 'the clause as it should read' \
   --reason 'what you derived, and why the claim is wrong' \
@@ -190,7 +188,7 @@ python <skill>/scripts/comment-review.py mark --edit-copy <EDIT COPY> --repo <RE
 
 `mark` refuses what the fold would refuse in the ruling itself, such as a `--verbatim` its cite
 does not hold or an address that names no place, writes nothing when it does, and says why.
-`mark --withdraw --address <address> --instruction <instruction>` takes back that one
+`mark --edit-copy "<EDIT COPY>" --withdraw --address <address> --instruction <instruction>` takes back that one
 ruling from your copy; your other rulings at the address stay. Where you placed two of
 that instruction there, add `--quote` with the clause the one you mean quotes, or its
 change for an `add` or a `move`. Every review place in your received binder still
@@ -286,7 +284,7 @@ snippet that leaves, appearing in the origin exactly once, and `--raw-text` is t
 paragraph as it will read:
 
 ```bash
-python <skill>/scripts/comment-review.py mark --edit-copy <EDIT COPY> --repo <REPO ROOT> \
+"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<REPO ROOT>" \
   --address <the origin> --instruction move --from <the origin> --to <the destination> \
   --change '@<FREEFORM DIR>/snippet.txt' --raw-text '@<FREEFORM DIR>/destination.txt' \
   --reason 'why it belongs there' --cite path:line
@@ -315,7 +313,7 @@ you examined and one of three shapes, keyed on who resolves it:
   fixes its subject, and say in `reason`, in your role file's own terms, what about that
   subject your remit leaves out.
 - `unable-to-determine` -- you looked and the evidence does not decide it.
-- `human-review-necessary` -- the statements or the code contradict each other and only the
+- `human-review-necessary` -- the sentences or the code contradict each other and only the
   author's intent decides it. The task agent asks the author and hands you the answer.
 
 ## Checking claims
@@ -347,7 +345,7 @@ Where the style sheet says the repo keeps code concerns outside its comments, `a
 only for the ruling that makes the paragraph true of the code; the copy chief reports the
 concern to the author.
 
-A TODO reads as one statement, next to the whole of its subject. A concern about one line goes
+A TODO reads as one sentence, next to the whole of its subject. A concern about one line goes
 in that line's margin. A concern that spans lines or subjects goes in the comment above them,
 where one reading covers all of it:
 
@@ -367,7 +365,10 @@ Once the code changes, the TODO is a claim the next review checks like any other
 | the comments describe several business cases | the function should be split |
 
 The four roles read the same code from different scopes and can rule differently on one
-sentence. Mark what your role sees; the copy chief rules on the rest.
+sentence. Mark what your role sees; the copy chief rules on the rest. When several roles raise
+the same code concern at one place, the task agent asks the author once and records one
+`[[answer]]` at that place; each asking role replaces its `query` from that answer, and the
+copy chief composes any resulting prose and `TODO:` comment across roles at stage 5.
 
 ## A freeform file
 
@@ -394,10 +395,13 @@ are refused, and the slot comes back to you.
 - **An `escalation`** asks whether your finding still stands. Answer with a `reason` and one
   of: `hold` keeps your mark, `withdraw` takes it back, or `correct` or `patch` replaces its
   text with `change`, the whole updated paragraph as raw text.
-- **A `composition`** asks whether the slot's `raw_text` is right. Answer `clean`, `query`,
-  `correct` or `patch`, each with a `reason`. `correct` and `patch` carry `change`, the whole
-  updated paragraph as raw text, and no `claim` keys; they and `clean` owe a source. A `query`
-  takes the `claim` keys it takes in your copy and one of the three shapes.
+- **A `composition`** asks whether the slot's `raw_text` is right. Compare `raw_text` against
+  the place's `base` and `sides` in the master proof (a three-way `diff3` view of base, each
+  role's side, and the composed text) to catch doubled words, broken pointers, or dropped
+  qualifiers where two roles' edits met. Answer `clean`, `query`, `correct` or `patch`, each
+  with a `reason`. `correct` and `patch` carry `change`, the whole updated paragraph as raw
+  text, and no `claim` keys; they and `clean` owe a source. A `query` takes the `claim` keys
+  it takes in your copy and one of the three shapes.
 - **At an `add`'s empty place**, where the add is another role's, the slot's text is the add's.
   Your `clean` agrees; an `outside-my-role` or `unable-to-determine` query abstains.
 - **A `placement`** asks whether a move's paragraph belongs at its destination. Its slot
@@ -419,21 +423,39 @@ are refused, and the slot comes back to you.
 Check your copy from the repo root:
 
 ```bash
-python <skill>/scripts/comment-review.py check --edit-copy <EDIT COPY> --binder <BINDER> --repo <REPO ROOT>
+"<python>" "<skill>/scripts/comment-review.py" check --edit-copy "<EDIT COPY>" --binder "<BINDER>" --repo "<REPO ROOT>"
 ```
 
 It names every slot still `null`, every mark that will not read, every `claim` quoting a
 sentence outside its paragraph, and every cite whose line does not match. Fix the copy and run
-it again until it exits 0. Exit 5 means only human input is pending: a
-`human-review-necessary` query or approval of a change to the file's matter. Hand the copy
-back so the task agent can ask the author. Exit 2 from `check` or `mark` means an input will not
-read, and no mark corrects it: hand the copy back to the task agent with the lines printed,
-and mark nothing more.
+it again until it exits 0 or 5. Exit 2 from `check` or `mark` means an input will not read, and
+no mark corrects it: hand the copy back to the task agent with the lines printed, and mark
+nothing more.
+
+Whenever your marks change any page (on exit 0, or on exit 5 while human queries are pending),
+pull and read your own proof before returning:
+
+```bash
+"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<REPO ROOT>" --out "<FREEFORM DIR>/proof"
+```
+
+Use a fresh directory under `FREEFORM DIR` (for example `<FREEFORM DIR>/proof`, removing the
+temporary proof directory before returning or picking a fresh name if re-pulling). Read
+`<path>.diff` (every changed paragraph's diff against its base, plus any pending human
+queries) and, when two or more marks compose on one paragraph, `<path>.diff3` (base, each
+mark's side, and the composed paragraph) alongside the set page. Check for misplaced delimiter or
+quote boundaries, doubled or orphaned words, broken pointers, or spacing slips at `drop`
+boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a fresh
+`proof --copy` until the comparison views read right before returning the copy.
+
+Exit 5 means human input is pending: a `human-review-necessary` query or approval of a change
+to the file's matter. After checking and inspecting your proof views whenever your marks change
+any page, hand the copy back so the task agent can ask the author.
 
 For a batch's answers:
 
 ```bash
-python <skill>/scripts/comment-review.py check --answers <ANSWERS> --sent <BATCH> --role <your role> --repo <REPO ROOT>
+"<python>" "<skill>/scripts/comment-review.py" check --answers "<ANSWERS>" --sent "<BATCH>" --role <your role> --repo "<REPO ROOT>"
 ```
 
 `check --edit-copy` and `check --answers` read their cites against `REPO ROOT`, as `mark` does.
@@ -441,7 +463,8 @@ python <skill>/scripts/comment-review.py check --answers <ANSWERS> --sent <BATCH
 slot's question. Run it until it exits 0 or 5.
 
 **When the task agent hands you the author's answer to your query** -- an `[[answer]]` section
-naming your role, the place or move `at`, your question and the answer -- replace that query
-with the ruling the answer settles. In a copy, run
-`mark --withdraw --address <at> --instruction query` and file the ruling the answer settles;
-in a batch, rewrite your answer at that slot. Then run the check again.
+at the place or move `at` naming your role and question (or naming `copy-chief` or another
+asking role when a code concern at `at` was collapsed across roles) and the answer -- replace
+that query with the ruling the answer settles. In a copy, run
+`mark --edit-copy "<EDIT COPY>" --withdraw --address <at> --instruction query` and file the ruling the answer settles;
+in a batch, rewrite your answer at that slot. Then run the check and proof steps again.

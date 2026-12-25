@@ -43,6 +43,7 @@ from comment_review.reading.addresser import (
     DECLARED,
     GAP,
     LEAD,
+    NO_ANCHOR,
     ON,
     Cues,
     address_for,
@@ -62,7 +63,7 @@ from comment_review.reading.series import Kind, Series
 
 @dataclass
 class Page:
-    """ONE FILE: its paragraphs in order, among the code they sit with.
+    r"""ONE FILE: its paragraphs in order, among the code they sit with.
 
     It carries what it was built from -- the text, the cues and the path.
     A consumer that needed one of them would otherwise re-derive it from the
@@ -91,6 +92,8 @@ class Page:
         leading: the space below a place, keyed by the place it FOLLOWS --
             `f0 -> d0`. An absent key means nothing blank follows that place,
             which is what most boundaries do.
+        newline: the single line ending decided for the file (`"\\r\\n"` or
+            `"\\n"`), received from the read and never inferred here.
     """
 
     path: str
@@ -101,6 +104,7 @@ class Page:
     reading: ReadingContext
     read: SourceRead
     leading: dict[str, str] = dataclass_field(default_factory=dict)
+    newline: str = "\n"
 
     def __iter__(self):
         """Down the page, in order."""
@@ -628,6 +632,9 @@ def tie_leading(paragraphs: list[Paragraph], cues: Cues) -> dict[str, str]:
         (b for b in paragraphs if b.original_start and b.kind != Kind.LEADING),
         key=lambda b: b.original_start or 0,
     )
+    ended_at = {
+        b.address.split("@")[-1]: b.original_end or 0 for b in set_places if b.address
+    }
     # !! THE HEAD OF THE FILE IS A PLACE, NOT AN ABSENCE: `cue` emits `f0` at
     # the MODULE on EVERY file, filled or not.
     head = cues.reading[0] if cues.reading else ""
@@ -643,10 +650,85 @@ def tie_leading(paragraphs: list[Paragraph], cues: Cues) -> dict[str, str]:
         before = "" if held_head else head
         for other in set_places:
             if (other.original_end or 0) >= start:
-                break
-            before = other.address.split("@")[-1]
+                continue
+            if not before or (other.original_end or 0) >= (ended_at.get(before, -1)):
+                before = other.address.split("@")[-1]
         edges[before] = b.symbol
     return edges
+
+
+def _coalesce_split_comments(paragraphs: list[Paragraph]) -> list[Paragraph]:
+    """Merge comment runs in one `b` gap when only docstrings and leading split them.
+
+    A docstring inside a declaration emits no `b` trigger, so comments directly
+    above and below it attach to the same `b` address. Combining them into one
+    spanning `Paragraph` lets `held_twice` keep refusing genuine duplicate
+    paragraphs while `fill_the_gaps` cuts the `b` to its non-contiguous free
+    lines.
+    """
+    by_address: dict[str, list[Paragraph]] = {}
+    for b in paragraphs:
+        if (
+            b.kind == Kind.COMMENT
+            and b.address
+            and cue_of(b.address).series == GAP
+            and b.original_start is not None
+            and b.original_end is not None
+        ):
+            by_address.setdefault(b.address, []).append(b)
+    if not any(len(group) > 1 for group in by_address.values()):
+        return paragraphs
+    doc_lines = {
+        n
+        for p in paragraphs
+        if p.kind == Kind.DOCSTRING
+        and p.original_start is not None
+        and p.original_end is not None
+        for n in range(p.original_start, p.original_end + 1)
+    }
+    separator_lines = doc_lines | {
+        n
+        for p in paragraphs
+        if p.kind == Kind.LEADING
+        and p.original_start is not None
+        and p.original_end is not None
+        for n in range(p.original_start, p.original_end + 1)
+    }
+    dropped: set[int] = set()
+    for group in by_address.values():
+        if len(group) < 2:
+            continue
+        ordered = sorted(
+            group, key=lambda p: (p.original_start or 0, p.original_end or 0)
+        )
+        can_merge = True
+        for prev, nxt in pairwise(ordered):
+            assert prev.original_end is not None and nxt.original_start is not None
+            if prev.original_end >= nxt.original_start:
+                can_merge = False
+                break
+            between = range(prev.original_end + 1, nxt.original_start)
+            if not any(n in doc_lines for n in between) or not all(
+                n in separator_lines for n in between
+            ):
+                can_merge = False
+                break
+        if not can_merge:
+            continue
+        first = ordered[0]
+        first.start = min(p.start for p in ordered)
+        first.end = max(p.end for p in ordered)
+        first.original_start = min(
+            p.original_start for p in ordered if p.original_start is not None
+        )
+        first.original_end = max(
+            p.original_end for p in ordered if p.original_end is not None
+        )
+        for other in ordered[1:]:
+            dropped.add(id(other))
+    if not dropped:
+        return paragraphs
+    return [b for b in paragraphs if id(b) not in dropped]
 
 
 def held_twice(paragraphs: list[Paragraph]) -> ReadFailure | None:
@@ -694,6 +776,7 @@ def page_for(
     *,
     sha: str,
     reading: ReadingContext,
+    newline: str = "\n",
     registry: LanguageRegistry = INSTALLED_REGISTRY,
 ) -> Page | ReadFailure:
     """Build one file's `Page`, or the `ReadFailure` that stopped it.
@@ -705,7 +788,7 @@ def page_for(
     where a docstring shared its line with code; `sha` is stored as given, so it
     is of the source before that break.
     """
-    result = read_source(path, text, registry=registry)
+    result = read_source(path, text, registry=registry, newline=newline)
     if isinstance(result, ReadFailure):
         return result
     # The read may have broken a docstring's shared line; the page is that text.
@@ -770,13 +853,14 @@ def page_for(
     for empty in empty_paragraphs:
         empty.address = address_for(here, empty.address)
         got.append(empty)
+    got = _coalesce_split_comments(got)
     shared = held_twice(got)
     if shared is not None:
         return shared
     for b in got:
         place_name = b.address.split("@")[-1]
         b.anchor_line = cues.anchor_line(place_name) if place_name else None
-        b.anchor_num = cues.anchor_num(place_name) if place_name else 0
+        b.anchor_num = cues.anchor_num(place_name) if place_name else NO_ANCHOR
     fill_the_gaps(text, got, cues)
     edges = tie_leading(got, cues)
 
@@ -792,6 +876,7 @@ def page_for(
         cues=cues,
         read=result,
         leading=edges,
+        newline=newline,
     )
 
 

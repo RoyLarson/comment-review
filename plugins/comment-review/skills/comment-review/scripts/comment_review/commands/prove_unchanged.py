@@ -1,9 +1,7 @@
 """The `prove_unchanged` command: its argument parsing and its exit code.
 
-The work is `flows.prove_unchanged`; this is only the console face of it.
-
-!! A MODULE DOES ONE JOB AND HAS NO CLI; A FLOW CALLS MODULES;
-A COMMAND EXPOSES A FLOW. Ruled 2026-08-24 -- `decision-log.md Process: #12`.
+The work is `flows.prove_unchanged`; this module parses arguments and prints
+its report.
 """
 
 import argparse
@@ -29,12 +27,14 @@ def main() -> int:
         help="the `--out` `proof` wrote, holding each draft at its repo path",
     )
     ap.add_argument("--repo", default=".", help="repo root, holding the originals")
-    # Optional, and its absence approves no docstring: a page without it may
-    # still change a docstring's text, never whether one is there.
+    # Optional, and its absence approves no docstring presence or interpreter-line
+    # change: a page without it may still change a docstring's text, never
+    # whether one or the interpreter line is there.
     ap.add_argument(
         "--imprimatur",
-        help="the imprimatur.json `proof` wrote beside the drafts -- the"
-        " docstrings each page was approved to add or remove",
+        help="the imprimatur.json `proof` wrote beside the drafts -- the `a`"
+        " places (docstrings) and `f0` (approved interpreter-line changes) each"
+        " page was approved to alter",
     )
     args = ap.parse_args()
 

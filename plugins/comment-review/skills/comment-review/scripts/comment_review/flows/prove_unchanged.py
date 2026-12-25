@@ -4,8 +4,9 @@ The original is the file as the working tree holds it, and the draft is the
 file at the same repo path under the drafts root. Neither side is read from
 git, so the work being proven need not be committed.
 
-A docstring may appear or disappear only at an `a` place the imprimatur
-`proof` wrote names for that page, which is what stage 7a's proof allowed.
+A docstring may appear or disappear only at an `a` place, and an interpreter
+line may change only at `f0`, when the imprimatur `proof` wrote names that
+place for that page, which is what stage 7a's proof allowed.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -18,6 +19,8 @@ from comment_review.flows.proof_setter import documented_line
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
+from comment_review.machine.repo import ending_name
+from comment_review.reading.addresser import COVERS
 from comment_review.reading.diagnostics import ReadFailure
 from comment_review.reading.language import INSTALLED_REGISTRY
 from comment_review.reading.proof import UNIDENTIFIED_OWNER
@@ -41,6 +44,8 @@ def _documented(
     """
     pairs = []
     for cue in sorted(cues):
+        if cue == f"{COVERS}0":
+            continue
         was, now = documented_line(before, cue), documented_line(after, cue)
         if was is None or now is None:
             return None
@@ -62,15 +67,15 @@ def run(
             the originals.
         drafts: the root holding each draft at its repo path.
         paths: the pages and freeform files to prove, in the repository.
-        approved: repo path -> the cues of the `a` places whose docstrings
-            may appear or disappear, as `flows.imprimatur` records them. A
-            page it does not name may change no docstring's presence.
+        approved: repo path -> the cues of the `a` places (docstrings) and `f0`
+            (approved interpreter-line changes) admitted by `flows.imprimatur`.
+            A page it does not name may change none.
     """
     repo = repo.resolve()
     messages: list[str] = []
     failures = freeform = 0
     for raw in paths:
-        target = raw.resolve()
+        target = (raw if raw.is_absolute() else repo / raw).resolve()
         try:
             rel = target.relative_to(repo).as_posix()
         except ValueError:
@@ -110,9 +115,15 @@ def run(
             continue
         assert isinstance(page_b, Page) and isinstance(page_a, Page)
         proof = page_b.read.proof
-        documented = _documented(page_b, page_a, approved.get(rel, ()))
+        cues = approved.get(rel, ())
+        allow_interpreter_change = f"{COVERS}0" in cues
+        documented = _documented(page_b, page_a, cues)
         result = (
-            page_b.read.preserved(page_a.read, documented=documented)
+            page_b.read.preserved(
+                page_a.read,
+                documented=documented,
+                allow_interpreter_change=allow_interpreter_change,
+            )
             if proof == page_a.read.proof and documented is not None
             else None
         )
@@ -129,7 +140,15 @@ def run(
             messages.append(f"FAIL      {rel}: proof kind changed")
             failures += 1
         elif result.unchanged:
-            messages.append(f"PROVEN    {rel}: reads the same ({proof})")
+            has_break_after = "\n" in after.text or "\r" in after.text
+            if has_break_after and after.newline != before.newline:
+                messages.append(
+                    f"FAIL      {rel}: line endings changed"
+                    f" ({ending_name(before.newline)} -> {ending_name(after.newline)})"
+                )
+                failures += 1
+            else:
+                messages.append(f"PROVEN    {rel}: reads the same ({proof})")
         elif result.unprovable:
             messages.append(
                 f"UNPROVABLE {rel}: prose could not be separated from code"

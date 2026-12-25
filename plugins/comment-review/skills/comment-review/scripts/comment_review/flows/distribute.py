@@ -38,16 +38,21 @@ checks the half that needs no page.
 """
 
 from dataclasses import replace
+from pathlib import Path
 
 from comment_review.binder.addresses import handed
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import RedactedPage
+from comment_review.desk.marks.rules import allowed as allowed
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import BlankMark
+from comment_review.desk.proof.mark import BlankMark, DropMark
 from comment_review.desk.proof.sheet import Sheet
+from comment_review.desk.stages import ROLES as ROLES
 from comment_review.desk.stages import Stage, deals
 from comment_review.exceptions import Refused
 from comment_review.flows.reading_context import admit_pages
+from comment_review.reading.paragraph import Paragraph
+from comment_review.reading.series import Kind
 
 
 class IncompatibleBinder(Refused):
@@ -105,10 +110,12 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
         edit_copy was gathered from. Each entry in `sheets` carries one page's `path`
         and `sha`, plus its `marks` -- one per row on that page, holding the
         `address`, `anchor` and `raw_text` copied from the row, and
-        `instruction: None` for the role to fill. ! THE SLOT IS BUILT BY
-        `desk.proof.mark.BlankMark`, from its own field names, so a renamed
-        field breaks there rather than leaving this module writing the old
-        key.
+        `instruction: None` for the role to fill -- except a comment or
+        docstring whose prose is empty, which receives a seeded `drop` mark
+        when the stage admits `drop` (or names no `admits`). ! THE SLOT IS
+        BUILT BY `desk.proof.mark.BlankMark` or `desk.proof.mark.DropMark`,
+        from their own field names, so a renamed field breaks there rather
+        than leaving this module writing the old key.
 
     !! ABSENT IS REFUSED AT THE BOUNDARY, AND WAS DEFAULTED TO `{}` UNTIL
     2026-08-28. `bind` refuses a binder that cannot say which root it read; this
@@ -164,7 +171,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
                 sha=page.sha,
                 reading=page.reading,
                 marks=[
-                    BlankMark(b.address, b.anchor, b.raw_text).serialize()
+                    _seeded_slot(b, stage)
                     for b in handed(page.paragraphs)
                     if stage is None or deals(stage, b)
                 ],
@@ -172,3 +179,40 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
             for page in binder.pages
         ],
     )
+
+
+def _seeded_slot(paragraph: Paragraph, stage: Stage | None) -> dict:
+    """A blank slot, or a seeded `drop` for an empty comment or docstring."""
+    admits_drop = (
+        stage is None or not stage.admits or str(DropMark.instruction) in stage.admits
+    )
+    if (
+        admits_drop
+        and not Kind.holds_no_prose(paragraph.kind)
+        and paragraph.raw_text.strip()
+        and not paragraph.text
+        and paragraph.original_start is not None
+    ):
+        line_offset, verbatim = next(
+            (i, line.strip())
+            for i, line in enumerate(paragraph.raw_lines)
+            if line.strip()
+        )
+        cite_path = Path(paragraph.path).as_posix()
+        return DropMark(
+            address=paragraph.address,
+            anchor=paragraph.anchor,
+            raw_text=paragraph.raw_text,
+            reason=f"empty {paragraph.kind} holds no prose",
+            sources=(
+                {
+                    "cite": f"{cite_path}:{paragraph.original_start + line_offset}",
+                    "verbatim": verbatim,
+                },
+            ),
+            drop=paragraph.raw_text.strip(),
+            change="",
+        ).serialize()
+    return BlankMark(
+        paragraph.address, paragraph.anchor, paragraph.raw_text
+    ).serialize()

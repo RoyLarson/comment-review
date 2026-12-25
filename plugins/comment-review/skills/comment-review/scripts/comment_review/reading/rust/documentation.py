@@ -148,6 +148,7 @@ class _Assigner:
         self.runs = _runs(scan.tokens, self.coordinates)
         self.forms = [run.written for run in self.runs]
         self.links: dict[int, int | None] = {}
+        self.owned: set[int | None] = set()
         self.warnings: list[DetachedDocumentation] = []
         # The runs of doc comment that rustc rejects: an outer doc with no
         # item after it, and an inner doc not first in its scope.
@@ -286,11 +287,12 @@ class _Assigner:
         outer doc run since `before` rejects it too.
         """
         since = self.code[before].span.end if before >= 0 else 0
-        if any(
-            run.written is RustSectionForm.OUTER_DOC and run.span.start >= since
-            for run in self.runs[:index]
-        ):
-            return True
+        for earlier in range(index - 1, -1, -1):
+            run = self.runs[earlier]
+            if run.span.start < since:
+                break
+            if run.written is RustSectionForm.OUTER_DOC:
+                return True
         if before < 0:
             return False
         token = self.code[before]
@@ -329,10 +331,11 @@ class _Assigner:
         An owner that has a doc, or a run sharing a line with another
         comment, detaches the run.
         """
-        if owner in self.links.values() or self._beside(index, run):
+        if owner in self.owned or self._beside(index, run):
             self._detach(index, run, owner)
         else:
             self.links[index] = owner
+            self.owned.add(owner)
 
     def _detach(self, index: int, run: _Run, owner: int | None) -> None:
         """Make the run a COMMENT with its warning."""
@@ -427,6 +430,17 @@ def _runs(tokens: tuple[RustToken, ...], coordinates: SourceCoordinates) -> list
     code: it is a run of its own, marked `code`, and it ends the run above
     it. A comment followed only by another comment stays prose.
     """
+    followed = [False] * len(tokens)
+    next_code_line: int | None = None
+    for at in range(len(tokens) - 1, -1, -1):
+        token = tokens[at]
+        if token.kind in COMMENT_KINDS:
+            followed[at] = (
+                next_code_line is not None
+                and coordinates.position(token.span.end - 1).line == next_code_line
+            )
+        elif token.kind is not RustTokenKind.WHITESPACE:
+            next_code_line = coordinates.position(token.span.start).line
     runs: list[_Run] = []
     code_end: int | None = None
     for at, token in enumerate(tokens):
@@ -435,7 +449,7 @@ def _runs(tokens: tuple[RustToken, ...], coordinates: SourceCoordinates) -> list
             trailing = (
                 code_end is not None and coordinates.position(code_end - 1).line == line
             )
-            if _followed_on_its_line(tokens, at, coordinates):
+            if followed[at]:
                 if runs:
                     runs[-1].closed = True
                 runs.append(_Run(token.span, WRITTEN_FORM[token.kind], trailing, True))
@@ -482,27 +496,3 @@ def _nesting(
             stack.pop()
         open_at.append(stack[-1] if stack else None)
     return open_at, enclosing
-
-
-def _followed_on_its_line(
-    tokens: tuple[RustToken, ...], at: int, coordinates: SourceCoordinates
-) -> bool:
-    """Whether a code token starts on the line `tokens[at]` ends on.
-
-    Whitespace and comments are not code, so a comment followed by a comment
-    alone is not followed.
-    """
-    end_line = coordinates.position(tokens[at].span.end - 1).line
-    following = next(
-        (
-            tokens[index]
-            for index in range(at + 1, len(tokens))
-            if tokens[index].kind is not RustTokenKind.WHITESPACE
-            and tokens[index].kind not in COMMENT_KINDS
-        ),
-        None,
-    )
-    return (
-        following is not None
-        and coordinates.position(following.span.start).line == end_line
-    )

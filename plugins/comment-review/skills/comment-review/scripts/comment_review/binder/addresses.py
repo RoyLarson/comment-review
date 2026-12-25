@@ -13,7 +13,7 @@ one is a different question, and it needs a binder to answer.
 
 from collections.abc import Sequence
 
-from comment_review.reading.addresser import COVERS, cue_of
+from comment_review.reading.addresser import COVERS, cue_of, folded
 from comment_review.reading.paragraph import Paragraph
 
 
@@ -38,7 +38,10 @@ def resolve(address: str, paragraphs: Sequence[Paragraph]) -> list[int]:
         The 1-based positions within `paragraphs`, in order. Empty when nothing
         carries it -- which a caller reports rather than treating as "none".
     """
-    return [i for i, b in enumerate(paragraphs, 1) if stable(b) == address]
+    target = folded(address)
+    if not target:
+        return []
+    return [i for i, b in enumerate(paragraphs, 1) if folded(stable(b)) == target]
 
 
 def series_of(paragraph: Paragraph) -> str:

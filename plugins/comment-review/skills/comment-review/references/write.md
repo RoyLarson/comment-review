@@ -11,8 +11,8 @@ check on the drafts, and writes them into the working tree.
   decided it; its drafts are the ones this prints:
 
   ```bash
-  python <skill>/scripts/comment-review.py proof --jacket <run-dir>/jacket.json --repo . \
-    --only <stage>:<address> --only <stage>:<address> --out <run-dir>/accepted
+  "<python>" "<skill>/scripts/comment-review.py" proof --jacket "<run-dir>/jacket.json" --repo . \
+    --only <stage>:<address> --only <stage>:<address> --out "<run-dir>/accepted"
   ```
 
   A later stage read the pages the earlier ones left. Where the author declined an earlier
@@ -30,7 +30,8 @@ check on the drafts, and writes them into the working tree.
   left it. The author's edits come after the audit, and step 1 checks them.
 - **A `drop` and an `add` that name each other** are approved as a whole. When a selection holds
   one half, show the author both and ask.
-- **None.** The run ends here, with the tree as it was.
+- **None.** Remove any remaining `"<run-dir>/root<stage>"` worktrees with
+  `git worktree remove --force "<run-dir>/root<stage>"`; the run ends here, with the tree as it was.
 
 ## Step 1 -- prove unchanged
 
@@ -39,8 +40,8 @@ Prove the code in every draft reads the same as the file in the working tree, na
 there:
 
 ```bash
-python <skill>/scripts/comment-review.py prove_unchanged --drafts <drafts> \
-  --imprimatur <drafts>/imprimatur.json \
+"<python>" "<skill>/scripts/comment-review.py" prove_unchanged --drafts "<drafts>" \
+  --imprimatur "<drafts>/imprimatur.json" \
   --repo . <path> ...
 ```
 
@@ -52,23 +53,27 @@ unchecked, never as proven.
 ## Step 2 -- validate locally
 
 After `prove_unchanged` succeeds, check the drafts in a temporary worktree holding the working
-tree as it is now, and on every exit from this stage, written or refused, remove it with
-`git worktree remove --force <run-dir>/build`:
+tree as it is now, and on every exit from this stage -- written, refused, or declined -- remove
+`"<run-dir>/build"` and any remaining `"<run-dir>/root<stage>"` with
+`git worktree remove --force "<worktree>"`:
 
 1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing, and run
-   `git worktree add <run-dir>/build <that commit>`.
-2. Run the check command stage 1 recorded in `<run-dir>/build`, the project's doctests where it
-   has them, and any compilation or syntax check the project's local tools support, and keep
-   the results as the baseline.
-3. Copy each draft over its `<path>` in `<run-dir>/build` and run the same checks again.
+   `git worktree add --detach "<run-dir>/build" <that commit>`.
+2. Overlay every file under `"<run-dir>/manuscript/"` onto `"<run-dir>/build"` (and delete any
+   path listed in `"<run-dir>/manuscript-deleted.json"` when present) so untracked manuscript
+   files are present in the worktree. Then run the check command stage 1 recorded in
+   `"<run-dir>/build"`, the project's doctests where it has them, and any compilation or syntax
+   check the project's local tools support, and keep the results as the baseline.
+3. Copy each draft over its `<path>` in `"<run-dir>/build"` and run the same checks again.
 
 The drafts pass when they pass everything the baseline passed. Where they fail something the
 baseline passed, write nothing: bring the author the output and the pages it names.
 
 ## Step 3 -- write
 
-For each draft, keep the output of `git diff --no-index <path> <draft>` for the report, then
-copy the draft over its `<path>` in the working tree.
+For each draft, keep the output of `git diff --no-index "<path>" "<draft>"` for the report, then
+copy the draft over its `<path>` in the working tree. Write the updated style sheet to
+`.claude/comment-review/style-sheet.md` (or `style` when given).
 
 ## Report
 

@@ -27,6 +27,7 @@ from typing import Any, ClassVar, Self
 
 from comment_review.desk.proof.mark import QUERY_SHAPES, Shape, as_text, filled
 from comment_review.desk.proof.source import problems as source_entry_problems
+from comment_review.desk.proof.wire import surrogate_problems
 
 
 class Question(StrEnum):
@@ -125,13 +126,23 @@ class Answer:
         if question not in cls.asked:
             return None, [not_an_answer(where, cls.name, question)]
         address = as_text(data.get("address"))
+        anchor = as_text(data.get("anchor"))
         reason = as_text(data.get("reason"))
         change = as_text(data.get("change"))
         given = data.get("claim")
         claim: dict = dict(given) if isinstance(given, dict) else {}
         listed = data.get("sources")
         sources = tuple(listed) if isinstance(listed, list) else ()
-        out: list[str] = []
+        out = surrogate_problems(
+            where,
+            (
+                ("address", address),
+                ("anchor", anchor),
+                ("reason", reason),
+                ("change", change),
+                *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
+            ),
+        )
         if not filled(address):
             out.append(f"{where}: {cls.name} needs the `address`")
         if not filled(reason):
@@ -152,7 +163,7 @@ class Answer:
         return (
             cls(
                 address=address,
-                anchor=as_text(data.get("anchor")),
+                anchor=anchor,
                 question=question,
                 reason=reason,
                 sources=sources,

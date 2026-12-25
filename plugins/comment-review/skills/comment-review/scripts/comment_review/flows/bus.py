@@ -38,6 +38,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
+from comment_review import constants
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
@@ -317,7 +318,9 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
         problems += why
         given[role] = answers
     asks = _asks(queries_in_answers(given), message.human)
-    asks += _asks(corrections_in_answers(given, message.human), ())
+    approvals, declined = corrections_in_answers(given, message.human)
+    problems += declined
+    asks += _asks(approvals, ())
     if problems or asks:
         return _rolled_back(problems, asks)
     for role, answers in given.items():
@@ -387,6 +390,8 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     applied: list[Disposition] = []
     for i, entry in enumerate(message.dispositions, 1):
         named = str(entry.get("address") or "") if isinstance(entry, dict) else ""
+        if constants.holds_surrogate(named):
+            named = constants.escape_surrogates(named)
         where = named or f"ruling {i}"
         disposition, why = read_disposition(where, entry)
         if disposition is None:
@@ -466,7 +471,9 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                     f"{', '.join(put_to(asked(place)))}",
                 )
             )
-    asks = _asks(corrections_in_rulings(applied, message.human), ())
+    approvals, declined = corrections_in_rulings(applied, message.human)
+    problems += declined
+    asks = _asks(approvals, ())
     if problems or asks:
         return _rolled_back(problems, asks)
     turn = turn_of(message.proof)

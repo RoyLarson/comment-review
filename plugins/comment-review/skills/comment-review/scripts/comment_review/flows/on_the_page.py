@@ -8,7 +8,7 @@ first reading.
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
@@ -34,6 +34,20 @@ class HeldPage:
 
     source: Source | ReadFailure | None
     result: Page | ReadFailure
+    _texts_by_cue: Mapping[str, str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        """Index the first paragraph raw text by cue for O(1) lookups."""
+        texts: dict[str, str] = {}
+        if isinstance(self.result, Page):
+            for paragraph in self.result.paragraphs:
+                if paragraph.address:
+                    texts.setdefault(cue_of(paragraph.address).cue, paragraph.raw_text)
+        object.__setattr__(self, "_texts_by_cue", texts)
+
+    def text_at(self, cue: str) -> str:
+        """Return the raw text of the first paragraph at `cue`, or empty string."""
+        return self._texts_by_cue.get(cue, "")
 
 
 PageCache = dict[str, HeldPage]
@@ -95,7 +109,8 @@ def printed_name(name: str, paths: list[str], root: Path) -> str:
     printed = [flatten(p) for p in paths]
     if name in printed:
         return name
-    alike = {one for one in printed if folded(one) == folded(name)}
+    want = folded(name)
+    alike = {one for one in printed if folded(one) == want}
     if alike:
         return alike.pop() if len(alike) == 1 else ""
     real = name.strip().replace(SEPARATOR, "/")
@@ -198,15 +213,7 @@ def held_at(
     )
     if isinstance(page, ReadFailure):
         return page
-    text = next(
-        (
-            b.raw_text
-            for b in page.paragraphs
-            if b.address and cue_of(b.address).cue == addr.cue
-        ),
-        "",
-    )
-    return Held(text, page.cues.anchor_of(addr.cue))
+    return Held(cache[_real].text_at(addr.cue), page.cues.anchor_of(addr.cue))
 
 
 def no_page(real: str) -> str:

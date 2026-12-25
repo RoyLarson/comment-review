@@ -56,7 +56,6 @@ and one the `--human` file answers is not counted.
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -66,12 +65,8 @@ from comment_review.commands.report import (
     OK,
     UNREADABLE,
     human_answers,
-    lines,
     refused,
 )
-from comment_review.desk.collator import Cache
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.report import AsksTheHuman, refusal_line
 from comment_review.flows.answers import answers_of, contracts, slot_key, slots_of
 from comment_review.flows.human import (
     HumanAnswer,
@@ -81,12 +76,15 @@ from comment_review.flows.human import (
     queries_in_answers,
 )
 from comment_review.flows.proof_io import (
+    format_json,
     load_batch,
     load_binder,
     load_copy,
     load_value,
+    repo_root_of,
 )
-from comment_review.flows.verify import admit
+from comment_review.flows.report import answered_query_lines, refusal_line
+from comment_review.flows.verify import admit, parse_copy
 
 
 def _for_the_role(query: HumanQuery) -> str:
@@ -116,8 +114,9 @@ def _asks_the_human(asks: list[tuple[HumanQuery, HumanAnswer | None]]) -> int:
         if answer is None:
             print(_for_the_role(query))
             continue
-        event = AsksTheHuman(query.role, query.at, query.question, answer.answer)
-        for line in lines(event):
+        for line in answered_query_lines(
+            query.role, query.at, query.question, answer.answer
+        ):
             print(line)
     return len(asks)
 
@@ -142,7 +141,7 @@ def _check_copy(
     loaded, why = load_copy(Path(path))
     if why:
         return refused(why)
-    copy, problems = EditCopy.deserialize(path, loaded)
+    copy, problems = parse_copy(path, loaded)
     if copy is None:
         for line in problems:
             print(line)
@@ -152,7 +151,7 @@ def _check_copy(
     binder, why = load_binder(Path(binder_path))
     if binder is None:
         return refused(why)
-    root = Path(repo) if repo else binder.root
+    root = repo_root_of(repo, (binder.read_from,)) or binder.root
     admission = admit([copy], root, binder=binder, human=human)
     if admission.unadmitted:
         return refused(
@@ -184,30 +183,6 @@ def _never_sent(address: str) -> str:
     return "never sent to this role"
 
 
-def _root_of(repo: str | None, sent: dict[str, dict]) -> Path:
-    """The checkout an answer's citations resolve against.
-
-    A slot carries the tree the copies were read from, as an edit_copy and a
-    master proof do, so a role checking its answers names no tree of its own.
-    `--repo` still wins, and a batch written before a slot carried one leaves
-    the directory this is run from.
-
-    Args:
-        repo: what `--repo` said, or None.
-        sent: the slots this role was handed, by address.
-
-    Returns:
-        The root, which is what every `cite` is resolved against.
-    """
-    if repo:
-        return Path(repo)
-    for slot in sent.values():
-        read_from = slot.get("read_from")
-        if isinstance(read_from, dict) and read_from.get("root"):
-            return Path(str(read_from["root"]))
-    return Path(".")
-
-
 def _check_answers(
     path: str,
     sent_path: str,
@@ -230,19 +205,21 @@ def _check_answers(
         for slot in slots
         if isinstance(slot, dict) and slot.get("address")
     }
-    cache: Cache = {}
+    root = repo_root_of(
+        repo, (slot.get("read_from") for slot in sent.values())
+    ) or Path(".")
     answers, problems = answers_of(
-        role, sent, slots_of(loaded, role), _never_sent, _root_of(repo, sent), cache
+        role, sent, slots_of(loaded, role), _never_sent, root
     )
+    given = {role: answers}
+    approvals, declined = corrections_in_answers(given, human)
+    problems += declined
     for one in problems:
         where = one.address or "(the batch)"
         print(refusal_line(one.role, where, one.message))
-    given = {role: answers}
     asked = _asks_the_human(answered(queries_in_answers(given), list(human)))
     # As the turn asks them: `corrections_in_answers` already left out the answered.
-    asked += _asks_the_human(
-        [(query, None) for query in corrections_in_answers(given, human)]
-    )
+    asked += _asks_the_human([(query, None) for query in approvals])
     print(
         f"{path}: {len(answers)} answered, {len(problems)} the fold would refuse,"
         f" {asked} question(s) for the human"
@@ -290,16 +267,15 @@ def main() -> int:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question"
-        " (Process 198); with it, a human question it answers is named with"
-        " the answer",
+        help="the human's answers file, TOML, one [[answer]] per question;"
+        " with it, a human question it answers is named with the answer",
     )
     args = ap.parse_args()
 
     if args.contract:
         # ! Generated from `contracts()`, never hand-written: a contract typed
         # by hand can disagree with the tables the checks read.
-        print(json.dumps(contracts(), indent=2))
+        print(format_json(contracts()))
         return OK
     human, why = human_answers(args.human)
     if why:
@@ -310,7 +286,3 @@ def main() -> int:
             return UNREADABLE
         return _check_answers(args.answers, args.sent, args.role, args.repo, human)
     return _check_copy(args.edit_copy, args.binder, args.repo, human)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

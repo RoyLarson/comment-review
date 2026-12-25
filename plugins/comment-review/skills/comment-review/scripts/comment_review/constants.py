@@ -27,9 +27,6 @@ import sys
 #: The three things that end a line of a FILE: CRLF, CR, LF. Nothing else.
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
-#: A CR that is not half of a CRLF.
-_LONE_CR = re.compile(r"\r(?!\n)")
-
 #: The byte-order mark a file may open with. It belongs to the file's encoding,
 #: not to the text of line 1, so a reader matches a marker after it.
 BYTE_ORDER_MARK = "\N{ZERO WIDTH NO-BREAK SPACE}"
@@ -38,25 +35,45 @@ BYTE_ORDER_MARK = "\N{ZERO WIDTH NO-BREAK SPACE}"
 #: The error code of a replacement that holds no text.
 EMPTY_PATCH = "empty-patch"
 
+#: Unpaired UTF-16 surrogate code points, which UTF-8 cannot encode.
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def holds_surrogate(text: str) -> bool:
+    """Whether `text` holds an unpaired UTF-16 surrogate code point."""
+    return _SURROGATE.search(text) is not None
+
+
+def escape_surrogates(text: str) -> str:
+    """Return `text` with unpaired UTF-16 surrogates escaped for UTF-8 output."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
 
 def holds_text(text: str) -> bool:
     """Whether any character is left once this text's white space is removed."""
     return bool(text.strip())
 
 
-def holds_lone_cr(text: str) -> bool:
-    """Whether this text holds a CR that no LF follows.
-
-    A reader counts a lone CR as a line end; a shell, a compiler or an
-    interpreter may not, so the two disagree on where a comment stops.
-    """
-    return _LONE_CR.search(text) is not None
-
-
 def line_ending_at(text: str, at: int) -> str:
     """The line ending that starts at `at`: CRLF, CR, LF, or "" at none."""
     match = LINE_BREAK.match(text, at)
     return match.group() if match else ""
+
+
+def line_spans(text: str) -> list[tuple[int, int, int]]:
+    """Each physical line as `(line_start, content_end, break_end)` offsets.
+
+    Splits only on `LINE_BREAK`. A trailing break ends the last line and does
+    not start another; an empty string yields an empty list.
+    """
+    spans: list[tuple[int, int, int]] = []
+    start = 0
+    for match in LINE_BREAK.finditer(text):
+        spans.append((start, match.start(), match.end()))
+        start = match.end()
+    if start < len(text):
+        spans.append((start, len(text), len(text)))
+    return spans
 
 
 def text_lines(text: str) -> list[str]:
@@ -118,19 +135,17 @@ def scan_lines(text: str) -> list[str]:
 
 
 def utf8_console() -> None:
-    """Print UTF-8 with replacement, whatever the terminal's encoding is.
+    """Print UTF-8 with replacement on stdout and stderr regardless of locale.
 
-    !! IT DEFENDS AGAINST TEXT THIS TOOL DID NOT WRITE. Every entry point prints
-    prose read out of somebody's file, and a console encoding that lacks a
-    character in it raises `UnicodeEncodeError` mid-report -- so the run dies
-    holding findings it has already made. `errors="replace"` prints a
-    substitute; the report survives.
+    Entry points emit prose read from source files or file names that the
+    terminal encoding may not represent. Using `errors="replace"` avoids
+    raising `UnicodeEncodeError` mid-report and losing findings already made.
 
-    ! GUARDED BY `getattr`, because `sys.stdout` is not always a real stream. A
-    caller that redirects it -- `contextlib.redirect_stdout` to a `StringIO`, as
-    several `--out` paths and most of the tests do -- hands over an object with
-    no `reconfigure`, and asking for it directly would raise there instead.
+    Guarded with `getattr` because callers that redirect `sys.stdout` or
+    `sys.stderr` (such as `contextlib.redirect_stdout` with `io.StringIO`)
+    pass streams without a `reconfigure` method.
     """
-    reconfigure = getattr(sys.stdout, "reconfigure", None)
-    if callable(reconfigure):
-        reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
