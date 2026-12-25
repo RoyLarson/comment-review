@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (93)
+### open  (92)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -269,11 +269,10 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/8 | Keep the task agent out of code and reviewer outputs |
-| [smoke-drives-only-cli-and-raw-text](smoke-drives-only-cli-and-raw-text.md) | systems | -- | 5/7 | Restrict smoke_middle to CLI commands and raw text inputs |
 | [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 0/6 | Align agent tool grants, stage references, and single-source tables |
 | [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 1/10 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 0/12 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
-| [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 0/11 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
+| [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 2/11 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
 
 ### in-progress  (8)
@@ -576,3 +575,4 @@ the reason is inside the file.
 | [diffmark-and-diff3-turn-view](completed/diffmark-and-diff3-turn-view.md) | 3 finished |
 | [large-run-findings](completed/large-run-findings.md) | 7 finished, 4 superseded |
 | [copy-chief-final-edit-copy](completed/copy-chief-final-edit-copy.md) | 15 finished |
+| [smoke-drives-only-cli-and-raw-text](completed/smoke-drives-only-cli-and-raw-text.md) | 7 finished |

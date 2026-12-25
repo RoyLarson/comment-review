@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 11 tasks closed
+Progress: 2 of 11 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -42,7 +42,8 @@ found eleven checks that pass green over defects they exist to catch:
         > 2026-12-25 Check: planted except (OSError, ValueError) fails syntax check
 - [ ] T2 | Track module-level type-alias assignments in check_shipped_syntax
         > 2026-12-25 Check: forward ref above an Assign alias fails syntax check
-- [ ] T3 | Add src/plugin/agents/*.md to test_skill_commands.py inputs
+- [x] T3 | test_skill_commands checks agents/*.md with DEV_ONLY empty | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Add
+      src/plugin/agents/*.md to test_skill_commands.py inputs
         > 2026-12-25 Check: bogus flag in an agent markdown file fails gate
 - [ ] T4 | Validate shipped frontmatter blocks as YAML in test_frontmatter
         > 2026-12-25 Check: unclosed quote in frontmatter fails test_frontmatter
@@ -58,5 +59,6 @@ found eleven checks that pass green over defects they exist to catch:
         > 2026-12-25 Check: role-sheet misuse on a line mentioning page fails gate
 - [ ] T10 | Read known_terms from vocabulary.toml in vocabulary_sweep.py
         > 2026-12-25 Check: vocabulary_sweep stops suppressing 169 retired/prose words
-- [ ] T11 | Scope test_agent_tools.py write tools to roles that write files
+- [x] T11 | test_agent_tools forbids Write and Edit on proofreader agent | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Scope
+      test_agent_tools.py write tools to roles that write files
         > 2026-12-25 Check: test_agent_tools forbids Write plus Edit on proofreader

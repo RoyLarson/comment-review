@@ -1,8 +1,8 @@
 # Restrict smoke_middle to CLI commands and raw text inputs
 
 ```
-Status:   open
-Progress: 5 of 7 tasks closed
+Status:   closed
+Progress: 7 of 7 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -37,7 +37,8 @@ fixture writes happy-path JSON or TOML containers directly.
 
 ## Tasks
 
-- [ ] T1 | Gate smoke_middle against happy-path structured container writes
+- [x] T1 | AST and PS1 container gate added with negative witnesses | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Gate
+      smoke_middle against happy-path structured container writes
         > 2026-12-25 Check: gate fails when happy-path smoke steps write JSON or TOML
 - [x] T2 | Chief rulings routed via disposition CLI and stage close --chief | 7639aaede512e5295fa41fd9d39429ae9951692c | Route
       smoke_middle copy-chief rulings through CLI commands
@@ -54,5 +55,6 @@ fixture writes happy-path JSON or TOML containers directly.
 - [x] T6 | set_proof section exercises 4a->4c(/2)->6 set proofs and format | 7639aaede512e5295fa41fd9d39429ae9951692c | Extend
       smoke_middle to a 4a -> 4c -> 6 set-proof topology
         > 2026-12-25 Check: smoke exercises diff3, sharded turn, set proofs, ruff format
-- [ ] T7 | Gate shipped files against retired container backdoors
+- [x] T7 | test_shipped_no_backdoors gates src/ against retired backdoors | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Gate
+      shipped files against retired container backdoors
         > 2026-12-25 Check: gate forbids dispositions.json plus docket_of_proof in src/
