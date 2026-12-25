@@ -132,6 +132,31 @@ class TestResolve:
         assert code == 2
         assert "not an address" in out
 
+    @pytest.mark.parametrize("query", ["M.py@b1", "m.py@B1", "M.py@B1"])
+    def test_wrong_case_address_resolves_to_the_real_place(
+        self, monkeypatch, capsys, tmp_path, query
+    ):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        (repo / "m.py").write_text(
+            "x = 1\n# note\ny = 2\n", encoding="utf-8", newline=""
+        )
+        code, out = self._ask(monkeypatch, capsys, repo, query)
+        assert code == 0, out
+        assert "m.py:2-2\tm.py@b1" in out
+
+    @pytest.mark.parametrize(
+        ("query", "expected"),
+        [("M.py@a1", "m.py@a1"), ("m.py@A1", "m.py@a1"), ("M.py@b2", "m.py@b2")],
+    )
+    def test_wrong_case_on_sample_prints_real_place(
+        self, monkeypatch, capsys, a_repo, query, expected
+    ):
+        repo, _ = a_repo
+        code, out = self._ask(monkeypatch, capsys, repo, query)
+        assert code == 0, out
+        assert expected in out
+
 
 @pytest.fixture
 def a_repo(tmp_path):

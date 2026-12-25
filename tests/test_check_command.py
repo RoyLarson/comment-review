@@ -715,3 +715,50 @@ class TestTheContract:
         }
         assert got["chief"]["answer"] == ["recast", "taken_in"]
         assert "hold" in got["escalation"]["instruction"]
+
+
+class TestExactAddressMatching:
+    def test_check_copy_refuses_wrong_case_path_half(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        binder = a_real_binder_over(tmp_path / "repo", {"m.py@b1": BASE})
+        copy = copies_over(binder, {"block-context": {"m.py@b1": a_clean("M.py@b1")}})[
+            0
+        ]
+        copy_path = tmp_path / "copy.json"
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+        binder_path = tmp_path / "binder.json"
+        binder_path.write_text(json.dumps(binder.serialize()), encoding="utf-8")
+        code, out, _ = _run(
+            monkeypatch,
+            capsys,
+            "--edit-copy",
+            str(copy_path),
+            "--binder",
+            str(binder_path),
+        )
+        assert code == command.BROKEN, out
+        assert "'m.py@b1'" in out, out
+
+    def test_check_answers_refuses_wrong_case_path_half(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        result = _composed(tmp_path)
+        (tmp_path / "batch.json").write_text(json.dumps(result.batch), encoding="utf-8")
+        (slot,) = result.batch["block-context"]
+        path = _answers_file(
+            tmp_path,
+            "block-context",
+            [
+                {
+                    **slot,
+                    "address": "M.py@b1",
+                    "instruction": "hold",
+                    "reason": "stands",
+                }
+            ],
+        )
+        code, out, _ = _check(monkeypatch, capsys, tmp_path, path, "block-context")
+        assert code == command.BROKEN, out
+        assert "never sent to this role" in out
+        assert "unanswered" in out

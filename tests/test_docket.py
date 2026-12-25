@@ -292,6 +292,19 @@ def test_two_schedules_for_one_page_via_variant_spelling_are_refused(first, seco
     assert f"{second}: two schedules for one page" in why
 
 
+def test_strasse_and_sharp_s_keep_distinct_schedules():
+    got, why = read(
+        a_docket(
+            [
+                ("Strasse.py", "a", [("b1", "# one")]),
+                ("Stra\u00dfe.py", "b", [("b1", "# two")]),
+            ]
+        )
+    )
+    assert why == "" and got is not None
+    assert [s.path for s in got.schedules] == ["Strasse.py", "Stra\u00dfe.py"]
+
+
 def test_schedule_path_keeps_dotdot_for_escape_guard():
     """Normalization is for the duplicate key only; `Schedule.path` keeps `..`
     so `flows.proof_setter` still refuses it through `can_escape`."""

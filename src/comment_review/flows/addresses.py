@@ -127,7 +127,7 @@ def lines_of(repo: Path, address: str) -> list[Place] | Refused:
     return [
         Place(
             page.path,
-            address,
+            p.address,
             p.anchor,
             None
             if p.original_start is None or p.original_end is None

@@ -743,3 +743,72 @@ class TestReadAtValue:
         value, why = read_at_value(f"@{missing}")
         assert value is None
         assert "cannot read" in why and str(missing) in why
+
+
+class TestExactAddressPathHalfMatching:
+    def test_at_sign_in_filename_fills_slot_and_empty_place(self, tmp_path):
+        from comment_review.binder.binder import bind
+        from comment_review.flows.page_for import page_of
+        from comment_review.reading.diagnostics import ReadFailure
+
+        (tmp_path / "a@b.py").write_text(PAGE, encoding="utf-8", newline="")
+        page = page_of(tmp_path / "a@b.py", rel="a@b.py")
+        assert not isinstance(page, ReadFailure)
+        binder = bind([page], read_from={"root": str(tmp_path)})
+        copy = seed(binder, "block-context")
+        placed_slot, why = fill(
+            copy,
+            {
+                "address": "a@b.py@b1",
+                "instruction": "correct",
+                "claim": {"false": "two", "true": "2"},
+                "reason": "the count moved",
+                "sources": [{"cite": "a@b.py:5"}],
+            },
+            tmp_path,
+        )
+        assert why == [] and placed_slot is not None
+        assert placed_slot["address"] == "a@b.py@b1"
+
+        placed_empty, why = fill(
+            copy,
+            {
+                "address": "a@b.py@b3",
+                "instruction": "add",
+                "claim": {"missing": "why w is 4", "anchor": "`w`"},
+                "reason": "undocumented",
+                "sources": [{"cite": "a@b.py:5"}],
+                "change": "# w is 4\n",
+            },
+            tmp_path,
+        )
+        assert why == [] and placed_empty is not None
+        assert placed_empty["address"] == "a@b.py@b3"
+        assert placed_empty["anchor"] == "w = 4"
+
+    @pytest.mark.parametrize("wrong", ["M.py@b1", "M.py@b3"])
+    def test_wrong_case_path_half_is_refused(self, copy, root, wrong):
+        before = json.dumps(copy)
+        placed, why = fill(copy, {"address": wrong, "instruction": "clean"}, root)
+        assert placed is None
+        assert why
+        assert json.dumps(copy) == before
+
+    def test_wrong_case_move_destination_is_refused(self, copy, root):
+        before = json.dumps(copy)
+        placed, why = fill(
+            copy,
+            {
+                "address": "m.py@b1",
+                "instruction": "move",
+                "claim": {"from": "m.py@b1", "to": "M.py@b3"},
+                "reason": "belongs elsewhere",
+                "sources": [{"cite": "m.py:5"}],
+                "change": "# two\n",
+                "raw_text": "# two\n",
+            },
+            root,
+        )
+        assert placed is None
+        assert any("'m.py@b3'" in msg for msg in why), why
+        assert json.dumps(copy) == before

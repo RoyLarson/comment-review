@@ -1329,3 +1329,60 @@ def test_a_pull_leaves_an_existing_parent_of_into_standing(tmp_path):
     pulled = pull(docket, repo, tmp_path / "out" / "r1")
     assert pulled.refusals
     assert (tmp_path / "out").is_dir()
+
+
+def test_transcribe_copy_refuses_wrong_case_path_half(tmp_path):
+    root = tmp_path / "repo"
+    binder = a_real_binder_over(root, {"m.py@b1": BASE})
+    wire = copies_over(binder, {"block-context": {"m.py@b1": a_clean("M.py@b1")}})[0]
+    with pytest.raises(CannotTranscribe) as exc:
+        transcribe_copy(returned(wire), root)
+    assert "'m.py@b1'" in str(exc.value)
+
+
+def test_transcribe_copy_handles_at_sign_in_filename(tmp_path):
+    from comment_review.binder.binder import bind
+    from comment_review.flows.distribute import seed
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "a@b.py").write_text(
+        "x = 1\n# one\n# two\ny = 2\n", encoding="utf-8", newline=""
+    )
+    page = page_of(root / "a@b.py", rel="a@b.py")
+    assert not isinstance(page, ReadFailure)
+    binder = bind([page], read_from={"root": str(root)})
+    wire = seed(binder, "block-context")
+    wire["sheets"][0]["marks"][0].update(
+        a_correct_setting("a@b.py@b1", "# two", "# one\n# TWO")
+    )
+    # `a_correct_setting` cites `desk/proof/mark.py` relative to `root`.
+    mark_rel = Path("src/comment_review/desk/proof/mark.py")
+    (root / mark_rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / mark_rel).write_bytes((Path.cwd() / mark_rel).read_bytes())
+    schedule = transcribe_copy(returned(wire), root).docket.schedules[0]
+    assert schedule.path == "a@b.py"
+    assert [(one.cue, one.text) for one in schedule.alterations] == [
+        ("b1", "# one\n# TWO")
+    ]
+
+
+def test_docket_of_proof_only_refuses_wrong_case_path_half(tmp_path):
+    from helpers import a_master_proof
+
+    from comment_review.flows.transcribe import CannotApprove
+
+    root = tmp_path / "repo"
+    proof = a_master_proof(
+        root,
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", "# one\n# 2\n# three")
+            },
+            "function-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", "# one\n# 2\n# three")
+            },
+        },
+    )
+    with pytest.raises(CannotApprove):
+        docket_of_proof(proof, root, only=("M.py@b1",))

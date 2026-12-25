@@ -64,7 +64,7 @@ def canonical_schedule_path(path: str) -> str:
     sees segments such as `..` through `can_escape`. This key folds separator,
     dot-segment, repeated-slash, and case differences without touching disk.
     """
-    return posixpath.normpath(path.replace("\\", "/")).casefold()
+    return posixpath.normpath(path.replace("\\", "/")).lower()
 
 
 def _not_a(where: str, noun: str, value: object) -> str:

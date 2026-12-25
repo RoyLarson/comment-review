@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 from helpers import (
+    TYPOS,
     a_clean,
     a_correct,
     a_correct_citing,
@@ -16,6 +17,7 @@ from helpers import (
     a_source,
     an_add,
     copies_over,
+    patched,
     returned,
 )
 
@@ -2424,3 +2426,69 @@ class TestAHumanQuestionIsAskedBeforeTheFold:
         assert any(isinstance(e, events.AsksTheHuman) for e in out)
         assert not any(isinstance(e, events.Committed) for e in out)
         assert isinstance(out[-1], events.RolledBack)
+
+
+class TestExactAddressMatchingOnBus:
+    def test_answers_returned_refuses_wrong_case_path_half(self, tmp_path):
+        root = tmp_path / "repo"
+        binder = a_real_binder_over(root, {"m.py@b1": TYPOS})
+        copies = [returned(w) for w in copies_over(binder, patched("m.py@b1"))]
+        _, result = handle(CopiesReturned("4c", copies, binder, root, None))
+        assert result is not None and result.batch
+        answers = {
+            role: [
+                {
+                    **slot,
+                    "address": "M.py@b1",
+                    "instruction": "hold",
+                    "reason": "stands",
+                }
+                for slot in slots
+            ]
+            for role, slots in result.batch.items()
+        }
+        out, turned = handle(AnswersReturned(result.proof, answers, root))
+        assert turned is None
+        reasons = _refusals(out)
+        assert any(
+            addr == "M.py@b1" and "not carried forward" in why
+            for _, addr, why in reasons
+        ), reasons
+        assert any(
+            addr == "m.py@b1" and "unanswered" in why for _, addr, why in reasons
+        ), reasons
+
+    def test_dispositions_written_refuses_wrong_case_path_half(self, tmp_path):
+        root = tmp_path / "repo"
+        binder = a_real_binder_over(root, {"m.py@b1": BASE})
+        copies = [
+            returned(w)
+            for w in copies_over(
+                binder,
+                {
+                    "block-context": {"m.py@b1": a_correct("m.py@b1", "# two")},
+                    "function-context": {"m.py@b1": a_clean("m.py@b1")},
+                },
+            )
+        ]
+        _, result = handle(CopiesReturned("4c", copies, binder, root, None))
+        assert result is not None
+        out, closed = handle(
+            DispositionsWritten(
+                result.proof,
+                [
+                    {
+                        "address": "M.py@b1",
+                        "answer": "taken_in",
+                        "side": "original",
+                        "reason": "keep",
+                    }
+                ],
+            )
+        )
+        assert closed is None
+        reasons = _refusals(out)
+        assert any(
+            addr == "M.py@b1" and "not carried forward" in why
+            for _, addr, why in reasons
+        ), reasons

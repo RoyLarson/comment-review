@@ -4,12 +4,13 @@ import pytest
 from conftest import build, run_command
 from helpers import binder_of
 
+from comment_review.binder.binder import bind
 from comment_review.commands import addresses
 from comment_review.desk.proof.mark import read_mark
 from comment_review.flows.distribute import seed
 from comment_review.flows.fill import fill
 from comment_review.flows.verify import _unresolved
-from comment_review.reading.addresser import NO_ANCHOR, cue, cue_of
+from comment_review.reading.addresser import NO_ANCHOR, cue, cue_of, folded, unflatten
 from comment_review.reading.source import CodeLine
 
 
@@ -170,3 +171,20 @@ class TestCommentsAroundDocstringShareOneGap:
         a1 = next(p for p in page.paragraphs if p.address == "m.py@a1")
         assert b1.raw_lines == ["    # one", "    # two"]
         assert a1.raw_lines == ['    """Doc."""']
+
+
+class TestCaseFoldingPreservesSharpS:
+    def test_folded_keeps_strasse_and_sharp_s_distinct(self):
+        assert folded("Strasse.py") != folded("Stra\u00dfe.py")
+        assert folded("Strasse.py@b1") != folded("Stra\u00dfe.py@b1")
+
+    def test_binder_and_unflatten_keep_strasse_and_sharp_s_distinct(self):
+        source = "x = 1\n# note\ny = 2\n"
+        pages = [build(source, "Strasse.py"), build(source, "Stra\u00dfe.py")]
+        binder = bind(pages, read_from={"root": "."})
+        addresses_out = [p.address for p in binder.paragraphs if p.address]
+        assert "Strasse.py@b1" in addresses_out
+        assert "Stra\u00dfe.py@b1" in addresses_out
+        paths = [p.path for p in binder.pages]
+        assert unflatten("Strasse.py", paths) == "Strasse.py"
+        assert unflatten("Stra\u00dfe.py", paths) == "Stra\u00dfe.py"

@@ -2530,3 +2530,36 @@ def test_a_WRITE_THAT_RAISES_leaves_no_directory_behind(tmp_path, monkeypatch):
         )
 
     assert list(into.iterdir()) == []
+
+
+def test_strasse_and_sharp_s_draft_without_collision(tmp_path):
+    repo = tmp_path / "repo"
+    into = tmp_path / "out"
+    repo.mkdir()
+    names = ("Strasse.py", "Stra\u00dfe.py")
+    pages = []
+    for name in names:
+        path = repo / name
+        path.write_text(SAMPLE, encoding="utf-8", newline="")
+        page = proof_setter.page_of(path, rel=name)
+        assert not isinstance(page, ReadFailure)
+        pages.append(page)
+    binder = bind(pages, read_from={"root": str(repo)})
+    docket = docket_from(
+        {
+            address(binder, "Strasse.py"): "# STRAIGHT",
+            address(binder, "Stra\u00dfe.py"): "# SHARP",
+        },
+        binder,
+    )
+    drafted, refused = proof_setter.run(docket, repo, into)
+    assert refused == []
+    assert [d.path for d in drafted] == list(names)
+    assert "# STRAIGHT" in (into / "Strasse.py").read_text(encoding="utf-8")
+    assert "# SHARP" in (into / "Stra\u00dfe.py").read_text(encoding="utf-8")
+    assert not proof_setter._already_drafted(
+        into / "Stra\u00dfe.py",
+        {into / "Strasse.py"},
+        {str(into / "Strasse.py").lower()},
+        set(),
+    )

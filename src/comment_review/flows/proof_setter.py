@@ -374,7 +374,7 @@ def _already_drafted(
     seen_ids: set[tuple[int, int]] | None = None,
 ) -> bool:
     """Whether this resolved target was already drafted in this run."""
-    folded_target = str(target).casefold()
+    folded_target = str(target).lower()
     if seen_folded is not None and seen_ids is not None:
         if folded_target in seen_folded:
             return True
@@ -385,7 +385,7 @@ def _already_drafted(
             prev.exists() and target.samefile(prev) for prev in drafted_targets
         )
     for prev in drafted_targets:
-        if str(prev).casefold() == folded_target:
+        if str(prev).lower() == folded_target:
             return True
         if target.exists() and prev.exists() and target.samefile(prev):
             return True
@@ -574,7 +574,7 @@ def _one(
     if drafted_targets is not None:
         drafted_targets.add(target)
         if seen_folded is not None:
-            seen_folded.add(str(target).casefold())
+            seen_folded.add(str(target).lower())
         if seen_ids is not None:
             target_id = _file_id(target)
             if target_id is not None:

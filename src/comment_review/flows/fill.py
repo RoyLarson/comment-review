@@ -146,7 +146,9 @@ def _sheet_for(copy: dict, address: str) -> tuple[list | None, str]:
     Returns that sheet's own path alongside it, or `(None, "")` if no
     sheet names the page at all.
     """
-    name = address.partition("@")[0]
+    name = cue_of(address).path
+    if not name:
+        return None, ""
     sheets = [s for s in copy.get("sheets", []) if isinstance(s, dict)]
     by_path = {str(s.get("path", "")): s for s in sheets}
     path = unflatten(name, list(by_path))
@@ -216,7 +218,7 @@ def place_on_the_page(
     page = page_of(root / rel, rel=rel, reading_context=imprints[rel].reading)
     if isinstance(page, ReadFailure):
         return None, {}, [f"{address}: {format_failure(page, path=rel)}"]
-    cue = address.partition("@")[2]
+    cue = cue_of(address).cue
     if cue not in page.cues.places:
         return None, {}, [f"{address} names no place on that page"]
     raw_text = next(

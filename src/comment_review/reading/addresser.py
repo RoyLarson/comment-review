@@ -835,13 +835,15 @@ def cue_of(address: str) -> Address:
 
 
 def folded(address: str) -> str:
-    """`address`, or either half of one, trimmed and case-folded.
+    """`address`, or either half of one, trimmed and lowercased.
 
     Two spellings that fold alike name one place on a checkout whose file
-    system ignores case, and a role that retypes an address rather than
-    copying it differs from the printed one in exactly these ways. It is for
-    comparing two spellings, never for storing one: an address is held to the
-    spelling the binder or its page prints (`flows.verify.resolution_problems`),
-    and this is how a misspelling of one place is told from another place.
+    system ignores ASCII case, and a role that retypes an address rather than
+    copying it differs from the printed one in case or surrounding whitespace.
+    Uses `.lower()` so distinct Unicode spellings (such as `Strasse` and the
+    sharp-s spelling) stay distinct. For comparing two spellings, never for
+    storing one: an address is held to the spelling the binder or its page
+    prints (`flows.verify`), and this is how a misspelling of one place is
+    told from another place.
     """
-    return address.strip().casefold()
+    return address.strip().lower()
