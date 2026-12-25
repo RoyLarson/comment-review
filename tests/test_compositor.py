@@ -11,6 +11,9 @@ not on line 1. It is a ruled normalisation, and a test over it would pin the
 sacrifice rather than the property.
 """
 
+import subprocess
+import sys
+
 import pytest
 from conftest import REPLACEMENT, SAMPLE, build, by_cue, cue
 from helpers import FORMS
@@ -891,3 +894,50 @@ def test_an_add_to_an_empty_file_ends_with_a_line_break():
     out = _set_after("", {"a0": '"""Doc."""'})
     assert out == '"""Doc."""\n'
     assert by_cue(build(out, "m.py"))["a0"].raw_lines == ['"""Doc."""']
+
+
+def test_adding_b1_in_function_body_omits_leading_blank_and_passes_ruff():
+    source = "def f(x):\n    y = x + 1\n    return y\n"
+    out = _set_after(source, {"b1": "    # explain y"})
+    assert out == "def f(x):\n    # explain y\n    y = x + 1\n    return y\n"
+    assert by_cue(build(out, "m.py"))["b1"].raw_lines == ["    # explain y"]
+    check = subprocess.run(
+        [sys.executable, "-m", "ruff", "format", "--check", "--stdin-filename", "m.py"],
+        input=out,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert check.returncode == 0, check.stderr or check.stdout
+
+
+def test_adding_b1_between_statements_omits_leading_blank():
+    out = _set_after("x = 1\ny = 2\n", {"b1": "# between"})
+    assert out == "x = 1\n# between\ny = 2\n"
+    assert by_cue(build(out, "m.py"))["b1"].raw_lines == ["# between"]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected", "front_matter"),
+    [
+        ("x = 1\n", "\n# head\nx = 1\n", None),
+        ("# licence\nx = 1\n", "# licence\n\n# head\nx = 1\n", ["# licence"]),
+        ("# licence\n", "# licence\n\n# head\n\n", ["# licence"]),
+    ],
+    ids=["empty-head", "under-front-matter", "codeless-under-matter"],
+)
+def test_adding_b0_keeps_head_of_file_front_matter_boundary(
+    source, expected, front_matter
+):
+    out = _set_after(source, {"b0": "# head"})
+    assert out == expected
+    reread = by_cue(build(out, "m.py"))
+    assert reread["b0"].raw_lines == ["# head"]
+    if front_matter is not None:
+        assert reread["f0"].raw_lines == front_matter
+
+
+def test_adding_b0_after_module_docstring_omits_leading_blank():
+    out = _set_after('"""M."""\nx = 1\n', {"b0": "# head"})
+    assert out == '"""M."""\n# head\nx = 1\n'
+    assert by_cue(build(out, "m.py"))["b0"].raw_lines == ["# head"]

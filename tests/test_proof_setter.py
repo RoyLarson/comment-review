@@ -2386,7 +2386,6 @@ def test_a_drop_beside_blank_separated_comments_is_accepted(tmp_path):
             '    """A.\n\n    B.\n    """',
             'def f():\n    """A.\n\n    B.\n    """\n    return 1\n',
         ),
-        ("m.py", "x = 1\ny = 2\n", "b1", "# a\n\n# b", "x = 1\n\n# a\n\n# b\ny = 2\n"),
         (
             "m.py",
             "x = 1\n# o\ny = 2\n",
@@ -2406,7 +2405,6 @@ def test_a_drop_beside_blank_separated_comments_is_accepted(tmp_path):
     ids=[
         "py-add-a",
         "py-patch-a",
-        "py-add-b",
         "py-patch-b",
         "py-add-f",
         "py-patch-f",
