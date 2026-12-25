@@ -288,9 +288,8 @@ class MasterProof:
                 path: context_to_wire(context)
                 for path, context in self.page_readings.items()
             },
+            "downstream_readers": self.downstream_readers,
         }
-        if self.downstream_readers:
-            wire["downstream_readers"] = True
         return wire
 
 

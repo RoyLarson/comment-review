@@ -561,6 +561,8 @@ def test_saved_mixed_proof_transcribes_original_extra_destination(tmp_path):
 
     from helpers import chief_docket_of
 
+    from comment_review.desk.proof.disposition import RecastRuling
+    from comment_review.desk.proof.mark import Source
     from comment_review.desk.proof.master_proof import MasterProof
     from comment_review.desk.proof.place import Place
     from comment_review.desk.proof.state import State
@@ -579,8 +581,16 @@ def test_saved_mixed_proof_transcribes_original_extra_destination(tmp_path):
         "extra.py@b1",
         page.cues.anchor_of("b1"),
         "# old",
+        disposition=RecastRuling(
+            address="extra.py@b1",
+            side="",
+            reason="updated",
+            to="",
+            prose="# new",
+            sources=(Source(cite="extra.py:1", verbatim="v0 = 0"),),
+        ),
         text="# new",
-        state=State.STANDS,
+        state=State.AGREED,
     )
     proof = MasterProof(
         "4c",
