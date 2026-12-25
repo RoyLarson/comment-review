@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 9 tasks closed
+Progress: 1 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -57,9 +57,12 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
         > 2026-12-25 Check: a stage opens after a change to a file outside the run
 - [ ] T6 | Accept a file whose line endings alone changed at `stage open`
         > 2026-12-25 Check: a file rewritten from CRLF to LF does not stop a stage
-- [ ] T7 | Add a scope rule for a clean branch with no upstream to SKILL.md
+- [-] T7 | Reissued as T10 in plainer words | 378748f7 | Add a scope rule for a
+      clean branch with no upstream to SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
 - [ ] T8 | Split a role's turn batch between several agents
         > 2026-12-25 Check: `stage` deals a batch by page, and `turn` joins the answers
 - [ ] T9 | Define when a role files an `outside-my-role` query
         > 2026-12-25 Check: two agents of one role read the rule the same way
+- [ ] T10 | State the scope of a clean branch with no upstream in SKILL.md
+        > 2026-12-25 Check: that branch is scoped from the default branch, not empty
