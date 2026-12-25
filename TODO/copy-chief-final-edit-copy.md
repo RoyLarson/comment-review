@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 4 of 15 tasks closed
+Progress: 7 of 15 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -67,18 +67,21 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
         > 2026-12-25 Check: stage open writes .diff plus .diff3 views in root<stage>
 - [ ] T8 | Set Stage 5 proof_<stage> pages on closed chief edit_copy folds
         > 2026-12-25 Check: stage close --chief verifies proof_<stage> code preservation
-- [ ] T9 | Remove docket_of_proof with Docket JSON wire flags from proof
+- [~] T9 | Remove docket_of_proof with Docket JSON wire flags from proof
         > 2026-12-25 Check: proof drops --from-docket plus --to-docket wire options
 - [x] T10 | Removed check --contract, contracts(), Disposition.contract(), Source.contract(), rules.allowed(), distribute --shape, and multi-shape slots_of | 071e33bca837cc0268622ac082709914d56fad11 | Remove
       wire-schema contract flags with multi-shape slots_of
         > 2026-12-25 Check: check drops --contract while slots_of reads one envelope
-- [ ] T11 | Remove standalone distribute CLI subcommand
+- [x] T11 | Removed standalone commands/distribute.py CLI while retaining flows/distribute.py for stage open; test_distribute_command passed | 02d7f70205e022204e8b8a59601aa0bb19310e13 | Remove
+      standalone distribute CLI subcommand
         > 2026-12-25 Check: __main__.py drops distribute while stage open seeds copies
-- [ ] T12 | Remove standalone compare CLI subcommand
+- [x] T12 | Removed standalone commands/compare.py and flows/compare.py CLI and overturned tests; 744 focused tests passed | 02d7f70205e022204e8b8a59601aa0bb19310e13 | Remove
+      standalone compare CLI subcommand
         > 2026-12-25 Check: __main__.py drops compare along with commands/compare.py
 - [ ] T13 | Gate flows/transcribe.py against importing MasterProof
         > 2026-12-25 Check: gate fails if flows/transcribe.py references MasterProof
-- [ ] T14 | Move compositor round-trip diagnostic from CLI into tests
+- [x] T14 | Moved compositor round-trip diagnostic into tests/helpers.py and removed commands/compositor.py and flows/compositor.py; test_compositor passed | 02d7f70205e022204e8b8a59601aa0bb19310e13 | Move
+      compositor round-trip diagnostic from CLI into tests
         > 2026-12-25 Check: __main__.py drops compositor while round-trip tests stay
 - [x] T15 | Verified checkout files directly against stored original_binder.json page shas with zero EOL drift allowed; stage tests passed | 12f43a7b | Match
       checkout files against stored original binder hashes
