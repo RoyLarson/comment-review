@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 15 tasks closed
+Progress: 3 of 15 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -56,7 +56,8 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
         > 2026-12-25 Check: proof transcribes the copy-chief edit_copy with role copies
 - [ ] T4 | Reconcile Stage 4a lone-proposer settlement against Stage 4c
         > 2026-12-25 Check: Stage 4a avoids manual chief JSON entries before Stage 4c
-- [ ] T5 | Add a CLI command for filing turn answers without raw JSON files
+- [x] T5 | Added diff_mark CLI subcommand writing strict {role: [entries]} turn answer files; test_diff_mark passed | 071e33bca837cc0268622ac082709914d56fad11 | Add
+      a CLI command for filing turn answers without raw JSON files
         > 2026-12-25 Check: roles file turn answers via CLI with no raw JSON editing
         > 2026-12-25 Related: diffmark-and-diff3-turn-view.md T2 (DiffMark CLI)
 - [ ] T6 | Add a CLI command for recording human answers without raw TOML
@@ -67,7 +68,8 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
         > 2026-12-25 Check: stage close --chief verifies proof_<stage> code preservation
 - [ ] T9 | Remove docket_of_proof with Docket JSON wire flags from proof
         > 2026-12-25 Check: proof drops --from-docket plus --to-docket wire options
-- [ ] T10 | Remove wire-schema contract flags with multi-shape slots_of
+- [x] T10 | Removed check --contract, contracts(), Disposition.contract(), Source.contract(), rules.allowed(), distribute --shape, and multi-shape slots_of | 071e33bca837cc0268622ac082709914d56fad11 | Remove
+      wire-schema contract flags with multi-shape slots_of
         > 2026-12-25 Check: check drops --contract while slots_of reads one envelope
 - [ ] T11 | Remove standalone distribute CLI subcommand
         > 2026-12-25 Check: __main__.py drops distribute while stage open seeds copies

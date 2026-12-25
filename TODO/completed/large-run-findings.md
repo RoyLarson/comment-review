@@ -1,8 +1,8 @@
 # What a 98-page run showed
 
 ```
-Status:   open
-Progress: 10 of 11 tasks closed
+Status:   closed
+Progress: 11 of 11 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -66,7 +66,8 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 - [-] T7 | Reissued as T10 in plainer words | 378748f7 | Add a scope rule for a
       clean branch with no upstream to SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
-- [ ] T8 | Split a role's turn batch between several agents
+- [x] T8 | Dealt per-shard turn batch files by EditCopy pages and joined disjoint repeated --answers files in turn; test_collate_command and test_turn_command passed | 071e33bca837cc0268622ac082709914d56fad11 | Split
+      a role's turn batch between several agents
         > 2026-12-25 Check: `stage` deals a batch by page, and `turn` joins the answers
 - [-] T9 | Process #441: moved to agent-stage-and-tool-contracts.md T6 (Owner: agents) | 84435953 | Define
       when a role files an `outside-my-role` query

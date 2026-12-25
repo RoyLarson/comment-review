@@ -1,8 +1,8 @@
 # Restore DiffMark CLI answers with base-included diff3 turn views
 
 ```
-Status:   open
-Progress: 2 of 3 tasks closed
+Status:   closed
+Progress: 3 of 3 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -33,7 +33,8 @@ adopt another role's side (causing 41 mutual withdrawals to revert to defective
 - [x] T1 | Embedded differences.diff3 conflict views with base in contested turn batch Slots; test_answers and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Render
       diff3 conflict views with base text in turn batch slots
         > 2026-12-25 Check: contested batch slots carry base-included diff3 hunks
-- [ ] T2 | Restore DiffMark CLI command for answering turn batch slots
+- [x] T2 | Added diff_mark CLI (--show, filing, --append, --clear) reusing @path expansion and --cite auto-verbatim completion; test_diff_mark passed | 071e33bca837cc0268622ac082709914d56fad11 | Restore
+      DiffMark CLI command for answering turn batch slots
         > 2026-12-25 Check: reviewers answer turn slots via CLI without raw JSON
 - [x] T3 | Extended AgreeAnswer to Question.ESCALATION with claim.side and SideEffect.ADOPTS; test_answers, test_passes, and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Support
       side-adopting DiffMark answers on contested escalations
