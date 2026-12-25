@@ -35,7 +35,7 @@ Your packet gives you:
   in the mark it bears on.
 - `STYLE SHEET` -- this repo's documentation templates and conventions.
 - `LANGUAGE SERVERS` -- which languages answered the task agent's probe.
-- `CODEGRAPH` -- whether a CodeGraph tool and `.codegraph/` index answered the task agent's probe.
+- `CODEGRAPH` -- whether a CodeGraph tool answered the task agent's probe and a `.codegraph/` index exists.
 - `FREEFORM DIR` -- your own directory for freeform work and every scratch file you write.
 - `FREEFORM SHEET` -- the path of `references/freeform.md`, given when your binder lists a
   freeform file.
@@ -188,7 +188,7 @@ One invocation per ruling:
 
 `mark` refuses what the fold would refuse in the ruling itself, such as a `--verbatim` its cite
 does not hold or an address that names no place, writes nothing when it does, and says why.
-`mark --withdraw --address <address> --instruction <instruction>` takes back that one
+`mark --edit-copy "<EDIT COPY>" --withdraw --address <address> --instruction <instruction>` takes back that one
 ruling from your copy; your other rulings at the address stay. Where you placed two of
 that instruction there, add `--quote` with the clause the one you mean quotes, or its
 change for an `add` or a `move`. Every review place in your received binder still
@@ -446,7 +446,7 @@ queries) and, when two or more marks compose on one paragraph, `<path>.diff3` (b
 mark's side, and the composed paragraph) alongside the set page. Check for misplaced delimiter or
 quote boundaries, doubled or orphaned words, broken pointers, or spacing slips at `drop`
 boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a fresh
-`proof --copy` until both views read right before returning the copy.
+`proof --copy` until the comparison views read right before returning the copy.
 
 Exit 5 means human input is pending: a `human-review-necessary` query or approval of a change
 to the file's matter. After checking and inspecting your proof views whenever your marks change
@@ -466,5 +466,5 @@ slot's question. Run it until it exits 0 or 5.
 at the place or move `at` naming your role and question (or naming `copy-chief` or another
 asking role when a code concern at `at` was collapsed across roles) and the answer -- replace
 that query with the ruling the answer settles. In a copy, run
-`mark --withdraw --address <at> --instruction query` and file the ruling the answer settles;
+`mark --edit-copy "<EDIT COPY>" --withdraw --address <at> --instruction query` and file the ruling the answer settles;
 in a batch, rewrite your answer at that slot. Then run the check and proof steps again.

@@ -124,11 +124,11 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
    nothing, as it does when no tracked file has an uncommitted change. Stage 2's topology and
    stage 7a's freeform check build from it.
 2. **Scope.** Use `target` when given. Otherwise take `git merge-base HEAD <upstream>` and list
-   `git diff --name-only --diff-filter=d <base>..HEAD`, plus
-   `git diff --name-only --diff-filter=d HEAD` for uncommitted tracked work and
-   `git ls-files --others --exclude-standard` for unignored untracked files (excluding deleted
-   paths while keeping new untracked files). When there is no upstream, scope from
-   `git diff --name-only --diff-filter=d HEAD` plus `git ls-files --others --exclude-standard`.
+   `git diff --name-only --diff-filter=d <base>` (committed and uncommitted tracked changes
+   against `<base>`, excluding paths deleted in the working tree) plus
+   `git ls-files --others --exclude-standard` for unignored untracked files. When there is no
+   upstream, scope from `git diff --name-only --diff-filter=d HEAD` plus
+   `git ls-files --others --exclude-standard`.
    Remove every programmatically generated file or document, including any file
    `.gitattributes` marks `linguist-generated`.
    In the proposal, state which scope you used, and list each file removed with the file it is
@@ -146,12 +146,14 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
 
    When reading an existing style sheet, check whether its `measured_ref` resolves in git
    (`git cat-file -e <measured_ref>^{commit}`). When it resolves, inspect
-   `git diff --name-only <measured_ref>` plus uncommitted working-tree changes, and re-measure
-   only the repo facts whose governing files (contributing guide, `.editorconfig`, formatter or
-   continuous-integration configs, `pyproject.toml`, `package.json`, `Makefile`, `.codegraph/`,
-   doc directories, or representative docstrings) changed since `measured_ref`, updating
-   `measured_ref` to `HEAD`. When `measured_ref` is missing or unreachable in git, run full
-   stage-1 discovery.
+   `git diff --name-only <measured_ref>` alongside `git ls-files --others --exclude-standard`,
+   and re-measure only the repo facts whose governing files (contributing guide, `.editorconfig`,
+   formatter or continuous-integration configs, `pyproject.toml`, `package.json`, `Makefile`,
+   doc directories, or representative docstrings) changed since `measured_ref` (step 7 checks
+   gitignored `.codegraph/` directly on disk on every run). Advance `measured_ref` to `HEAD`
+   only when no governing file has uncommitted changes; when any governing file has uncommitted
+   changes, re-measure it for this run and keep the prior `measured_ref` until those changes are
+   committed. When `measured_ref` is missing or unreachable in git, run full stage-1 discovery.
 
    The style sheet's repo facts (persisted across runs) record:
    - `measured_ref` -- the git commit hash the repo facts were measured at;
@@ -193,9 +195,9 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
    `documentSymbol` once on one file of each language in scope, and record which languages
    answered; where you have no language-server tool, record that no probe was possible. Probe
    CodeGraph too: check whether a CodeGraph tool (`codegraph_explore` or the `codegraph`
-   command-line tool) is available in this session (a session fact, never persisted), and record
-   that beside whether a `.codegraph/` index directory exists in the repo (reusing step 4's
-   persisted repo fact when `.codegraph/` is unchanged).
+   command-line tool) is available in this session (a session fact, never persisted), and check
+   directly on disk whether a `.codegraph/` index directory exists in the repo on every run,
+   recording both.
 
 ### Stage 2 -- gather, and the topology
 
@@ -230,7 +232,7 @@ When the binder lists any `freeform` files whose language has a stage-1 formatte
 `none`), verify before opening stage 4 that each such file is already unchanged by that
 formatter, without modifying the working tree: create a temporary detached worktree
 `"<run-dir>/freeform-precheck"` from `<pre-edit ref>`, copy the in-scope freeform files (and any
-modified formatter config in scope) from the repo over it, run the stage-1 formatter command on
+uncommitted formatter config in the working tree) from the repo over it, run the stage-1 formatter command on
 those copies, diff each copy against the repo file with `git diff --no-index`, and remove the
 worktree with `git worktree remove --force "<run-dir>/freeform-precheck"`. (A non-mutating check
 flag on the formatter that reads the working tree directly is equivalent.) If any in-scope
@@ -390,7 +392,7 @@ Act on the exit code first:
 | exit | meaning | what you do |
 |---|---|---|
 | `0` | every place decided | read every changed place whole and sweep every changed place against the style sheet, and rule on any freeform findings, both below; `<stage>_proof0.json` is the closed proof when no place takes a `recast`. Then close the stage, below |
-| `1` | the round rolled back; each refusal line names `<role> <place>: <reason>`, and any `asks the human` lines are questions still pending | send each refusal line to its role, which withdraws the mark the line names with `mark --withdraw --address <place> --instruction <instruction>` and marks again; re-check and re-run, and ask the questions when the re-run exits `5` |
+| `1` | the round rolled back; each refusal line names `<role> <place>: <reason>`, and any `asks the human` lines are questions still pending | send each refusal line to its role, which withdraws the mark the line names with `mark --edit-copy "<copy>" --withdraw --address <place> --instruction <instruction>` and marks again; re-check and re-run, and ask the questions when the re-run exits `5` |
 | `2` | a file could not be read, or a page will not admit: its saved reading no longer matches the installed reader, or its sha or reading disagrees with another input's | where a line ends `regather`, run `stage reopen` with the `--jacket`, `--stage` and `--repo` the stage opened with, which gathers the stage again and seeds fresh copies, and relaunch each of its dispatches with its packet; otherwise correct the invocation. No role is sent a line |
 | `3`, `4` | places or moves carried forward -- `composed`, `contested` or `open` -- to the roles each line names, or to `copy-chief` | run the turns and rule on them, below |
 | `5` | human questions are owed, and nothing was refused | ask them, below, then re-run with `--human` |
@@ -447,7 +449,8 @@ one, or moves text into one -- it is not a `query`. Ask each on its own, showing
   exits `1` refusing that change:
   - for a copy (`collate --human`), send the copy back to its role to run
     `mark --edit-copy "<copy>" --repo "<stage-root>" --withdraw --address <place> --instruction <instruction>`,
-    re-mark without changing the file's matter, and re-run `check`;
+    re-mark without changing the file's matter, re-run `check`, and re-run `collate` with
+    `--human "<run-dir>/human.toml"`;
   - for a turn (`turn --human`), send the turn batch back to its role to replace its rewriting
     answer in `ANSWERS OUT` without changing the file's matter, re-run `check --answers`, and
     re-run `turn` with `--human "<run-dir>/human.toml"`.
@@ -455,10 +458,12 @@ one, or moves text into one -- it is not a `query`. Ask each on its own, showing
 For a `human-review-necessary` `query` on a page, `collate --human "<run-dir>/human.toml"` and
 `turn --human "<run-dir>/human.toml"` still exit `5` while any edit copy or turn answer retains
 that `query` (printing `answered by the human <at>: <role> -- <answer>; <role> replaces this
-query with its mark or answer`). Send each asking role its `[[answer]]` section (or the
-collapsed `[[answer]]` at `<at>`) with its copy so it withdraws its `query`, files the settled
-mark, and re-runs `check`, then re-run `collate` (or `turn`) with the same inputs plus
-`--human "<run-dir>/human.toml"`. When multiple roles settle a collapsed code
+query with its mark or answer`). For a copy (`collate --human`), send each asking role its
+`[[answer]]` section (or the collapsed `[[answer]]` at `<at>`) with its copy so it withdraws
+its `query`, files the settled mark, and re-runs `check`; for a turn (`turn --human`), send
+each asking role its `[[answer]]` section (or the collapsed `[[answer]]` at `<at>`) with its
+turn batch so it replaces its `query` answer in `ANSWERS OUT` and re-runs `check --answers` --
+then re-run `collate` or `turn` with the same inputs plus `--human "<run-dir>/human.toml"`. When multiple roles settle a collapsed code
 concern at `<at>`, compose the resulting prose and any `TODO:` comment into one text as copy
 chief under **Ruling.** below. For a freeform comment, no edit copy holds a `query` mark, so
 compose the resulting prose and any `TODO:` comment directly into the freeform draft under
@@ -609,7 +614,7 @@ Each received binder and edit copy holds only the comment paragraphs over the ca
 `stage open` prints `0 places` across every seeded edit copy (because no `b` or `c` paragraph
 exceeds the cap after `4c` closed), do not dispatch `comment-review:comment-review-compact`:
 run `collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json"`
-directly on the empty seeded copy and close the stage with
+directly on the empty seeded copy or copies and close the stage with
 `stage close --jacket "<run-dir>/jacket.json" --stage 6 --proof "<run-dir>/6_proof0.json"`.
 
 Otherwise dispatch `comment-review:comment-review-compact` with `VOCABULARY`

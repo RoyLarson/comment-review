@@ -229,6 +229,15 @@ class TestTheCheckItselfFires(unittest.TestCase):
         self.assertTrue(errors)
         self.assertIn("duplicate", " ".join(errors))
 
+    def test_duplicate_tools_key_is_rejected(self):
+        text = self._agent_with_frontmatter(
+            'tools: ["Read", "Grep", "Glob", "Bash", "Write", "Edit", "LSP"]',
+            'tools: ["Read", "Grep", "Glob", "Bash", "Write", "Edit", "LSP"]',
+        )
+        errors = agent_tools_errors(text, "example.md")
+        self.assertTrue(errors)
+        self.assertIn("duplicate `tools:` key", " ".join(errors))
+
     def test_empty_or_malformed_tools_is_rejected(self):
         for line in ("tools:", "tools: []", 'tools: ["Read"', "tools: [1, 2]"):
             with self.subTest(line=line):

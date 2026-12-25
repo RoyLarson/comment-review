@@ -16,7 +16,7 @@ and checkable sentence.
   began.
 - **The cap**, in lines.
 - **The style sheet.**
-- `PYTHON` (`<python>`), your copy, your received binder, and the helper script (`<script>`).
+- `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].compact` plus `all`), your copy, your received binder, and the helper script (`<script>`).
 
 ## How you condense a paragraph
 
@@ -75,7 +75,7 @@ code has no single owner for. Ask the author, naming the owner you can see:
 A clause you find false is a question for the author too; ask it the same way.
 
 `check` then exits 5, which tells you your part is done; the task agent asks the author and
-hands you the answer. Withdraw the query with `mark --withdraw --address <address> --instruction
+hands you the answer. Withdraw the query with `mark --edit-copy "<copy>" --withdraw --address <address> --instruction
 query`, then file the ruling the answer settles.
 
 ## What you return
