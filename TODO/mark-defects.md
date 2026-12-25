@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 49 of 62 tasks closed
+Progress: 51 of 62 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, a code review of `desk/mark.py` that ran `parse`
@@ -366,11 +366,12 @@ cites as its measured example of a field answering neither necessary nor purpose
       flows/fill.py:427 derive a ruling from the page text, not the slot's
       carried raw_text
         > 2026-11-22 Check (M2): drop on a cut slot keeps '# and the floor is one'
-- [ ] T59 | Strip the trailing newline with the BOM from an @path file in
+- [x] T59 | Stripped BOM and single trailing newline in flows.fill.read_at_value | 2d6906d6 | Strip
+      the trailing newline with the BOM from an @path file in
       commands/mark.py:109 _from_file
         > 2026-11-22 Check (M28): --false @f.txt holding 'two\n' stores '# two'
-- [ ] T60 | Read a dash-led @path value as a value, not an option, in
-      commands/mark.py:129
+- [x] T60 | Expanded @path post-parse_args so dash-led @file values stay values | 2d6906d6 | Read
+      a dash-led @path value as a value, not an option, in commands/mark.py:129
         > 2026-11-22 Check (M41): --true @-x.txt is read as a file, exit 0
 - [ ] T61 | Delete the unused dict(given) copy in desk/proof/mark.py mark
       construction
