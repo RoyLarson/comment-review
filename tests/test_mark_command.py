@@ -235,6 +235,134 @@ class TestARulingIsPlaced:
         code, _ = run(*flags)
         assert code == command.UNREADABLE
 
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            ("\ufeffhello\r\n", "hello"),
+            ("\ufeffhello\n", "hello"),
+            ("two\n", "two"),
+        ],
+    )
+    def test_at_path_strips_bom_and_one_trailing_newline(self, run, content, expected):
+        """`mark-defects` T59: editor BOM and single trailing newline are stripped."""
+        (run.dir / "true.txt").write_bytes(content.encode("utf-8"))
+        flags = list(CORRECT)
+        flags[flags.index("2")] = "@" + str(run.dir / "true.txt")
+        code, out = run(*flags)
+        assert code == command.OK, out
+        slot = run.copy()["sheets"][0]["marks"][0]
+        assert slot["claim"]["true"] == expected
+        assert slot["change"] == f"# one\n# {expected}\n# three\n"
+
+    def test_at_path_holding_only_bom_and_newline_strips_to_empty(self, run):
+        """`mark-defects` T59: a file holding only UTF-8 BOM + newline reads as ''."""
+        (run.dir / "empty.txt").write_bytes("\ufeff\n".encode("utf-8"))
+        code, out = run(
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "drop",
+            "--drop",
+            "# one\n# two\n# three",
+            "--change",
+            "@" + str(run.dir / "empty.txt"),
+            "--reason",
+            "whole paragraph is untrue",
+            "--cite",
+            "m.py:5",
+        )
+        assert code == command.OK, out
+        assert run.copy()["sheets"][0]["marks"][0]["change"] == ""
+
+    def test_at_path_preserves_false_clause_without_trailing_newline(self, run):
+        """`mark-defects` T59 (M28): `--false @f.txt` holding 'two\\n' matches 'two'."""
+        (run.dir / "false.txt").write_text("two\n", encoding="utf-8")
+        flags = list(CORRECT)
+        flags[flags.index("two")] = "@" + str(run.dir / "false.txt")
+        code, out = run(*flags)
+        assert code == command.OK, out
+        slot = run.copy()["sheets"][0]["marks"][0]
+        assert slot["claim"]["false"] == "two"
+        assert slot["change"] == "# one\n# 2\n# three\n"
+
+    @pytest.mark.parametrize(
+        ("flag_builder", "prose"),
+        [
+            (lambda path: ("--change", f"@{path}"), "--leading-dash-prose"),
+            (lambda path: (f"--change=@{path}",), "--leading-dash-prose"),
+            (lambda path: ("--change", f"@{path}"), "-bullet"),
+            (lambda path: (f"--change=@{path}",), "-- leading dash prose"),
+        ],
+    )
+    def test_dash_led_at_path_change_is_read_as_a_value(self, run, flag_builder, prose):
+        """`mark-defects` T60: dash-led content in `@path` does not trip argparse."""
+        to_file = run.dir / "change.txt"
+        to_file.write_text(prose + "\n", encoding="utf-8")
+        code, out = run(
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "patch",
+            "--from",
+            "# one\n# two\n# three",
+            "--to",
+            f"@{to_file}",
+            "--reason",
+            "replace with dash-led prose",
+            "--cite",
+            "m.py:5",
+            *flag_builder(to_file),
+        )
+        assert code == command.OK, out
+        assert run.copy()["sheets"][0]["marks"][0]["change"] == prose
+
+    def test_dash_led_at_path_drop_is_read_as_a_value(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """`mark-defects` T60: `--drop @file` with '-bullet' is read as a value."""
+        (tmp_path / "m.py").write_text("x = 1\n# -bullet\ny = 2\n", encoding="utf-8")
+        copy_path = tmp_path / "copy.json"
+        binder = a_binder_over({"m.py@b1": "# -bullet"})
+        copy_path.write_text(
+            json.dumps(seed(binder, "block-context")), encoding="utf-8"
+        )
+        drop_file = tmp_path / "drop.txt"
+        drop_file.write_text("-bullet\n", encoding="utf-8")
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            command,
+            "--edit-copy",
+            str(copy_path),
+            "--repo",
+            str(tmp_path),
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "drop",
+            "--drop",
+            f"@{drop_file}",
+            "--reason",
+            "bullet is untrue",
+            "--cite",
+            "m.py:3",
+        )
+        assert code == command.OK, out
+        saved = json.loads(copy_path.read_text(encoding="utf-8"))
+        assert saved["sheets"][0]["marks"][0]["claim"]["drop"] == "-bullet"
+
+    def test_dash_led_at_filename_with_dash_content_is_read(self, run, monkeypatch):
+        """`mark-defects` T60 (M41): `--true @-x.txt` reads the file as a value."""
+        monkeypatch.chdir(run.dir)
+        (run.dir / "-x.txt").write_text("-x\n", encoding="utf-8")
+        flags = list(CORRECT)
+        flags[flags.index("2")] = "@-x.txt"
+        code, out = run(*flags)
+        assert code == command.OK, out
+        slot = run.copy()["sheets"][0]["marks"][0]
+        assert slot["claim"]["true"] == "-x"
+        assert slot["change"] == "# one\n# -x\n# three\n"
+
     def test_withdraw_takes_a_placed_mark_back(self, run):
         """`mark-defects` T24, through the command: the slot is handed back as
         it was seeded, and the role places its ruling again."""
@@ -341,18 +469,18 @@ ADD_OVER_PROSE: tuple[str, ...] = (
 class TestAnAddAndAMoveCarryTheParagraphAsItWillRead:
     """`decision-log.md Process: #175` and `#176`, through the console."""
 
-    def test_an_add_over_prose_takes_its_raw_text_from_a_file(self, run):
-        reads = "# one\n# two\n# three\n# and that is all of them\n"
-        (run.dir / "reads.txt").write_text(reads, encoding="utf-8")
+    def test_an_add_over_prose_reads_stripped_raw_text_from_at_path(self, run):
+        reads = "# one\n# two\n# three\n# and that is all of them"
+        (run.dir / "reads.txt").write_text(reads + "\n", encoding="utf-8")
         code, out = run(*ADD_OVER_PROSE, "--raw-text", "@" + str(run.dir / "reads.txt"))
         assert code == command.OK, out
         slot = run.copy()["sheets"][0]["marks"][0]
         assert slot["raw_text"] == reads
         assert slot["change"] == "# and that is all of them\n"
 
-    def test_a_raw_text_spelled_flag_equals_at_path_is_read_too(self, run):
-        reads = "# one\n# two\n# three\n# and that is all of them\n"
-        (run.dir / "reads.txt").write_text(reads, encoding="utf-8")
+    def test_a_raw_text_flag_equals_at_path_reads_stripped_file(self, run):
+        reads = "# one\n# two\n# three\n# and that is all of them"
+        (run.dir / "reads.txt").write_text(reads + "\n", encoding="utf-8")
         code, out = run(*ADD_OVER_PROSE, "--raw-text=@" + str(run.dir / "reads.txt"))
         assert code == command.OK, out
         assert run.copy()["sheets"][0]["marks"][0]["raw_text"] == reads

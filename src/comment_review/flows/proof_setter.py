@@ -107,6 +107,10 @@ class Step(StrEnum):
 STEPS = tuple(Step)
 
 
+#: Errors raised when reconstructing a saved `ReadingContext` from malformed fields.
+_CONTEXT_ERRORS = (TypeError, ValueError)
+
+
 class Refusal(NamedTuple):
     """One reason the run stopped, and where.
 
@@ -447,7 +451,7 @@ def _one(
         return None, Refusal("read", rel, "malformed saved reading context; regather")
     try:
         ReadingContext(reading.language, reading.reader)
-    except (TypeError, ValueError):
+    except _CONTEXT_ERRORS:
         return None, Refusal("read", rel, "malformed saved reading context; regather")
     page = page_of(source, rel=rel, source=held, reading_context=reading)
     if isinstance(page, ReadFailure):

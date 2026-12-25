@@ -19,7 +19,7 @@ from helpers import a_binder_over, a_small_real_tree, binder_of
 
 from comment_review.desk.proof.mark import read_mark, untouched
 from comment_review.flows.distribute import seed
-from comment_review.flows.fill import fill, withdraw
+from comment_review.flows.fill import fill, read_at_value, withdraw
 
 
 @pytest.mark.parametrize("operation", ["fill", "withdraw"])
@@ -713,3 +713,33 @@ class TestACueThePageDoesNotHaveIsRefused:
         placed, why = fill(copy, entry, None)
         assert placed is None
         assert any("no checkout" in reason for reason in why)
+
+
+class TestReadAtValue:
+    def test_literal_and_lone_at_are_returned_verbatim(self):
+        assert read_at_value("plain") == ("plain", "")
+        assert read_at_value("@") == ("@", "")
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("\ufeffhello\r\n", "hello"),
+            ("\ufeffhello\n", "hello"),
+            ("\ufeff\n", ""),
+            ("\ufeff", ""),
+            ("line1\r\nline2\n\n", "line1\nline2\n"),
+            ("--leading-dash\r\n", "--leading-dash"),
+        ],
+    )
+    def test_at_path_strips_bom_normalizes_endings_and_strips_one_trailing_lf(
+        self, tmp_path, raw, expected
+    ):
+        target = tmp_path / "value.txt"
+        target.write_bytes(raw.encode("utf-8"))
+        assert read_at_value(f"@{target}") == (expected, "")
+
+    def test_unreadable_at_path_returns_none_and_reason(self, tmp_path):
+        missing = tmp_path / "missing.txt"
+        value, why = read_at_value(f"@{missing}")
+        assert value is None
+        assert "cannot read" in why and str(missing) in why

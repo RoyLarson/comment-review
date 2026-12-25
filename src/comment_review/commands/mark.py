@@ -52,17 +52,14 @@ paragraph under its remit, one invocation at a time.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
-from comment_review import constants, exceptions
 from comment_review.commands.report import BROKEN, OK, refused
 from comment_review.commands.report import UNREADABLE as UNREADABLE
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.mark import Instruction, mark_type
-from comment_review.flows.fill import admitted, fill, withdraw
+from comment_review.flows.fill import admitted, fill, read_at_value, withdraw
 from comment_review.flows.proof_io import load_copy, save_wire
-from comment_review.machine.repo import read_raw
 
 #: Every claim key any type names, in the order `docs/the-mark.md` lists the
 #: instructions. Each is a flag; which ones an instruction accepts is its
@@ -71,8 +68,17 @@ CLAIM_FLAGS = tuple(
     dict.fromkeys(key for name in INSTRUCTIONS for key in mark_type(name).claim_all)
 )
 
-#: The prefix that says "read this value from a file".
-FROM_FILE = "@"
+#: String-valued options whose `@path` values are resolved after `parse_args`.
+_VALUE_FIELDS = (
+    "edit_copy",
+    "address",
+    "quote",
+    *CLAIM_FLAGS,
+    "reason",
+    "change",
+    "raw_text",
+    "repo",
+)
 
 
 class _Source(argparse.Action):
@@ -95,52 +101,28 @@ class _Source(argparse.Action):
         setattr(namespace, self.dest, sources)
 
 
-def _names_a_file(value: str) -> bool:
-    """Whether `value` is an `@path` -- the prefix and something after it."""
-    return value.startswith(FROM_FILE) and len(value) > 1
-
-
-def _from_file(value: str) -> tuple[str | None, str]:
-    """The text of the file an `@path` value names, or None and why not.
-
-    The file's line endings become LF, whatever it was written with: a slot's
-    `raw_text` is the page's lines joined on LF, so that is the form a
-    `change` or a clause is compared against, and a CRLF scratch file on
-    Windows would otherwise never match.
-    """
-    path = Path(value[1:])
-    try:
-        return constants.LINE_BREAK.sub("\n", read_raw(path)), ""
-    except exceptions.READ_ERRORS as err:
-        return None, f"cannot read {path}: {err}"
-
-
-def _expanded(argv: list[str]) -> tuple[list[str], list[str]]:
-    """`argv` with every `@path` value replaced by that file's text.
-
-    A value is read from its file whether it stands as its own token or
-    follows a flag's `=` -- `--true=@path`, which argparse reads as it reads
-    `--true @path`. A flag is never a path, and neither is a lone `@`.
-    A value that opens with `@` and has more after it is always read as a
-    path; a literal one is passed in a file.
-    """
-    out: list[str] = []
+def _expand_args(args: argparse.Namespace) -> list[str]:
+    """Resolve every `@path` value on parsed `args`; return any read problems."""
     problems: list[str] = []
-    for token in argv:
-        flag, eq, value = token.partition("=")
-        if token.startswith("--") and eq and _names_a_file(value):
-            text, why = _from_file(value)
-        elif _names_a_file(token) and not token.startswith("-"):
-            flag, eq = "", ""
-            text, why = _from_file(token)
-        else:
-            out.append(token)
-            continue
+
+    def resolve(value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        text, why = read_at_value(value)
         if text is None:
             problems.append(why)
-        else:
-            out.append(f"{flag}{eq}{text}")
-    return out, problems
+        return text
+
+    for field in _VALUE_FIELDS:
+        text = resolve(getattr(args, field))
+        if text is not None:
+            setattr(args, field, text)
+    for source in args.sources or ():
+        for key, value in source.items():
+            text = resolve(value)
+            if text is not None:
+                source[key] = text
+    return problems
 
 
 def _entry(args: argparse.Namespace) -> tuple[dict, list[str]]:
@@ -232,10 +214,10 @@ def main() -> int:
         help="the checkout a --cite is read from and the ruling admitted against"
         " (default: the copy's own read_from.root)",
     )
-    argv, why = _expanded(sys.argv[1:])
+    args = ap.parse_args()
+    why = _expand_args(args)
     if why:
         return refused(why)
-    args = ap.parse_args(argv)
     if not args.instruction:
         ap.error("--instruction is required, and with --withdraw names what goes")
     if args.quote is not None and not args.withdraw:

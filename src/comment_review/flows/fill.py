@@ -7,6 +7,7 @@
     marks_on(copy) -> every entry on it that parses as a mark
     quoted_sources(root, sources) -> each source with its `verbatim` read in
     withdraw(copy, address, instruction, quote) -> one placed ruling taken back
+    read_at_value(value) -> `value`, or the normalized file text for `@path`
 
 A placed ruling is admitted as `collate` admits a copy: the copy as it would
 stand with the ruling on it goes through `flows.verify.admit`, and a finding at
@@ -94,6 +95,31 @@ from comment_review.machine.repo import can_escape, read_raw
 from comment_review.reading.addresser import cue_of, holds_carriage_return, unflatten
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
+
+#: The prefix that says "read this value from a file".
+FROM_FILE = "@"
+
+
+def read_at_value(value: str) -> tuple[str | None, str]:
+    """Return `value`, or the normalized file text when `value` names `@path`.
+
+    A lone `@` is kept literally; `@<path>` reads strict UTF-8 text from
+    `<path>`, strips a leading UTF-8 BOM, normalizes CRLF/CR line breaks to LF
+    so clauses compare against `raw_text`, and strips a single trailing LF added
+    by editors. Returns `(None, reason)` when reading fails.
+    """
+    if not (value.startswith(FROM_FILE) and len(value) > 1):
+        return value, ""
+    path = Path(value[1:])
+    try:
+        text = read_raw(path)
+    except READ_ERRORS as err:
+        return None, f"cannot read {path}: {err}"
+    text = constants.without_mark(text)
+    text = constants.LINE_BREAK.sub("\n", text)
+    if text.endswith("\n"):
+        text = text[:-1]
+    return text, ""
 
 
 def _slots_at(copy: dict, address: str) -> tuple[list | None, list[int]]:
