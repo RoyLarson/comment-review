@@ -27,7 +27,7 @@ from comment_review.flows.on_the_page import real_path
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.transcribe import CopyTranscription, cue_order_key
-from comment_review.machine.repo import write_raw
+from comment_review.machine.repo import remove_tree, write_raw
 from comment_review.reading.addresser import address_for, cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
@@ -228,3 +228,20 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
         order = _cue_order(_load_page(repo, rel, readings.get(rel)))
         _write_diff_entries(out, rel, diffs_by_rel.get(rel, []), order)
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)
+
+
+def save_views(
+    out: Path,
+    repo: Path,
+    docket: Docket,
+    transcription: CopyTranscription | None = None,
+) -> None:
+    """Save comparison views for `transcription` or `docket`; remove `out` on error."""
+    try:
+        if transcription is not None:
+            save_copy(out, transcription)
+        else:
+            save_docket(out, docket, repo)
+    except OSError:
+        remove_tree(out, ignore_errors=True)
+        raise

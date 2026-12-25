@@ -17,9 +17,13 @@ import sys
 from pathlib import Path
 
 from comment_review.commands.report import refused
-from comment_review.desk.marks.rules import allowed
-from comment_review.desk.stages import ROLES
-from comment_review.flows.distribute import IncompatibleBinder, admit_binder, seed
+from comment_review.flows.distribute import (
+    ROLES,
+    IncompatibleBinder,
+    admit_binder,
+    allowed,
+    seed,
+)
 from comment_review.flows.proof_io import format_json, load_binder, save_json
 
 

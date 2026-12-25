@@ -6,10 +6,9 @@ The flow acquires and sets each source; this command presents its comparisons.
 import argparse
 from pathlib import Path
 
-from comment_review.flows.compositor import round_trip
+from comment_review.flows.compositor import classify, round_trip
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.reading.diagnostics import ReadFailure
-from comment_review.results.compositor import identity, lossless
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,18 +30,16 @@ def main(argv: list[str] | None = None) -> int:
             broken += 1
             print(f"  LOSSY   {format_failure(result, path=raw.as_posix())}")
             continue
-        gone = lossless(result.original, result.rendered)
-        if gone is not None:
+        status, detail = classify(result)
+        if status == "lossy":
             broken += 1
-            print(f"  LOSSY   {raw} -- {gone}")
-            continue
-        why = identity(result.original, result.rendered)
-        if why is None:
+            print(f"  LOSSY   {raw} -- {detail}")
+        elif status == "identical":
             same += 1
             print(f"  set     {raw}")
         else:
             moved += 1
-            print(f"  moved   {raw} -- {why}")
+            print(f"  moved   {raw} -- {detail}")
     print(f"\n{same} identical, {moved} normalised, {broken} LOSSY")
     # Read or rendering refusals and lost or invented lines fail. A byte
     # difference retaining every line is reported as successful normalisation.

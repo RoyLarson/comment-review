@@ -65,12 +65,8 @@ from comment_review.commands.report import (
     OK,
     UNREADABLE,
     human_answers,
-    lines,
     refused,
 )
-from comment_review.desk.collator import Cache
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.report import AsksTheHuman, refusal_line
 from comment_review.flows.answers import answers_of, contracts, slot_key, slots_of
 from comment_review.flows.human import (
     HumanAnswer,
@@ -87,7 +83,8 @@ from comment_review.flows.proof_io import (
     load_value,
     repo_root_of,
 )
-from comment_review.flows.verify import admit
+from comment_review.flows.report import answered_query_lines, refusal_line
+from comment_review.flows.verify import admit, parse_copy
 
 
 def _for_the_role(query: HumanQuery) -> str:
@@ -117,8 +114,9 @@ def _asks_the_human(asks: list[tuple[HumanQuery, HumanAnswer | None]]) -> int:
         if answer is None:
             print(_for_the_role(query))
             continue
-        event = AsksTheHuman(query.role, query.at, query.question, answer.answer)
-        for line in lines(event):
+        for line in answered_query_lines(
+            query.role, query.at, query.question, answer.answer
+        ):
             print(line)
     return len(asks)
 
@@ -143,7 +141,7 @@ def _check_copy(
     loaded, why = load_copy(Path(path))
     if why:
         return refused(why)
-    copy, problems = EditCopy.deserialize(path, loaded)
+    copy, problems = parse_copy(path, loaded)
     if copy is None:
         for line in problems:
             print(line)
@@ -207,12 +205,11 @@ def _check_answers(
         for slot in slots
         if isinstance(slot, dict) and slot.get("address")
     }
-    cache: Cache = {}
     root = repo_root_of(
         repo, (slot.get("read_from") for slot in sent.values())
     ) or Path(".")
     answers, problems = answers_of(
-        role, sent, slots_of(loaded, role), _never_sent, root, cache
+        role, sent, slots_of(loaded, role), _never_sent, root
     )
     given = {role: answers}
     approvals, declined = corrections_in_answers(given, human)

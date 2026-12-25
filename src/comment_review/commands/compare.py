@@ -11,24 +11,14 @@ whose row-level text differs between the two roots.
 `--original` and `--revise` are two bare directories, so a changed address
 is printed alone, the one fact two directory trees can answer.
 
-The work is inline here rather than in a flow module. A command exposes a
-flow, and here there is no docket to resolve, only two trees to read and
-compare, so there is no flow underneath to expose.
+The work is `flows.compare`; this is only the console face of it.
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from comment_review.binder.binder import bind
-from comment_review.differences import unified
-from comment_review.flows.page_for import page_of
-from comment_review.flows.read_diagnostics import format_failure
-from comment_review.flows.reading_context import context_for
-from comment_review.flows.source import source_of
-from comment_review.machine.repo import walk_files
-from comment_review.reading.diagnostics import ReadFailure
-from comment_review.reading.language import INSTALLED_REGISTRY
+from comment_review.flows.compare import compare_trees
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,93 +47,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"CANNOT READ {args.revise}: not a directory")
         return 2
 
-    # With no paths, compare the pages the revise holds. A revise holds only
-    # the pages its docket schedules, so no other page is the revise's to
-    # compare. Explicit paths resolve against `--original`, and one outside
-    # `--original` or missing from the revise is named on stderr, below.
-    original_root = original.resolve()
-    changed_addresses: list[str] = []
-    # Report acquisition and page admission failures on stderr even when the
-    # texts match. Exit stays 0: an unreadable page is not an unreadable root.
-    skipped: list[str] = []
-    if args.paths:
-        rels: list[str] = []
-        for raw in args.paths:
-            p = Path(raw)
-            try:
-                rels.append(
-                    (p if p.is_absolute() else original_root / p)
-                    .resolve()
-                    .relative_to(original_root)
-                    .as_posix()
-                )
-            except ValueError:
-                skipped.append(f"{raw}: outside --original")
-    else:
-        rels = _every_page(revise)
-    for rel in rels:
-        context = context_for(original / rel)
-        before_source = source_of(original / rel)
-        after_source = source_of(revise / rel)
-        if isinstance(before_source, ReadFailure):
-            skipped.append(format_failure(before_source, path=rel))
-            continue
-        if isinstance(after_source, ReadFailure):
-            skipped.append(format_failure(after_source, path=rel))
-            continue
-        if isinstance(context, ReadFailure):
-            before_page = after_page = context
-        else:
-            before_page = page_of(
-                original / rel, rel=rel, source=before_source, reading_context=context
-            )
-            after_page = (
-                before_page
-                if before_source.text == after_source.text
-                else page_of(
-                    revise / rel,
-                    rel=rel,
-                    source=after_source,
-                    reading_context=context,
-                )
-            )
-        if before_source.text != after_source.text:
-            _write_diff("".join(unified(before_source.text, after_source.text, rel)))
-        if isinstance(before_page, ReadFailure):
-            skipped.append(
-                f"{format_failure(before_page, path=rel)} (addresses not compared)"
-            )
-            continue
-        if isinstance(after_page, ReadFailure):
-            skipped.append(
-                f"{format_failure(after_page, path=rel)} (addresses not compared)"
-            )
-            continue
-        if before_source.text == after_source.text:
-            continue
-        before_binder = bind([before_page], read_from={"root": str(original)})
-        after_binder = bind([after_page], read_from={"root": str(revise)})
-        before_rows = {b.address: b.raw_text for b in before_binder.paragraphs}
-        after_rows = {b.address: b.raw_text for b in after_binder.paragraphs}
-        # !! The union of both sides. `bind` here carries no `absent=True`, so
-        # a `drop` that empties a place removes its row entirely, and that
-        # address is present in the original and gone from the revise.
-        #
-        # ! A drop is a change a role must see. This module's docstring
-        # promises *"one line per address whose row-level text differs between
-        # the two roots"*, and an address that stopped existing differs.
-        changed_addresses.extend(
-            address
-            for address in sorted(before_rows | after_rows)
-            if before_rows.get(address) != after_rows.get(address)
-        )
+    result = compare_trees(original, revise, args.paths)
+    for diff in result.diffs:
+        _write_diff(diff)
 
-    if changed_addresses:
+    if result.changed_addresses:
         print()
-        for address in changed_addresses:
+        for address in result.changed_addresses:
             print(f"{address}\trole not tracked -- no docket reaches compare")
 
-    for line in skipped:
+    for line in result.skipped:
         print(f"NOT COMPARED {line}", file=sys.stderr)
 
     return 0
@@ -164,17 +77,3 @@ def _write_diff(text: str) -> None:
         buffer.flush()
     else:
         sys.stdout.write(text)
-
-
-def _every_page(root: Path) -> list[str]:
-    """Every page's path under `root`, posix-relative.
-
-    What a caller naming no `paths` at all gets compared instead.
-    """
-    resolved_root = root.resolve()
-    rels = []
-    for path in walk_files(root):
-        if INSTALLED_REGISTRY.for_path(path) is None:
-            continue
-        rels.append(path.resolve().relative_to(resolved_root).as_posix())
-    return sorted(rels)

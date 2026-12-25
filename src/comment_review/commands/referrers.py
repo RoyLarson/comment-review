@@ -2,8 +2,7 @@
 
     python -m comment_review referrers --repo D [--out PATH] <targets...>
 
-The work is `concordance.referrers.tokens_for` and
-`flows.referrers.files_naming`; this is only the console face of it.
+The work is `flows.referrers.find_referrers`; this is only the console face of it.
 
 It writes nothing but the `--out` file, and exits 0 whenever its arguments parse and
 that file can be opened; an `--out` it cannot open raises. It is an input to a
@@ -12,12 +11,10 @@ read, and stays outside what an instruction may target.
 """
 
 import argparse
-from collections import defaultdict
 from pathlib import Path
 
 from comment_review.commands.report import run_with_out
-from comment_review.flows.referrers import files_naming, harvest_tokens
-from comment_review.machine.repo import git_ls_files, walk_files
+from comment_review.flows.referrers import find_referrers
 
 
 def main() -> int:
@@ -40,60 +37,20 @@ def main() -> int:
 
 def _report(args: argparse.Namespace) -> int:
     """Everything the run prints, so `--out` can wrap it in one place."""
-    repo = Path(args.repo).resolve()
-    tracked = git_ls_files(repo)
-    if tracked is None:
+    found = find_referrers(Path(args.repo), args.targets)
+    if found.no_git_index:
         print("NO GIT INDEX -- cannot resolve referrers. Say so in the stage 3 report.")
         return 0
+    for line in found.skipped:
+        print(line)
 
-    under_review: set[str] = set()
-    for raw in args.targets:
-        raw_path = Path(raw)
-        candidate = (raw_path if raw_path.is_absolute() else repo / raw_path).resolve()
-        if not candidate.is_relative_to(repo):
-            print(f"  skipped {raw}: outside --repo")
-            continue
-        if candidate.is_dir():
-            for found in walk_files(candidate):
-                try:
-                    under_review.add(found.resolve().relative_to(repo).as_posix())
-                except ValueError:
-                    print(f"  skipped {found}: outside --repo")
-        else:
-            under_review.add(candidate.relative_to(repo).as_posix())
-
-    all_tokens, unreadable = harvest_tokens(repo, under_review)
-
-    hits: dict[str, set[str]] = defaultdict(set)
-    dropped: list[tuple[str, int]] = []
-    # A set, so two targets sharing a token print it once.
-    unsearched: set[str] = set()
-    total_tracked = len(tracked)
-    threshold = total_tracked // 10 if total_tracked >= 10 else None
-    if all_tokens:
-        found_by_token, reason = files_naming(repo, all_tokens)
-        if found_by_token is None:
-            for token in all_tokens:
-                # The search never completed, so a real referrer for this token
-                # may exist unreported. A different state from zero matches.
-                unsearched.add(f"token {token!r} could not be searched ({reason})")
-        else:
-            for token in sorted(all_tokens):
-                matched = [f for f in found_by_token[token] if f not in under_review]
-                count = len(matched)
-                if threshold is not None and count > threshold:
-                    dropped.append((token, count))
-                    continue
-                for f in matched:
-                    hits[f].add(token)
-
-    print(f"REFERENCE ONLY candidates for {len(under_review)} file(s) under review")
+    print(f"REFERENCE ONLY candidates for {found.under_review} file(s) under review")
     print(
         "Every line is a file to READ. None of them may be the target of "
         "an instruction.\n"
     )
-    if not hits:
-        if unsearched:
+    if not found.hits:
+        if found.unsearched:
             # A weaker claim than the plain-absence line below: some searches
             # did not run at all, so a real referrer may sit behind one of them.
             print(
@@ -101,35 +58,35 @@ def _report(args: argparse.Namespace) -> int:
                 "  searches did not complete; see NOT CHECKED below before\n"
                 "  treating this as a complete result."
             )
-        elif dropped:
+        elif found.dropped:
             print(
                 "  none kept -- every matching token exceeded the 1/10 threshold;\n"
                 "  see DROPPED below."
             )
         else:
             print("  none -- nothing tracked names these files.")
-    for f in sorted(hits):
-        print(f"  {f}\n      names: {', '.join(sorted(hits[f]))}")
-    if dropped:
+    for f, tokens in found.hits.items():
+        print(f"  {f}\n      names: {', '.join(tokens)}")
+    if found.dropped:
         print(
-            f"\nDROPPED -- matched more than 1/10 of {total_tracked}"
-            f" tracked files (> {threshold}):"
+            f"\nDROPPED -- matched more than 1/10 of {found.total_tracked}"
+            f" tracked files (> {found.threshold}):"
         )
-        for token, count in sorted(dropped):
+        for token, count in found.dropped:
             print(f"    {token} ({count} files)")
-    if unreadable or unsearched:
+    if found.unreadable or found.unsearched:
         print("\nNOT CHECKED -- these are gaps, not passes:")
-        for u in unreadable:
+        for u in found.unreadable:
             print(f"    {u}")
-        for u in sorted(unsearched):
+        for u in found.unsearched:
             print(f"    {u}")
-        if unreadable:
+        if found.unreadable:
             print(
                 "    !! Path and stem tokens for these were still searched; their\n"
                 "      public top-level definitions were NOT harvested. The candidate\n"
                 "      list for them is incomplete until this list is empty."
             )
-        if unsearched:
+        if found.unsearched:
             print(
                 "    !! A token whose search could not complete may have real\n"
                 "      referrers this report never saw. The candidate list is\n"

@@ -146,7 +146,7 @@ def answers_of(
     returned: list,
     unsent: Callable[[str], str],
     root: Path,
-    cache: Cache,
+    cache: Cache | None = None,
 ) -> tuple[dict[str, Answer], list[Problem]]:
     """One role's answers, paired to the slots it was sent, or the problems.
 
@@ -174,7 +174,7 @@ def answers_of(
         root: the checkout each answer's `cite` is resolved against. An
             answer's evidence is verified as a mark's is, by the same checks.
         cache: path -> lines, shared across the roles of one turn so a file
-            several answers cite is read once.
+            several answers cite is read once. Omit for a single-role check.
 
     Returns:
         `(slot key -> Answer, the problems)`, the problems in slot order after
@@ -195,6 +195,7 @@ def answers_of(
             continue
         answered.setdefault(address, []).append((i, entry))
 
+    active_cache: Cache = {} if cache is None else cache
     out: dict[str, Answer] = {}
     for address, sent_slot in sent.items():
         slot = sent_slot.answer_context() if isinstance(sent_slot, Slot) else sent_slot
@@ -209,7 +210,7 @@ def answers_of(
         read: list[tuple[int, Answer]] = []
         refused: list[Problem] = []
         for i, entry in entries:
-            answer, why = _read_one(address, slot, entry, root, cache)
+            answer, why = _read_one(address, slot, entry, root, active_cache)
             if answer is None:
                 refused += [Problem(role, address, one) for one in why]
             else:

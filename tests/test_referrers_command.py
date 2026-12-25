@@ -10,6 +10,7 @@ from helpers import git_in
 
 from comment_review.commands import referrers as referrers_command
 from comment_review.constants import BYTE_ORDER_MARK
+from comment_review.flows import referrers as referrers_flow
 from comment_review.flows.referrers import files_naming
 
 
@@ -48,7 +49,7 @@ def test_a_run_that_fails_leaves_no_out_file(tmp_path, monkeypatch, capsys):
     def fails(*args):
         raise RuntimeError("the search broke")
 
-    monkeypatch.setattr(referrers_command, "files_naming", fails)
+    monkeypatch.setattr(referrers_flow, "files_naming", fails)
     out = tmp_path / "referrers.txt"
     with pytest.raises(RuntimeError):
         run_command(

@@ -14,7 +14,14 @@ from typing import NamedTuple
 
 from comment_review.binder.binder import Binder
 from comment_review.desk.stages import ROLES, Stage
+from comment_review.desk.topology import read as _read_topology
 from comment_review.flows.fan_out import OverlappingShards, UncoveredPage, partition
+
+
+def read_topology(text: str) -> tuple[list[Stage], str]:
+    """Parse topology TOML text through `desk.topology.read`."""
+    return _read_topology(text)
+
 
 #: A stage's name and, in order, `(role, ways)` -- how many shards the role is
 #: split into. `ways == 1` is one dispatch over every page.

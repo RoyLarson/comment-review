@@ -1,14 +1,15 @@
 """Stage 3, inbound: the git search behind `referrers`."""
 
 import re
-from collections.abc import Collection
+from collections import defaultdict
+from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import overload
+from typing import NamedTuple, overload
 
 from comment_review import exceptions
 from comment_review.concordance.referrers import tokens_for
 from comment_review.constants import without_mark
-from comment_review.machine.repo import git, read_raw
+from comment_review.machine.repo import git, git_ls_files, read_raw, walk_files
 
 #: POSIX extended regular expression metacharacters escaped in literal tokens.
 _ERE_META = re.compile(r"([.^$*+?()\[\]{}|\\])")
@@ -229,3 +230,79 @@ def files_naming(
             return None, reason
         return found[tokens], ""
     return _files_naming_many(repo, tokens)
+
+
+class ReferrersReport(NamedTuple):
+    """Structured result of resolving inbound reference candidates."""
+
+    no_git_index: bool
+    under_review: int
+    total_tracked: int
+    threshold: int | None
+    hits: dict[str, tuple[str, ...]]
+    dropped: tuple[tuple[str, int], ...]
+    unreadable: tuple[str, ...]
+    unsearched: tuple[str, ...]
+    skipped: tuple[str, ...]
+
+
+def find_referrers(repo: Path, targets: Sequence[str]) -> ReferrersReport:
+    """Resolve candidate files citing `targets` inside `repo`."""
+    repo = repo.resolve()
+    tracked = git_ls_files(repo)
+    if tracked is None:
+        return ReferrersReport(True, 0, 0, None, {}, (), (), (), ())
+
+    under_review: set[str] = set()
+    skipped: list[str] = []
+    for raw in targets:
+        raw_path = Path(raw)
+        candidate = (raw_path if raw_path.is_absolute() else repo / raw_path).resolve()
+        if not candidate.is_relative_to(repo):
+            skipped.append(f"  skipped {raw}: outside --repo")
+            continue
+        if candidate.is_dir():
+            for found in walk_files(candidate):
+                try:
+                    under_review.add(found.resolve().relative_to(repo).as_posix())
+                except ValueError:
+                    skipped.append(f"  skipped {found}: outside --repo")
+        else:
+            under_review.add(candidate.relative_to(repo).as_posix())
+
+    all_tokens, unreadable = harvest_tokens(repo, under_review)
+
+    hits: dict[str, set[str]] = defaultdict(set)
+    dropped: list[tuple[str, int]] = []
+    # A set, so two targets sharing a token print it once.
+    unsearched: set[str] = set()
+    total_tracked = len(tracked)
+    threshold = total_tracked // 10 if total_tracked >= 10 else None
+    if all_tokens:
+        found_by_token, reason = files_naming(repo, all_tokens)
+        if found_by_token is None:
+            for token in all_tokens:
+                # The search never completed, so a real referrer for this token
+                # may exist unreported. A different state from zero matches.
+                unsearched.add(f"token {token!r} could not be searched ({reason})")
+        else:
+            for token in sorted(all_tokens):
+                matched = [f for f in found_by_token[token] if f not in under_review]
+                count = len(matched)
+                if threshold is not None and count > threshold:
+                    dropped.append((token, count))
+                    continue
+                for f in matched:
+                    hits[f].add(token)
+
+    return ReferrersReport(
+        no_git_index=False,
+        under_review=len(under_review),
+        total_tracked=total_tracked,
+        threshold=threshold,
+        hits={path: tuple(sorted(tokens)) for path, tokens in sorted(hits.items())},
+        dropped=tuple(sorted(dropped)),
+        unreadable=tuple(unreadable),
+        unsearched=tuple(sorted(unsearched)),
+        skipped=tuple(skipped),
+    )

@@ -20,13 +20,15 @@ from pathlib import Path
 from typing import TextIO
 
 from comment_review import constants
-from comment_review.desk import report as events
-from comment_review.desk.proof.answer import Question
-from comment_review.desk.proof.move import Placement
-from comment_review.desk.proof.place import Place
-from comment_review.desk.proof.state import CARRIED, DECIDED, State
 from comment_review.flows.human import HumanAnswer
 from comment_review.flows.proof_io import load_answers, save_batch, save_text
+from comment_review.flows.report import (
+    FoldOutcome,
+    advised_lines,
+    event_lines,
+    fold_outcome,
+)
+from comment_review.flows.report import counted as counted
 
 #: Exit codes.
 OK = 0
@@ -100,40 +102,7 @@ def human_answers(path: str | None) -> tuple[tuple[HumanAnswer, ...], list[str]]
 
 def lines(event: object) -> list[str]:
     """One event as the lines a reader sees, or none where it reports nothing."""
-    if isinstance(event, events.AsksTheHuman):
-        if event.answer:
-            return [
-                f"answered by the human {event.at}: {event.role} -- {event.answer};"
-                f" {event.role} replaces this query with its mark or answer"
-            ]
-        return [
-            f"asks the human {event.at}: {event.role} -- {event.question}; ask it,"
-            f" record the answer in the answers file, and send it back to {event.role}"
-        ]
-    if isinstance(event, events.Refused):
-        where = event.address or "(the copy)"
-        return [
-            events.refusal_line(event.role, where, reason) for reason in event.reasons
-        ]
-    if isinstance(event, events.CarriedForward):
-        roles = ", ".join(event.roles)
-        return [f"{event.state} {event.address}: {roles} ({event.question})"]
-    if isinstance(event, events.PlacementCarried):
-        roles = ", ".join(event.roles)
-        return [
-            f"{event.placement} {event.origin} -> {event.destination}:"
-            f" {roles} (placement)"
-        ]
-    if isinstance(event, events.Decided):
-        ruling = event.disposition
-        if ruling is not None:
-            return [
-                f"{ruling.name} {event.address}: {ruling.taken_side} -- {ruling.reason}"
-            ]
-        return [f"decided {event.address}: {', '.join(event.stands) or 'original'}"]
-    # `Committed` and `RolledBack` print nothing, and `Advised` prints under its own
-    # heading, after the places -- see `print_report`.
-    return []
+    return event_lines(event)
 
 
 #: The heading for advisory notes the chief reads after a committed fold.
@@ -151,13 +120,21 @@ def print_report(out: list) -> None:
     for event in out:
         for line in lines(event):
             _safe_print(line)
-    advised = [one for one in out if isinstance(one, events.Advised)]
-    if advised:
+    notes = advised_lines(out)
+    if notes:
         print(FOR_THE_CHIEF)
-        for one in advised:
-            where = one.address or "(the copy)"
-            for note in one.notes:
-                _safe_print(f"{one.role} {where}: {note}")
+        for line in notes:
+            _safe_print(line)
+
+
+_OUTCOME_CODES = {
+    FoldOutcome.OK: OK,
+    FoldOutcome.BROKEN: BROKEN,
+    FoldOutcome.UNREADABLE: UNREADABLE,
+    FoldOutcome.REREADS: REREADS,
+    FoldOutcome.ESCALATIONS: ESCALATIONS,
+    FoldOutcome.ASKS_THE_HUMAN: ASKS_THE_HUMAN,
+}
 
 
 def code_for(out: list) -> int:
@@ -173,47 +150,4 @@ def code_for(out: list) -> int:
     escalation or a contested placement (`ESCALATIONS`) over a composition or
     an open placement (`REREADS`), and `OK` where the fold carried nothing forward.
     """
-    if any(isinstance(one, events.RolledBack) for one in out):
-        if any(isinstance(one, events.Refused) and one.unreadable for one in out):
-            return UNREADABLE
-        if any(isinstance(one, events.Refused) for one in out):
-            return BROKEN
-        if any(isinstance(one, events.AsksTheHuman) for one in out):
-            return ASKS_THE_HUMAN
-        return BROKEN
-    carried = [one for one in out if isinstance(one, events.CarriedForward)]
-    placements = [one for one in out if isinstance(one, events.PlacementCarried)]
-    if any(one.question is Question.ESCALATION for one in carried):
-        return ESCALATIONS
-    if any(one.placement is Placement.CONTESTED for one in placements):
-        return ESCALATIONS
-    if placements or any(one.question is Question.COMPOSITION for one in carried):
-        return REREADS
-    return OK
-
-
-def counted(places: tuple[Place, ...]) -> str:
-    """What the written proof holds, by the state each of its places came to.
-
-    A reader of the console has no other summary of what the round did with
-    the places it carries, so the counts are read back off the states the
-    proof records.
-
-    Args:
-        places: `MasterProof.places`.
-
-    Returns:
-        `"N places -- D decided, C carried forward, T to come"`.
-
-    Decided is counted rather than subtracted, and `desk.proof.state.DECIDED`
-    is the one set of decided states both this and `flows.transcribe._unclosed`
-    read.
-    """
-    states = [str(place.state or "") for place in places]
-    carried = sum(1 for state in states if state in CARRIED)
-    decided = sum(1 for state in states if state in DECIDED)
-    to_come = sum(1 for state in states if state == State.TO_COME)
-    return (
-        f"{len(states)} places -- {decided} decided,"
-        f" {carried} carried forward, {to_come} to come"
-    )
+    return _OUTCOME_CODES[fold_outcome(out)]

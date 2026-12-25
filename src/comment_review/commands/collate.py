@@ -34,52 +34,15 @@ from comment_review.commands.report import (
     refused,
     save_next_batch,
 )
-from comment_review.desk import report as events
-from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.flows.bus import CopiesReturned, Result, handle
 from comment_review.flows.proof_io import (
     load_binder,
     load_copy,
     save_proof,
 )
+from comment_review.flows.report import rollback_refusals
 from comment_review.flows.stage import UnreadableInput, stage_of
-
-
-def _envelope(documents: list) -> tuple[list[EditCopy], list]:
-    """The copies that parse, and one `Refused` per reason the rest did not.
-
-    !! The envelope is parsed here and a failure is reported rather than raised.
-    What the two boundaries are is stated once, in `desk/proof/__init__.py`'s
-    module docstring. What is this command's own is the order and the response:
-    envelope first, because a document that is not a copy has no contents to
-    rule on, and every refusal printed beside whoever owes it rather than raised
-    past the rest.
-
-    ! The role may be the missing thing, so the file's own path stands in
-    where the document names none -- a reader can act on that, where an empty
-    column reads as a missing value.
-
-    Args:
-        documents: `(path, the wire dict)` per copy the jacket records, as
-            loaded.
-
-    Returns:
-        `(the parsed copies, the refusals)`. A non-empty second half means
-        the stage cannot be folded: a copy that is not a copy has rulings
-        nobody can read. Folding the rest would leave one role's rulings out
-        of the proof.
-    """
-    copies: list[EditCopy] = []
-    refusals: list = []
-    for path, document in documents:
-        parsed, why = EditCopy.deserialize(path, document)
-        if why:
-            named = document.get("role") if isinstance(document, dict) else None
-            who = named if isinstance(named, str) and named else path
-            refusals += [events.Refused(who, "", (message,)) for message in why]
-        if parsed is not None:
-            copies.append(parsed)
-    return copies, refusals
+from comment_review.flows.verify import parse_copies
 
 
 def main() -> int:
@@ -146,9 +109,9 @@ def main() -> int:
     human, why = human_answers(args.human)
     if why:
         return refused(why)
-    copies, refusals = _envelope(documents)
+    copies, refusals = parse_copies(documents)
     if refusals:
-        out = events.rollback(refusals)
+        out = rollback_refusals(refusals)
         print_report(out)
         return code_for(out)
     received = []

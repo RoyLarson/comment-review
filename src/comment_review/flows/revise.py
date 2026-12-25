@@ -38,7 +38,7 @@ from comment_review.flows import proof_setter
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages, context_for
-from comment_review.machine.repo import remove_tree
+from comment_review.machine.repo import remove_tree, undraftable
 from comment_review.reading.addresser import address_for
 from comment_review.reading.context import Imprint, ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
@@ -82,6 +82,37 @@ class AddressesMoved(Exception):
     """
 
 
+def validate_revise_out(raw_out: Path, repo: Path) -> tuple[Path | None, str]:
+    """Validate a fresh revise output directory disjoint from `repo`."""
+    out = raw_out.resolve()
+    why = undraftable(out, repo)
+    if why:
+        return None, f"{why} -- nothing written"
+    if raw_out.is_symlink() or out.exists() or out.is_symlink():
+        shown = raw_out if raw_out.is_symlink() else out
+        return (
+            None,
+            f"{shown} already exists, and a revise is pulled into a directory"
+            " that does not exist yet -- nothing written",
+        )
+    return out, ""
+
+
+def validate_docket_out(raw_docket_out: Path, repo: Path) -> tuple[Path | None, str]:
+    """Validate a fresh `--to-docket` destination outside `repo`."""
+    docket_out = raw_docket_out.resolve()
+    if raw_docket_out.is_symlink() or docket_out.exists() or docket_out.is_symlink():
+        shown = raw_docket_out if raw_docket_out.is_symlink() else docket_out
+        return None, f"{shown} already exists -- nothing written"
+    why = undraftable(docket_out, repo)
+    if why:
+        return None, f"{why} -- nothing written"
+    for ancestor in (*raw_docket_out.parents, *docket_out.parents):
+        if (ancestor.is_symlink() or ancestor.exists()) and not ancestor.is_dir():
+            return None, f"{ancestor} is not a directory -- nothing written"
+    return docket_out, ""
+
+
 def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
     """The docket's pages, with its corrections set -- or nothing at all.
 
@@ -95,8 +126,8 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
             directory the drafts are set in is made beside `into`, so an
             `into` nested inside the checkout puts that directory inside it
             too, and `undraftable` then refuses the whole run before any page
-            is read. The `proof` command asks `undraftable(out, repo)` before
-            it gets here; `pull` as a flow does not, so the caller owns this.
+            is read. Call `validate_revise_out(out, repo)` before getting here;
+            `pull` as a flow does not, so the caller owns this.
 
     Returns:
         `Pulled(into, set_by, [], documented)` when every page in the docket

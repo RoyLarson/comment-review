@@ -38,11 +38,10 @@ from pathlib import Path
 
 from comment_review import exceptions
 from comment_review.commands import report
-from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.flows import proof_views, revise, transcribe
 from comment_review.flows.proof_io import load_copy, load_docket, save_json
 from comment_review.flows.stage import UnreadableInput, replay
-from comment_review.machine.repo import remove_tree, undraftable
+from comment_review.flows.verify import parse_copy
 
 
 def main() -> int:
@@ -145,60 +144,15 @@ def main() -> int:
         if not args.out:
             print("REFUSED: --out is required unless --to-docket stops the run")
             return 2
-        raw_out = Path(args.out)
-        out = raw_out.resolve()
-
-        # !! `--out` must be disjoint from `--repo`, and the per-file guard
-        # cannot ask this. On an overlap a target lands inside `--out` by way of
-        # being the source file itself.
-        #
-        # !! The rule is `repo.undraftable`'s and is asked in two places. Asking
-        # it here as well is what keeps a bad `--out` an input error at exit 2
-        # rather than a refusal at exit 1.
-        #
-        # ! It also answers `--out` naming a regular file, with a reason at exit
-        # 2, as every other bad input here is answered.
-        #
-        # `--out` must not exist yet, and the check below is what refuses it:
-        # `pull` makes `--out` itself with `into.mkdir`, which raises
-        # `FileExistsError` on a directory that is already there -- even an
-        # empty one -- so this turns that into a named reason at exit 2 rather
-        # than a traceback out of `pull`. `undraftable` does not ask this: it
-        # refuses a non-directory or an overlap, and a pre-existing, disjoint
-        # `--out` passes it.
-        why = undraftable(out, repo)
-        if why:
-            print(f"REFUSED: --out {why} -- nothing written")
-            return 2
-        if raw_out.is_symlink() or out.exists() or out.is_symlink():
-            shown = raw_out if raw_out.is_symlink() else out
-            print(
-                f"REFUSED: --out {shown} already exists, and a revise is pulled"
-                " into a directory that does not exist yet -- nothing written"
-            )
+        out, why = revise.validate_revise_out(Path(args.out), repo)
+        if out is None:
+            print(f"REFUSED: --out {why}")
             return 2
     else:
-        raw_docket_out = Path(args.to_docket)
-        docket_out = raw_docket_out.resolve()
-        if (
-            raw_docket_out.is_symlink()
-            or docket_out.exists()
-            or docket_out.is_symlink()
-        ):
-            shown = raw_docket_out if raw_docket_out.is_symlink() else docket_out
-            print(f"REFUSED: --to-docket {shown} already exists -- nothing written")
+        docket_out, why = revise.validate_docket_out(Path(args.to_docket), repo)
+        if docket_out is None:
+            print(f"REFUSED: --to-docket {why}")
             return 2
-        why = undraftable(docket_out, repo)
-        if why:
-            print(f"REFUSED: --to-docket {why} -- nothing written")
-            return 2
-        for ancestor in (*raw_docket_out.parents, *docket_out.parents):
-            if (ancestor.is_symlink() or ancestor.exists()) and not ancestor.is_dir():
-                print(
-                    f"REFUSED: --to-docket {ancestor} is not a directory"
-                    " -- nothing written"
-                )
-                return 2
     if args.jacket:
         assert out is not None
         try:
@@ -229,7 +183,7 @@ def main() -> int:
             for line in problems:
                 print(f"CANNOT READ THE {noun}: {line} -- nothing written")
             return 2
-        copy, problems = EditCopy.deserialize(source, loaded)
+        copy, problems = parse_copy(source, loaded)
         # The transcribe folds, so it can refuse. `transcribe_copy` runs the
         # Unit of Work over the copy's own places, so a mark whose row cannot
         # read it against the page rolls the fold back and nothing is drafted.
@@ -254,15 +208,9 @@ def main() -> int:
             print(f"CANNOT READ THE {noun}: {line} -- nothing written")
         return 2
 
-    # !! The serialize is the container's and the dump is the command's: two-space
-    # JSON through `write_raw`, the same dump `flows.proof_io.save_proof` gives
-    # the master proof `commands/collate.py` saves. Raw JSON at the save and
-    # nowhere between.
-    #
-    # ! The same fork as the `--out` branch above, and its other side. `out` is
-    # None exactly when this branch is taken, so the pull below reaches it only
-    # where it is a real path -- which is why the two are written as one
-    # question asked twice rather than four independent flag tests.
+    # Serialize through the container and save through `flows.proof_io.save_json`.
+    # The same fork as the `--out` branch above: `out` is None exactly when
+    # `--to-docket` stopped the run, so the pull below runs only with a path.
     if out is None:
         assert docket_out is not None
         try:
@@ -300,12 +248,8 @@ def main() -> int:
         print(f"{len(pulled.refusals)} refusal(s) -- nothing drafted")
         return 1
     try:
-        if transcription is not None:
-            proof_views.save_copy(pulled.root, transcription)
-        else:
-            proof_views.save_docket(pulled.root, held, repo)
+        proof_views.save_views(pulled.root, repo, held, transcription)
     except OSError as err:
-        remove_tree(pulled.root, ignore_errors=True)
         print(f"REFUSED: cannot write comparison views into {pulled.root}: {err}")
         return 1
     # !! LISTED FROM THE DOCKET'S OWN SCHEDULES, NOT FROM A `Drafted` LIST --

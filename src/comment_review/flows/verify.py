@@ -218,6 +218,26 @@ def admit(
     return Admission(table, pages, [], problems, asks, approvals, fold)
 
 
+def parse_copy(path: str, document: object) -> tuple[EditCopy | None, list[str]]:
+    """Deserialize one edit copy document through the container boundary."""
+    return EditCopy.deserialize(path, document)
+
+
+def parse_copies(documents: list) -> tuple[list[EditCopy], list]:
+    """Parse returned edit-copy documents, returning `(copies, refusals)`."""
+    copies: list[EditCopy] = []
+    refusals: list = []
+    for path, document in documents:
+        parsed, why = parse_copy(path, document)
+        if why:
+            named = document.get("role") if isinstance(document, dict) else None
+            who = named if isinstance(named, str) and named else path
+            refusals += [events.Refused(who, "", (message,)) for message in why]
+        if parsed is not None:
+            copies.append(parsed)
+    return copies, refusals
+
+
 def _table(
     copies: list[EditCopy],
     binder: Binder | None,

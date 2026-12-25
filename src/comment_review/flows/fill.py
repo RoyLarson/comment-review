@@ -99,6 +99,53 @@ from comment_review.reading.diagnostics import ReadFailure
 #: The prefix that says "read this value from a file".
 FROM_FILE = "@"
 
+#: Every known instruction name, sorted for argparse choices.
+INSTRUCTION_NAMES: tuple[str, ...] = tuple(sorted(INSTRUCTIONS))
+
+#: Every claim key any type names, in the order `docs/the-mark.md` lists the
+#: instructions. Each is a flag; which ones an instruction accepts is its
+#: type's `claim_all`.
+CLAIM_FLAGS: tuple[str, ...] = tuple(
+    dict.fromkeys(key for name in INSTRUCTIONS for key in mark_type(name).claim_all)
+)
+
+
+def build_entry(
+    address: str,
+    instruction: str,
+    claim_values: Mapping[str, str | None],
+    *,
+    reason: str | None = None,
+    change: str | None = None,
+    raw_text: str | None = None,
+    sources: list[dict] | None = None,
+) -> tuple[dict, list[str]]:
+    """Build a ruling entry for `fill`, or report claim flags the type refuses."""
+    spec = mark_type(Instruction(instruction))
+    given = {key: value for key, value in claim_values.items() if value}
+    stray = sorted(set(given) - set(spec.claim_all))
+    if stray:
+        return {}, [
+            f"{instruction} carries no {', '.join('--' + k for k in stray)}"
+            + (
+                f" -- its claim is {', '.join('--' + k for k in spec.claim_all)}"
+                if spec.claim_all
+                else " -- it carries no claim"
+            )
+        ]
+    entry: dict = {"address": address, "instruction": instruction}
+    if given:
+        entry["claim"] = given
+    if reason is not None:
+        entry["reason"] = reason
+    if change is not None:
+        entry["change"] = change
+    if raw_text is not None:
+        entry["raw_text"] = raw_text
+    if sources:
+        entry["sources"] = sources
+    return entry, []
+
 
 def read_at_value(value: str) -> tuple[str | None, str]:
     """Return `value`, or the normalized file text when `value` names `@path`.

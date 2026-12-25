@@ -643,28 +643,50 @@ class TestTheFlowItselfRefusesADraftDirectoryOverTheRepo:
         assert drafted == []
         assert refused and refused[0].step == "draft"
 
-    def test_the_RULE_IS_ONE_FUNCTION_both_callers_ask(self):
-        """! A rule lives in exactly one file -- `docs/conventions.md`. It used
-        to be written out in `commands/proof.py` AND `commands/galley.py`, with
-        the same `is_relative_to` note on each, and asked in the flow nowhere.
-
-        ! `repo.is_relative_to(` is the half NO OTHER GUARD NEEDS: the per-file
-        guard asks whether a path derived from a root is still under that root,
-        and only DISJOINTNESS asks the repo about the draft directory. The
-        command holds no other comparison against `repo` at all, so the
-        stricter form still stands there.
-
-        ! IT WAS THREE CALLERS UNTIL 2026-08-26, WHEN `commands/galley.py` WAS
-        DELETED, leaving the two below. `galley` ran on as a CLI alias in
-        `__main__.ALIASES` that dispatched straight to `proof`'s own module,
-        asking nothing of its own, until that alias was removed 2026-08-28 --
-        `docs/history.md` is what pins that."""
-        for rel in ("commands/proof.py", "flows/proof_setter.py"):
+    def test_flow_destination_guards_and_setter_share_undraftable(self):
+        """`flows/revise.py` and `flows/proof_setter.py` enforce `undraftable`;
+        `commands/proof.py` delegates destination validation to `flows.revise`."""
+        for rel in ("flows/revise.py", "flows/proof_setter.py"):
             text = (PKG / rel).read_text(encoding="utf-8")
             assert "undraftable(" in text, rel
             assert "repo.is_relative_to(" not in text, rel
-        text = (PKG / "commands" / "proof.py").read_text(encoding="utf-8")
-        assert "is_relative_to(repo)" not in text
+        assert "is_relative_to(repo)" not in (PKG / "flows" / "revise.py").read_text(
+            encoding="utf-8"
+        )
+        command = (PKG / "commands" / "proof.py").read_text(encoding="utf-8")
+        assert "revise.validate_revise_out(" in command
+        assert "revise.validate_docket_out(" in command
+        assert "undraftable(" not in command
+        assert "is_relative_to(repo)" not in command
+
+    def test_validate_revise_out_and_docket_out_enforce_undraftable(self, tmp_path):
+        """The flow destination guards refuse overlap, non-directory, and
+        existing targets while accepting fresh disjoint paths."""
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        existing_file = tmp_path / "existing.json"
+        existing_file.write_text("keep", encoding="utf-8")
+        existing_dir = tmp_path / "existing_dir"
+        existing_dir.mkdir()
+
+        for bad in (repo / "out", tmp_path, existing_file, existing_dir):
+            out, why = revise.validate_revise_out(bad, repo)
+            assert out is None and why
+            docket_out, why = revise.validate_docket_out(bad, repo)
+            assert docket_out is None and why
+
+        parent_file_out, why = revise.validate_docket_out(
+            existing_file / "docket.json", repo
+        )
+        assert parent_file_out is None and "is not a directory" in why
+
+        fresh_out = tmp_path / "fresh_out"
+        assert revise.validate_revise_out(fresh_out, repo) == (fresh_out.resolve(), "")
+        fresh_docket = tmp_path / "fresh_docket.json"
+        assert revise.validate_docket_out(fresh_docket, repo) == (
+            fresh_docket.resolve(),
+            "",
+        )
 
 
 def test_a_DANGLING_SYMLINK_is_not_a_directory(tmp_path):

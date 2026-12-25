@@ -6,12 +6,16 @@ things from having import circles and keeps a single definition for what a thing
 is."* And the rule those serve: *"No direct coupling inside of ends and middle,
 flows are neither they run the steps."*
 
-    READ END    binder                  may import a LEAF
-    MIDDLE      desk                    may import a LEAF
-    WRITE END   docket, results         may import a LEAF
-    NEITHER     flows, commands         anything -- they run the steps
-    LEAF        machine, reading,       nothing above them
-                concordance
+    LEAF        reading, differences,   other leaves only
+                constants, exceptions,
+                read_from
+    MACHINE     machine                 exceptions only
+    INDEX       concordance             a leaf
+    READ END    binder                  a leaf
+    MIDDLE      desk                    a leaf
+    WRITE END   docket, results         a leaf
+    FLOW        flows                   anything -- they run the steps
+    COMMAND     commands                commands siblings, flows, and the leaves
 
 !! THE QUIET HALF IS WHAT THIS CHECKS, NOT THE LOUD ONE. A cycle announces
 itself at import, and this tree has none -- measured 2026-08-31 by walking every
@@ -39,13 +43,15 @@ from conftest import ROOT
 SRC = ROOT / "src" / "comment_review"
 
 #: Each area, and the areas it may NOT name. A LEAF is absent because it may
-#: import nothing above it and names no area at all; `flows` and `commands` are
-#: absent because they may reach anywhere -- they run the steps.
+#: import nothing above it and names no area at all; `flows` is absent because
+#: it may reach anywhere -- it runs the steps. `commands` may import sibling
+#: command modules, `flows`, and the leaves only.
 FORBIDDEN = {
     "binder": ("desk", "docket", "results"),
     "desk": ("binder", "docket", "results"),
     "docket": ("binder", "desk", "results"),
     "results": ("binder", "desk", "docket"),
+    "commands": ("machine", "binder", "desk", "docket", "results", "concordance"),
 }
 
 #: The crossings that EXIST and are not yet repaired, measured 2026-08-31 and
@@ -70,13 +76,27 @@ def crossings(forbidden: dict | None = None) -> set[str]:
         paths = [area_path] if area_path.is_file() else sorted(area_path.rglob("*.py"))
         for path in paths:
             tree = ast.parse(path.read_text(encoding="utf-8"))
+            rel = path.relative_to(SRC).as_posix()
             for node in ast.walk(tree):
-                if not isinstance(node, ast.ImportFrom) or not node.module:
-                    continue
-                parts = node.module.split(".")
-                if len(parts) > 1 and parts[0] == "comment_review":
-                    if parts[1] in may_not:
-                        found.add(f"{path.relative_to(SRC).as_posix()}: {node.module}")
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        parts = alias.name.split(".")
+                        if (
+                            len(parts) > 1
+                            and parts[0] == "comment_review"
+                            and parts[1] in may_not
+                        ):
+                            found.add(f"{rel}: {alias.name}")
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    parts = node.module.split(".")
+                    if parts[0] != "comment_review":
+                        continue
+                    if len(parts) > 1 and parts[1] in may_not:
+                        found.add(f"{rel}: {node.module}")
+                    elif len(parts) == 1:
+                        for alias in node.names:
+                            if alias.name in may_not:
+                                found.add(f"{rel}: comment_review.{alias.name}")
     return found
 
 
@@ -100,6 +120,33 @@ def test_a_leaf_file_crossing_is_detected(tmp_path, monkeypatch):
     monkeypatch.setitem(crossings.__globals__, "SRC", tmp_path)
     assert crossings({"differences.py": ("desk",)}) == {
         "differences.py: comment_review.desk.proof.place"
+    }
+
+
+def test_a_commands_crossing_is_detected(tmp_path, monkeypatch):
+    """`commands` catches `from`, `import`, and bare-package crossings alike,
+    while allowing sibling `commands`, `flows`, and leaf imports."""
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    (commands / "sample.py").write_text(
+        "\n".join(
+            [
+                "from comment_review import constants",
+                "from comment_review.commands import report",
+                "from comment_review.flows import verify",
+                "from comment_review.desk.proof.edit_copy import EditCopy",
+                "import comment_review.machine.repo",
+                "from comment_review import binder",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setitem(crossings.__globals__, "SRC", tmp_path)
+    assert crossings({"commands": FORBIDDEN["commands"]}) == {
+        "commands/sample.py: comment_review.desk.proof.edit_copy",
+        "commands/sample.py: comment_review.machine.repo",
+        "commands/sample.py: comment_review.binder",
     }
 
 

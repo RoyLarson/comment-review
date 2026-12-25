@@ -37,10 +37,15 @@ import sys
 from pathlib import Path
 
 from comment_review.commands.report import refused
-from comment_review.desk.topology import read
 from comment_review.flows.jacket import JACKET_FILE, put_topology
 from comment_review.flows.proof_io import load_binder, load_topology, save_text
-from comment_review.flows.topology import Directive, RowKeys, compose, fit
+from comment_review.flows.topology import (
+    Directive,
+    RowKeys,
+    compose,
+    fit,
+    read_topology,
+)
 
 
 def _directive(spec: str) -> Directive:
@@ -126,7 +131,7 @@ def main() -> int:
             print(str(exc), file=sys.stderr)
             return 2
         target = Path(args.out) if args.out else Path(args.run) / JACKET_FILE
-        stages, why = read(text)
+        stages, why = read_topology(text)
         if why:
             print(f"reads  {why}", file=sys.stderr)
             return 2

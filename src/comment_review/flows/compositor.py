@@ -43,3 +43,14 @@ def round_trip(path: Path) -> RoundTrip | ReadFailure:
             source.text,
         )
     return RoundTrip(source.text, rendered, context)
+
+
+def classify(result: RoundTrip) -> tuple[str, str | None]:
+    """Classify one round trip as `lossy`, `identical`, or `moved` with detail."""
+    gone = compositor.lossless(result.original, result.rendered)
+    if gone is not None:
+        return "lossy", gone
+    why = compositor.identity(result.original, result.rendered)
+    if why is None:
+        return "identical", None
+    return "moved", why

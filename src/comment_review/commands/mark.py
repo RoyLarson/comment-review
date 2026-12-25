@@ -56,17 +56,16 @@ from pathlib import Path
 
 from comment_review.commands.report import BROKEN, OK, refused
 from comment_review.commands.report import UNREADABLE as UNREADABLE
-from comment_review.desk.marks.table import INSTRUCTIONS
-from comment_review.desk.proof.mark import Instruction, mark_type
-from comment_review.flows.fill import admitted, fill, read_at_value, withdraw
-from comment_review.flows.proof_io import load_copy, repo_root_of, save_wire
-
-#: Every claim key any type names, in the order `docs/the-mark.md` lists the
-#: instructions. Each is a flag; which ones an instruction accepts is its
-#: type's `claim_all`.
-CLAIM_FLAGS = tuple(
-    dict.fromkeys(key for name in INSTRUCTIONS for key in mark_type(name).claim_all)
+from comment_review.flows.fill import (
+    CLAIM_FLAGS,
+    INSTRUCTION_NAMES,
+    admitted,
+    build_entry,
+    fill,
+    read_at_value,
+    withdraw,
 )
+from comment_review.flows.proof_io import load_copy, repo_root_of, save_wire
 
 #: String-valued options whose `@path` values are resolved after `parse_args`.
 _VALUE_FIELDS = (
@@ -127,27 +126,15 @@ def _expand_args(args: argparse.Namespace) -> list[str]:
 
 def _entry(args: argparse.Namespace) -> tuple[dict, list[str]]:
     """The ruling as `flows.fill` takes it, or the claim flags the type refuses."""
-    spec = mark_type(Instruction(args.instruction))
-    given = {key: getattr(args, key) for key in CLAIM_FLAGS if getattr(args, key)}
-    stray = sorted(set(given) - set(spec.claim_all))
-    if stray:
-        return {}, [
-            f"{args.instruction} carries no {', '.join('--' + k for k in stray)}"
-            + (
-                f" -- its claim is {', '.join('--' + k for k in spec.claim_all)}"
-                if spec.claim_all
-                else " -- it carries no claim"
-            )
-        ]
-    entry: dict = {"address": args.address, "instruction": args.instruction}
-    if given:
-        entry["claim"] = given
-    for key in ("reason", "change", "raw_text"):
-        if getattr(args, key) is not None:
-            entry[key] = getattr(args, key)
-    if args.sources:
-        entry["sources"] = args.sources
-    return entry, []
+    return build_entry(
+        args.address,
+        args.instruction,
+        {key: getattr(args, key) for key in CLAIM_FLAGS},
+        reason=args.reason,
+        change=args.change,
+        raw_text=args.raw_text,
+        sources=args.sources,
+    )
 
 
 def main() -> int:
@@ -167,7 +154,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--instruction",
-        choices=sorted(INSTRUCTIONS),
+        choices=list(INSTRUCTION_NAMES),
         help="one of the seven; with --withdraw, the one taken back",
     )
     ap.add_argument(
