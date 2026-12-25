@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (89)
+### open  (90)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -271,6 +271,7 @@ that changed a published name or rule:
 | [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/5 | Keep the task agent out of code and reviewer outputs |
 | [copy-chief-final-edit-copy](copy-chief-final-edit-copy.md) | backend | -- | 0/6 | Restore the copy-chief final edit_copy and CLI workflow |
 | [smoke-drives-only-cli-and-raw-text](smoke-drives-only-cli-and-raw-text.md) | systems | -- | 0/5 | Restrict smoke_middle to CLI commands and raw text inputs |
+| [large-run-findings](large-run-findings.md) | backend | -- | 0/9 | What a 98-page run showed |
 
 ### in-progress  (8)
 
