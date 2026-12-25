@@ -8033,3 +8033,14 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   supersessions and overturned-test deletion rather than assertion flipping; and (7)
   `test_skill_commands.py` extended to `src/plugin/agents/*.md` with zero `dispositions.json`,
   `docket_of_proof`, or pre-proofreader `<repo>` writes in shipped files.
+
+- **#442.** **The `compositor` round-trip diagnostic moves into `tests/` and leaves
+  `__main__.py:COMMANDS`, superseding `Process: #349` and `#440`'s `DEV_ONLY` exemption** (Roy,
+  2026-12-25, on `commands/compositor.py` and `flows/compositor.py`):
+
+  *"That just needs to be a test file. It doesn't need to be a command as far as I can tell"*
+
+  **What it settles.** Supersedes the `compositor` CLI retention in `Process: #349` and `#440`:
+  `commands/compositor.py` and `flows/compositor.py` leave shipped `src/` and move into `tests/`,
+  leaving zero `DEV_ONLY` CLI subcommands in `__main__.py:COMMANDS` (`tests/gates/test_skill_commands.py`
+  enforces that every shipped subcommand is invoked by the plugin).
