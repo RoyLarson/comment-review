@@ -1147,6 +1147,65 @@ class TestOnlyTheApprovedPlaces:
             ("b2", MOVED_TO),
         ]
 
+    def test_only_empty_skips_unrelated_stale_sheet(self, tmp_path):
+        root = tmp_path / "repo"
+        copy = a_copy(
+            root,
+            "copy-chief",
+            {"m.py@b1": BASE, "n.py@b1": "# alpha\n# beta\n"},
+            {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "n.py@b1": a_clean("n.py@b1"),
+            },
+        )
+        (root / "m.py").write_text(
+            "v0 = 0\n# one\n# changed\n# three\nv1 = 1\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        tx = transcribe_copy(copy, root, only=())
+        assert tx.docket.schedules == ()
+        assert tx.pages == {}
+        assert tx.places == {}
+        assert tx.pending == ()
+
+    def test_only_skips_unrelated_stale_sheet_and_unapproved_cross_file_cite(
+        self, tmp_path
+    ):
+        root = tmp_path / "repo"
+        cross_cite = {
+            **a_correct_setting("n.py@b2", "delta", "# gamma\n# DELTA\n"),
+            "sources": [{"cite": "m.py:1", "verbatim": "v0 = 0"}],
+        }
+        copy = a_copy(
+            root,
+            "copy-chief",
+            {
+                "m.py@b1": BASE,
+                "n.py@b1": "# alpha\n# beta\n",
+                "n.py@b2": "# gamma\n# delta\n",
+            },
+            {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "n.py@b1": a_correct_setting("n.py@b1", "beta", "# alpha\n# BETA\n"),
+                "n.py@b2": cross_cite,
+            },
+        )
+        (root / "m.py").write_text(
+            "other = 99\n# one\n# changed\n# three\nv1 = 1\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        tx = transcribe_copy(copy, root, only=("n.py@b1",))
+        (schedule,) = tx.docket.schedules
+        assert schedule.path == "n.py"
+        assert [(one.cue, one.text) for one in schedule.alterations] == [
+            ("b1", "# alpha\n# BETA\n")
+        ]
+        with pytest.raises(CannotTranscribe) as raised:
+            transcribe_copy(copy, root, only=("n.py@b1", "n.py@b2"))
+        assert any("m.py:1" in one or "v0 = 0" in one for one in raised.value.reasons)
+
 
 def test_the_revise_holds_only_the_docket_page_as_drafted(tmp_path):
     """A pull holds each page the docket schedules, as drafted, and no other file.

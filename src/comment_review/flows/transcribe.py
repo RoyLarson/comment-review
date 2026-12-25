@@ -18,13 +18,16 @@ end may reach the other: this reads the pages, takes the middle's fold from
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
-from comment_review.desk.marks.table import INSTRUCTIONS
+from comment_review.desk.marks.table import INSTRUCTIONS, Stance
 from comment_review.desk.proof.edit_copy import EditCopy
+from comment_review.desk.proof.mark import MoveMark
+from comment_review.desk.proof.move import key_of
 from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Alteration, Docket, Schedule
 from comment_review.flows.human import HumanQuery
@@ -164,6 +167,72 @@ class CopyTranscription(NamedTuple):
     pending: tuple[HumanQuery, ...]
 
 
+def _scope_to_only(
+    copy: EditCopy, only: tuple[str, ...]
+) -> tuple[EditCopy | None, set[str]]:
+    """Validate `only` against `copy` and keep only sheets and marks it touches.
+
+    Returns:
+        `(None, set())` when `only` is empty; otherwise `(filtered_copy, wanted)`.
+
+    Raises:
+        CannotApprove: an address in `only` is not carried by `copy`, or only
+            one end of a move on `copy` is approved.
+    """
+    named = list(dict.fromkeys(only))
+    if not named:
+        return None, set()
+    wanted = set(named)
+    carried: set[str] = set()
+    move_problems: list[str] = []
+    seen_moves: set[str] = set()
+    for sheet in copy.sheets:
+        for mark in sheet.marks:
+            row = INSTRUCTIONS[mark.instruction]
+            if row.pairs(mark) is Stance.UNSETTLABLE:
+                continue
+            for address, _touch in row.places(mark):
+                carried.add(address)
+            if isinstance(mark, MoveMark):
+                move_key = key_of(mark.address, mark.destination)
+                if (
+                    move_key not in seen_moves
+                    and len(wanted.intersection((mark.address, mark.destination))) == 1
+                ):
+                    seen_moves.add(move_key)
+                    move_problems.append(
+                        f"{copy.role} {move_key}: approve both ends of this"
+                        " move together"
+                    )
+    problems = [
+        f"{copy.role} {address}: this copy carries no place here, so nothing"
+        " was decided to approve"
+        for address in named
+        if address not in carried
+    ]
+    problems.extend(move_problems)
+    if problems:
+        raise CannotApprove(tuple(problems))
+
+    wanted_pages = {cue_of(address).path for address in wanted}
+    sheets = tuple(
+        replace(
+            sheet,
+            marks=tuple(
+                mark
+                for mark in sheet.marks
+                if any(
+                    address in wanted
+                    for address, _touch in INSTRUCTIONS[mark.instruction].places(mark)
+                )
+            ),
+        )
+        for sheet in copy.sheets
+        if flatten(sheet.path) in wanted_pages
+    )
+    return replace(copy, sheets=sheets), wanted
+
+
 def transcribe_copy(
     copy: EditCopy, repo: Path, *, only: tuple[str, ...] | None = None
 ) -> CopyTranscription:
@@ -182,7 +251,15 @@ def transcribe_copy(
         CannotTranscribe: `flows.verify.admit` refuses the copy, or an edited
             page is unreadable.
     """
-    admission = admit([copy], repo)
+    if only is not None:
+        target, wanted = _scope_to_only(copy, only)
+        if target is None:
+            return CopyTranscription(Docket(()), {}, {}, ())
+    else:
+        target = copy
+        wanted = None
+
+    admission = admit([target], repo)
     if admission.unadmitted:
         raise CannotAdmit(tuple(one.message for one in admission.unadmitted))
     refused = [
@@ -192,25 +269,6 @@ def transcribe_copy(
     if refused or admission.fold is None:
         raise CannotTranscribe(tuple(refused))
     fold = admission.fold
-    if only is not None:
-        named = list(dict.fromkeys(only))
-        wanted = set(named)
-        problems = [
-            f"{copy.role} {address}: this copy carries no place here, so nothing"
-            " was decided to approve"
-            for address in named
-            if address not in fold.decided
-        ]
-        problems.extend(
-            f"{copy.role} {move.key}: approve both ends of this move together"
-            for move in fold.decided_moves.values()
-            if move.movers
-            and len(wanted.intersection((move.origin, move.destination))) == 1
-        )
-        if problems:
-            raise CannotApprove(tuple(problems))
-    else:
-        wanted = None
 
     decided: dict[str, list[Place]] = {}
     for address, place in fold.decided.items():
@@ -221,9 +279,9 @@ def transcribe_copy(
         if place.text is not None and (wanted is None or address in wanted):
             decided.setdefault(cue_of(address).path, []).append(place)
 
-    known = [sheet.path for sheet in copy.sheets]
+    known = [sheet.path for sheet in target.sheets]
     touched = (
-        _touched_by_page(copy)
+        _touched_by_page(target)
         if wanted is None
         else {name: sorted(p.address for p in here) for name, here in decided.items()}
     )
@@ -240,7 +298,7 @@ def transcribe_copy(
         raise CannotTranscribe(tuple(unreadable))
 
     shas = {name: page.sha for name, (_rel, page) in pages.items()}
-    shas.update({flatten(sheet.path): sheet.sha for sheet in copy.sheets})
+    shas.update({flatten(sheet.path): sheet.sha for sheet in target.sheets})
     pending = tuple(
         [
             *(query for query, answer in admission.asks if answer is None),
