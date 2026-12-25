@@ -14,17 +14,23 @@
                             reads for its agreed moves
 
 A stage opens once every stage its `reads` chain names has closed. The first
-open copies the manuscript. A stage reading `"original"` is gathered from the
-checkout. Any other is gathered from `<run-dir>/root<name>`, built here.
+open copies the manuscript and writes `<run-dir>/original_binder.json` as the
+run's baseline of the checkout. A stage reading `"original"` is gathered from
+the checkout; reopening it checks the checkout against `original_binder.json`
+before re-seeding. Any other stage is gathered from `<run-dir>/root<name>`,
+built here.
 
 The build starts from a worktree of the jacket's pre-edit commit and sets the
 manuscript over it, removing the tracked files the checkout had deleted, so the
-tree is the checkout as the run started. It then sets each earlier stage's
-closed proof over that in chain order through `revise.pull`, so the docket's
-sha refusal and the address gate run on every stage tree, and last copies in
-each file under `<run-dir>/freeform/draft/`. A root already on disk is refused
-and left as it is; a build that refuses removes its root. Once the stage is
-recorded, removing its root is the caller's.
+tree is the checkout as the run started. It verifies the checkout directly
+against `original_binder.json` (and grows `original_binder.json` when an earlier
+stage's docket touches an out-of-scope file after verifying that file against
+its recorded sha). It then sets each earlier stage's closed proof over that in
+chain order through `revise.pull`, so the docket's sha refusal and the address
+gate run on every stage tree, and last copies in each file under
+`<run-dir>/freeform/draft/`. A root already on disk is refused and left as it
+is; a build that refuses removes its root. Once the stage is recorded, removing
+its root is the caller's.
 
 The gather is the scope plus every page an earlier docket wrote, so a file
 that received moved text is read even when the scope does not name it. Its
@@ -81,6 +87,7 @@ from comment_review.flows.fan_out import (
 )
 from comment_review.flows.gather import gather, not_gathered
 from comment_review.flows.jacket import (
+    JACKET_FILE,
     MANUSCRIPT,
     Closed,
     Jacket,
@@ -94,8 +101,10 @@ from comment_review.flows.jacket import (
     snapshot_manuscript,
     stored_path,
 )
-from comment_review.flows.proof_io import decode_proof
+from comment_review.flows.proof_io import decode_proof, load_binder
 from comment_review.flows.proof_setter import Refusal
+from comment_review.flows.read_diagnostics import format_failure
+from comment_review.flows.source import source_of
 from comment_review.flows.transcribe import (
     CannotAdmit,
     CannotApprove,
@@ -113,6 +122,10 @@ from comment_review.machine.repo import (
     write_raw,
 )
 from comment_review.reading.addresser import cue_of, flatten
+from comment_review.reading.diagnostics import ReadFailure
+
+#: Where the run's baseline binder sits, under the run dir.
+ORIGINAL_BINDER = "original_binder.json"
 
 #: Where the freeform drafts a stage tree takes last sit, under the run dir.
 FREEFORM_DRAFTS = ("freeform", "draft")
@@ -224,6 +237,8 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
         if problems:
             raise _Refused(problems)
     if not chain:
+        if (run_dir / ORIGINAL_BINDER).exists():
+            _verify_checkout_unchanged(repo, run_dir, jacket, jacket_file=jacket_file)
         return _gather_and_seed(jacket_file, jacket, stage, repo, [])
     root = (run_dir / f"root{name}").resolve()
     if root.exists() or root.is_symlink():
@@ -234,7 +249,7 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if why:
         raise _Refused([why])
     try:
-        written = _build(root, run_dir, proofs, repo, jacket.scope)
+        written = _build(root, run_dir, proofs, repo, jacket, jacket_file)
         return _gather_and_seed(jacket_file, jacket, stage, root.resolve(), written)
     except BaseException:
         # An unrecorded root would be a leftover the next `stage open` refuses.
@@ -282,7 +297,8 @@ def _build(
     run_dir: Path,
     proofs: list[MasterProof],
     repo: Path,
-    scope: tuple[str, ...],
+    jacket: Jacket,
+    jacket_file: Path,
 ) -> list[str]:
     """Set the manuscript, each proof and the freeform drafts over `root`.
 
@@ -292,10 +308,24 @@ def _build(
     written: set[str] = set()
     with _setting(root):
         _start(root, run_dir)
-        checked = _verify_checkout_unchanged(repo, root, run_dir, scope)
+        known = _verify_checkout_unchanged(
+            repo,
+            run_dir,
+            jacket,
+            jacket_file=jacket_file,
+            proofs=proofs,
+        )
         for proof in proofs:
             docket = docket_of_proof(proof, root)
-            _verify_unseen(repo, root, run_dir, docket, checked)
+            _verify_unseen(
+                repo,
+                run_dir,
+                jacket,
+                docket,
+                known,
+                jacket_file=jacket_file,
+                proofs=proofs,
+            )
             refusals, _ = _set(docket, root, run_dir)
             if refusals:
                 raise _Refused(_refusal_lines(proof.stage, refusals))
@@ -327,11 +357,6 @@ def _start(root: Path, run_dir: Path) -> None:
         (root / rel).unlink(missing_ok=True)
 
 
-def _normalize_eol(raw: bytes) -> bytes:
-    """Collapse CRLF, CR, and LF line endings to LF before comparing files."""
-    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-
-
 def _scoped_files(
     base: Path, scope: Iterable[str], repo: Path, exclude: Path | None
 ) -> set[str]:
@@ -346,39 +371,106 @@ def _scoped_files(
     return exclude_paths(rels, repo, exclude)
 
 
+def _load_binder_baseline(binder_path: Path) -> tuple[dict[str, str], set[str]]:
+    """Load `(page_shas, freeform)` from `binder_path` or raise `UnreadableInput`."""
+    binder, problems = load_binder(binder_path)
+    if binder is None:
+        raise UnreadableInput(problems)
+    return {page.path: page.sha for page in binder.pages}, set(binder.freeform)
+
+
+def _load_original_baseline(
+    run_dir: Path,
+    jacket: Jacket,
+    *,
+    jacket_file: Path | None = None,
+    proofs: Iterable[MasterProof] = (),
+) -> tuple[dict[str, str], set[str]]:
+    """Load `(page_shas, freeform)` from the run's original baseline.
+
+    Reads `<run-dir>/original_binder.json` when present; otherwise falls back
+    to the first topology stage's recorded binder, or to the first stage's
+    closed proof when a pre-built jacket carries no binder file.
+    """
+    original_path = run_dir / ORIGINAL_BINDER
+    if original_path.exists():
+        return _load_binder_baseline(original_path)
+    rows, _ = read(jacket.topology)
+    resolved_jacket = jacket_file if jacket_file is not None else run_dir / JACKET_FILE
+    proof_list = tuple(proofs)
+    if rows and rows[0].name in jacket.stages:
+        binder_path = resolved_path(jacket.stages[rows[0].name].binder, resolved_jacket)
+        if binder_path.is_file() or not proof_list:
+            return _load_binder_baseline(binder_path)
+    if proof_list:
+        first = proof_list[0]
+        page_shas = {
+            **first.page_shas,
+            **{
+                sheet.path: sheet.sha
+                for copy in first.edit_copies
+                for sheet in copy.sheets
+            },
+        }
+        return page_shas, set()
+    return _load_binder_baseline(original_path)
+
+
+def _page_drift_problem(repo_resolved: Path, rel: str, expected_sha: str) -> str | None:
+    """Return a refusal if `repo_resolved / rel` moved or its sha changed."""
+    now_path = repo_resolved / rel
+    if not now_path.is_file():
+        return f"{rel}: deleted since the run started"
+    held = source_of(now_path)
+    if isinstance(held, ReadFailure):
+        return (
+            f"{rel}: changed since the run started -- {format_failure(held, path=rel)}"
+        )
+    if held.sha != expected_sha:
+        return (
+            f"{rel}: changed since the run started -- started at"
+            f" {expected_sha}, reads now as {held.sha}"
+        )
+    return None
+
+
 def _verify_checkout_unchanged(
     repo: Path,
-    tree: Path,
     run_dir: Path,
-    scope: tuple[str, ...] = (),
-    paths: Iterable[str] = (),
+    jacket: Jacket,
+    *,
+    jacket_file: Path | None = None,
+    proofs: Iterable[MasterProof] = (),
 ) -> set[str]:
-    """Refuse when any run file in `repo` differs from `tree`, ignoring line endings."""
+    """Refuse when any run file in `repo` differs from the original baseline."""
     repo_resolved = repo.resolve()
-    tree_resolved = tree.resolve()
     run_resolved = run_dir.resolve()
     exclude = run_exclusion(repo_resolved, run_resolved)
-    candidates = (
-        _scoped_files(tree_resolved, scope, repo_resolved, exclude)
-        | _scoped_files(repo_resolved, scope, repo_resolved, exclude)
-        | exclude_paths(paths, repo_resolved, exclude)
+    page_shas, freeform = _load_original_baseline(
+        run_resolved, jacket, jacket_file=jacket_file, proofs=proofs
     )
-    problems: list[str] = []
-    for rel in sorted(candidates):
-        was_path = tree_resolved / rel
+    known = set(page_shas) | freeform
+    scoped = _scoped_files(repo_resolved, jacket.scope, repo_resolved, exclude)
+    problems: list[str] = [
+        f"{rel}: added since the run started" for rel in sorted(scoped - known)
+    ]
+    for rel, expected_sha in sorted(page_shas.items()):
+        problem = _page_drift_problem(repo_resolved, rel, expected_sha)
+        if problem is not None:
+            problems.append(problem)
+    for rel in sorted(freeform):
         now_path = repo_resolved / rel
-        was_file = was_path.is_file()
-        now_file = now_path.is_file()
-        if not was_file and not now_file:
-            continue
-        if was_file and not now_file:
+        if not now_path.is_file():
             problems.append(f"{rel}: deleted since the run started")
-        elif now_file and not was_file:
-            problems.append(f"{rel}: added since the run started")
-        else:
+            continue
+        was_path = run_resolved / MANUSCRIPT / rel
+        try:
             was_bytes = was_path.read_bytes()
             now_bytes = now_path.read_bytes()
-            if _normalize_eol(was_bytes) != _normalize_eol(now_bytes):
+        except OSError as err:
+            problems.append(f"{rel}: changed since the run started -- {err}")
+        else:
+            if was_bytes != now_bytes:
                 problems.append(
                     f"{rel}: changed since the run started -- started at"
                     f" {sha256_hex(was_bytes)[:16]}, reads now as"
@@ -386,22 +478,62 @@ def _verify_checkout_unchanged(
                 )
     if problems:
         raise _Refused(problems)
-    return candidates
+    return known
 
 
 def _verify_unseen(
     repo: Path,
-    tree: Path,
     run_dir: Path,
+    jacket: Jacket,
     docket: Docket,
-    checked: set[str],
+    known: set[str],
+    *,
+    jacket_file: Path | None = None,
+    proofs: Iterable[MasterProof] = (),
 ) -> None:
-    """Verify each page `docket` schedules not yet verified against `repo`."""
-    unseen = [
-        schedule.path for schedule in docket.schedules if schedule.path not in checked
+    """Verify out-of-scope pages `docket` schedules and grow the original binder."""
+    repo_resolved = repo.resolve()
+    run_resolved = run_dir.resolve()
+    exclude = run_exclusion(repo_resolved, run_resolved)
+    new_schedules = [
+        schedule
+        for schedule in docket.schedules
+        if schedule.path not in known
+        and not can_escape(schedule.path)
+        and schedule.path in exclude_paths((schedule.path,), repo_resolved, exclude)
     ]
-    if unseen:
-        checked.update(_verify_checkout_unchanged(repo, tree, run_dir, paths=unseen))
+    if not new_schedules:
+        return
+    known_snapshot = _verify_checkout_unchanged(
+        repo_resolved,
+        run_resolved,
+        jacket,
+        jacket_file=jacket_file,
+        proofs=proofs,
+    )
+    problems: list[str] = []
+    for schedule in new_schedules:
+        problem = _page_drift_problem(repo_resolved, schedule.path, schedule.sha)
+        if problem is not None:
+            problems.append(problem)
+    if problems:
+        raise _Refused(problems)
+    new_paths = [schedule.path for schedule in new_schedules]
+    targets = [repo_resolved / rel for rel in (*sorted(known_snapshot), *new_paths)]
+    got = gather(repo_resolved, targets)
+    if got.unreadable:
+        raise _Refused([not_gathered(len(targets), got.unreadable)])
+    wire = got.binder.serialize()
+    try:
+        write_raw(
+            run_resolved / ORIGINAL_BINDER,
+            json.dumps(wire, indent=1, default=str),
+        )
+    except BUILD_ERRORS as err:
+        raise _Refused(
+            [f"cannot write {run_resolved / ORIGINAL_BINDER}: {err}"]
+        ) from err
+    known.update(new_paths)
 
 
 def _set(
@@ -463,9 +595,13 @@ def _gather_and_seed(
         raise _Refused([not_gathered(len(targets), got.unreadable)])
     run_dir = jacket_file.parent
     binder_path = run_dir / f"binder{stage.name}.json"
+    original_path = run_dir / ORIGINAL_BINDER
     wire = got.binder.serialize()
     try:
-        write_raw(binder_path, json.dumps(wire, indent=1, default=str))
+        raw_binder = json.dumps(wire, indent=1, default=str)
+        write_raw(binder_path, raw_binder)
+        if not stage.reads.startswith(REVISE) and not original_path.exists():
+            write_raw(original_path, raw_binder)
         copies = write_dealt(got.binder, stage, run_dir / COPIES, arrivals=arrivals)
         entry = StageEntry(
             root=stored_path(root, jacket_file),
@@ -709,8 +845,16 @@ def _replay(
             raise _Refused([why])
         with _setting(tree):
             _start(tree, run_dir)
-            checked = _verify_checkout_unchanged(repo, tree, run_dir, jacket.scope)
-        written, views = _replayed(tree, run_dir, proofs, accepted, repo, checked)
+            known = _verify_checkout_unchanged(
+                repo,
+                run_dir,
+                jacket,
+                jacket_file=jacket_file,
+                proofs=[proof for _, proof in proofs],
+            )
+        written, views = _replayed(
+            tree, run_dir, jacket, jacket_file, proofs, accepted, repo, known
+        )
         try:
             for rel in written:
                 (out / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -754,10 +898,12 @@ def _accepted(
 def _replayed(
     tree: Path,
     run_dir: Path,
+    jacket: Jacket,
+    jacket_file: Path,
     proofs: list[tuple[str, MasterProof]],
     accepted: dict[str, tuple[str, ...]] | None,
     repo: Path,
-    checked: set[str],
+    known: set[str],
 ) -> tuple[dict[str, set[str]], list[proof_views.StageView]]:
     """Set the manuscript and each stage's accepted places over `tree`.
 
@@ -799,7 +945,15 @@ def _replayed(
                         *refused.reasons,
                     ]
                 ) from refused
-            _verify_unseen(repo, tree, run_dir, docket, checked)
+            _verify_unseen(
+                repo,
+                run_dir,
+                jacket,
+                docket,
+                known,
+                jacket_file=jacket_file,
+                proofs=[one for _, one in proofs],
+            )
             refusals, documented = _set(docket, tree, run_dir)
             if refusals:
                 raise _Refused(

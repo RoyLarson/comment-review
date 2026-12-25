@@ -44,7 +44,10 @@ from comment_review.flows.jacket import (
     save_jacket,
 )
 from comment_review.flows.proof_io import load_binder, load_proof
+from comment_review.flows.source import source_of
+from comment_review.flows.stage import ORIGINAL_BINDER
 from comment_review.flows.transcribe import docket_of_proof
+from comment_review.reading.diagnostics import ReadFailure
 
 
 def _row(name: str, reads: str, *roles: str, admits: str = "") -> str:
@@ -1235,7 +1238,7 @@ def test_open_and_replay_refuse_when_moved_out_destination_changed(
 
 
 @pytest.mark.parametrize("direction", ["lf-to-crlf", "crlf-to-lf"])
-def test_open_and_replay_tolerate_line_ending_only_rewrite(
+def test_open_and_replay_refuse_line_ending_only_rewrite(
     tmp_path, monkeypatch, capsys, direction
 ):
     repo = tmp_path / "repo"
@@ -1254,6 +1257,10 @@ def test_open_and_replay_tolerate_line_ending_only_rewrite(
     )
 
     _stage_closed(tmp_path, monkeypatch, capsys, "4a", CORRECTED)
+    original_binder, problems = load_binder(tmp_path / "run" / ORIGINAL_BINDER)
+    assert original_binder is not None, problems
+    binder_sha = {p.path: p.sha for p in original_binder.pages}["m.py"]
+
     raw = (repo / "m.py").read_bytes()
     rewritten = (
         raw.replace(b"\n", b"\r\n")
@@ -1261,19 +1268,57 @@ def test_open_and_replay_tolerate_line_ending_only_rewrite(
         else raw.replace(b"\r\n", b"\n")
     )
     (repo / "m.py").write_bytes(rewritten)
+    held_new = source_of(repo / "m.py")
+    assert not isinstance(held_new, ReadFailure)
+    expected = (
+        f"m.py: changed since the run started -- started at {binder_sha},"
+        f" reads now as {held_new.sha}"
+    )
 
     code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 1, printed
+    assert expected in printed
+
+    (repo / "m.py").write_bytes(raw)
+    _stage_closed(tmp_path, monkeypatch, capsys, "4c", RECORRECTED)
+    (repo / "m.py").write_bytes(rewritten)
+    code, printed = _set_run(tmp_path, monkeypatch, capsys)
+    assert code == 1, printed
+    assert expected in printed
+    assert not (tmp_path / "drafts").exists()
+
+
+def test_open_and_replay_refuse_eol_rewrite_on_moved_out_destination(
+    tmp_path, monkeypatch, capsys
+):
+    _a_run(tmp_path, autocrlf="false")
+    _stage_closed(tmp_path, monkeypatch, capsys, "4a", MOVED_OUT)
+    repo = tmp_path / "repo"
+    target = repo / "n.py"
+    original = target.read_bytes()
+    target.write_bytes(original.replace(b"\n", b"\r\n"))
+
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 1, printed
+    assert "n.py: changed since the run started" in printed
+
+    target.write_bytes(original)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
     assert code == 0, printed
-    _filled(tmp_path, "4c", RECORRECTED)
+    there = _moved_into(tmp_path)
+    landed = {"block-context": {there: a_correct_setting(there, "two", TWO)}}
+    _filled(tmp_path, "4c", landed)
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
     assert code == report.REREADS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
     code, printed = _close(tmp_path, monkeypatch, capsys, "4c", tmp_path / "final.json")
     assert code == 0, printed
 
+    target.write_bytes(original.replace(b"\n", b"\r\n"))
     code, printed = _set_run(tmp_path, monkeypatch, capsys)
-    assert code == 0, printed
-    assert (tmp_path / "drafts" / "m.py").is_file()
+    assert code == 1, printed
+    assert "n.py: changed since the run started" in printed
+    assert not (tmp_path / "drafts").exists()
 
 
 def test_replay_ignores_run_dir_placed_inside_checkout(tmp_path, monkeypatch, capsys):

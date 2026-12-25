@@ -23,19 +23,24 @@ from comment_review.flows.fan_out import received_binder_of
 from comment_review.flows.gather import gather
 from comment_review.flows.jacket import (
     JACKET_FILE,
+    MANUSCRIPT,
     load_jacket,
     put_topology,
     resolved_path,
 )
 from comment_review.flows.proof_io import load_binder
+from comment_review.flows.source import source_of
 from comment_review.flows.stage import (
+    ORIGINAL_BINDER,
     _Refused,
     _verify_checkout_unchanged,
     close_stage,
     open_stage,
+    reopen_stage,
     replay,
 )
 from comment_review.flows.topology import compose
+from comment_review.reading.diagnostics import ReadFailure
 
 
 def test_sharded_4c_opens_checks_and_collates_after_4a_unscoped_move(
@@ -372,12 +377,15 @@ def test_scoped_directory_addition_and_deletion_refuse_open_and_replay(
     ), refused_del_replay
 
 
-def test_eol_only_rewrite_on_in_scope_files_allows_open_and_replay(
-    tmp_path: Path, monkeypatch, capsys
+@pytest.mark.parametrize("direction", ["lf-to-crlf", "crlf-to-lf"])
+def test_eol_only_rewrite_on_in_scope_files_refuses_open_and_replay(
+    tmp_path: Path, monkeypatch, capsys, direction: str
 ) -> None:
     repo = tmp_path / "repo"
     a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
-    (repo / "b.py").write_bytes((repo / "b.py").read_bytes().replace(b"\n", b"\r\n"))
+    if direction == "crlf-to-lf":
+        a_path = repo / "a.py"
+        a_path.write_bytes(a_path.read_bytes().replace(b"\n", b"\r\n"))
     git_in(repo, "init", "-q")
     git_in(repo, "config", "core.autocrlf", "false")
     git_in(repo, "add", ".")
@@ -387,19 +395,239 @@ def test_eol_only_rewrite_on_in_scope_files_allows_open_and_replay(
     jacket_file = _run_two_stage_clean(
         tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
     )
+    original_binder, problems = load_binder(run_dir / ORIGINAL_BINDER)
+    assert original_binder is not None, problems
+    original_sha = {p.path: p.sha for p in original_binder.pages}["a.py"]
 
-    # Rewrite a.py LF -> CRLF and b.py CRLF -> LF after 4a opened.
-    (repo / "a.py").write_bytes((repo / "a.py").read_bytes().replace(b"\n", b"\r\n"))
-    (repo / "b.py").write_bytes((repo / "b.py").read_bytes().replace(b"\r\n", b"\n"))
+    raw_a = (repo / "a.py").read_bytes()
+    rewritten = (
+        raw_a.replace(b"\n", b"\r\n")
+        if direction == "lf-to-crlf"
+        else raw_a.replace(b"\r\n", b"\n")
+    )
+    (repo / "a.py").write_bytes(rewritten)
+    held_new = source_of(repo / "a.py")
+    assert not isinstance(held_new, ReadFailure)
+    expected = (
+        f"a.py: changed since the run started -- started at {original_sha},"
+        f" reads now as {held_new.sha}"
+    )
 
+    _lines, refused_open = open_stage(jacket_file, "4c", repo)
+    assert expected in refused_open, refused_open
+
+    (repo / "a.py").write_bytes(raw_a)
     lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
-    assert reasons_4c == [], reasons_4c
-    assert lines_4c
+    assert reasons_4c == [] and lines_4c
     _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
 
-    lines_replay, reasons_replay = replay(jacket_file, repo, tmp_path / "out_eol")
-    assert reasons_replay == [], reasons_replay
-    assert lines_replay == ["0 page(s) drafted for review"]
+    (repo / "a.py").write_bytes(rewritten)
+    _lines, refused_replay = replay(jacket_file, repo, tmp_path / "out_eol")
+    assert expected in refused_replay, refused_replay
+
+
+def test_verify_checkout_unchanged_reads_stored_binder_shas_not_manuscript_or_tree(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+    binder_4a, problems = load_binder(run_dir / "binder4a.json")
+    assert binder_4a is not None, problems
+    sha_4a = {p.path: p.sha for p in binder_4a.pages}["a.py"]
+
+    # Mutate manuscript/a.py and drop original_binder.json so fallback reads
+    # binder4a.json.
+    (run_dir / ORIGINAL_BINDER).unlink()
+    tampered = b"# tampered manuscript\n"
+    (run_dir / MANUSCRIPT / "a.py").write_bytes(tampered)
+
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    assert _verify_checkout_unchanged(
+        repo, run_dir, jacket, jacket_file=jacket_file
+    ) == {"a.py", "b.py"}
+
+    # Even when repo/a.py matches manuscript/a.py byte-for-byte, comparing against
+    # binder4a.json's stored page.sha detects the drift and reports sha_4a.
+    (repo / "a.py").write_bytes(tampered)
+    held_new = source_of(repo / "a.py")
+    assert not isinstance(held_new, ReadFailure)
+    expected = (
+        f"a.py: changed since the run started -- started at {sha_4a},"
+        f" reads now as {held_new.sha}"
+    )
+    with pytest.raises(_Refused) as exc_info:
+        _verify_checkout_unchanged(repo, run_dir, jacket, jacket_file=jacket_file)
+    assert expected in exc_info.value.reasons
+
+
+def test_reopen_first_stage_verifies_against_original_binder_and_keeps_baseline(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    scope = ("a.py", "b.py")
+    initial = gather(repo.resolve(), [repo / rel for rel in scope])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [("4a", [("ownership-context", 1)]), ("4c", [("block-context", 1)])],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", scope, repo) == []
+    jacket_file = run_dir / JACKET_FILE
+
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+    original_bytes = (run_dir / ORIGINAL_BINDER).read_bytes()
+
+    saved_a = (repo / "a.py").read_bytes()
+    (repo / "a.py").write_bytes(saved_a.replace(b"\n", b"\r\n"))
+    _lines, refused = reopen_stage(jacket_file, "4a", repo)
+    assert any("a.py: changed since the run started" in r for r in refused), refused
+    assert (run_dir / ORIGINAL_BINDER).read_bytes() == original_bytes
+
+    (repo / "a.py").write_bytes(saved_a)
+    lines_reopened, reasons_reopened = open_stage(jacket_file, "4a", repo)
+    assert reasons_reopened == [] and lines_reopened
+    assert (run_dir / ORIGINAL_BINDER).read_bytes() == original_bytes
+
+
+def test_original_binder_grows_only_after_verifying_new_file_sha(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE})
+    (repo / "n.py").write_text("v0 = 0\nv1 = 1\n", encoding="utf-8", newline="\n")
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    scope = ("a.py",)
+    initial = gather(repo.resolve(), [repo / rel for rel in scope])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [("4a", [("ownership-context", 1)]), ("4c", [("block-context", 1)])],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", scope, repo) == []
+    jacket_file = run_dir / JACKET_FILE
+
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    copy_path = resolved_path(jacket.stages["4a"].dispatched[0], jacket_file)
+    copy = json.loads(copy_path.read_text(encoding="utf-8"))
+    _overlaid(
+        copy,
+        {
+            "a.py@b1": a_move(
+                "a.py@b1",
+                "n.py@b0",
+                change=BASE.rstrip("\n"),
+                reads=BASE.rstrip("\n"),
+            )
+        },
+    )
+    copy_path.write_text(json.dumps(copy), encoding="utf-8")
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(tmp_path / "proof0.json"),
+        with_stderr=True,
+    )
+    assert code == report.REREADS, printed
+    taken_in_as_filed(tmp_path, monkeypatch, capsys)
+    proof_4a = tmp_path / "final4a.json"
+    (tmp_path / "final.json").replace(proof_4a)
+    assert close_stage(jacket_file, "4a", proof_4a) == []
+
+    before_grow, problems = load_binder(run_dir / ORIGINAL_BINDER)
+    assert before_grow is not None, problems
+    assert [p.path for p in before_grow.pages] == ["a.py"]
+
+    saved_n = (repo / "n.py").read_bytes()
+    (repo / "n.py").write_bytes(saved_n.replace(b"\n", b"\r\n"))
+    _lines, refused_open = open_stage(jacket_file, "4c", repo)
+    assert any("n.py: changed since the run started" in r for r in refused_open), (
+        refused_open
+    )
+    still_ungrown, problems = load_binder(run_dir / ORIGINAL_BINDER)
+    assert still_ungrown is not None, problems
+    assert [p.path for p in still_ungrown.pages] == ["a.py"]
+
+    (repo / "n.py").write_bytes(saved_n)
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    grown, problems = load_binder(run_dir / ORIGINAL_BINDER)
+    assert grown is not None, problems
+    assert [p.path for p in grown.pages] == ["a.py", "n.py"]
+
+    _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
+    (repo / "n.py").write_bytes(saved_n.replace(b"\n", b"\r\n"))
+    _lines, refused_replay = replay(jacket_file, repo, tmp_path / "out_moved_eol")
+    assert any("n.py: changed since the run started" in r for r in refused_replay), (
+        refused_replay
+    )
+
+
+def test_freeform_eol_rewrite_in_scope_refuses_open_and_replay(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE})
+    notes_js = repo / "notes.js"
+    notes_js.write_text("// one\n// two\n", encoding="utf-8", newline="\n")
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "notes.js")
+    )
+    saved_js = notes_js.read_bytes()
+    notes_js.write_bytes(saved_js.replace(b"\n", b"\r\n"))
+    _lines, refused_open = open_stage(jacket_file, "4c", repo)
+    assert any("notes.js: changed since the run started" in r for r in refused_open), (
+        refused_open
+    )
+
+    notes_js.write_bytes(saved_js)
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
+
+    notes_js.write_bytes(saved_js.replace(b"\n", b"\r\n"))
+    _lines, refused_replay = replay(jacket_file, repo, tmp_path / "out_js_eol")
+    assert any(
+        "notes.js: changed since the run started" in r for r in refused_replay
+    ), refused_replay
 
 
 def test_unignored_run_dir_inside_repo_excludes_itself_and_checks_when_equal_to_repo(
@@ -429,4 +657,4 @@ def test_unignored_run_dir_inside_repo_excludes_itself_and_checks_when_equal_to_
     # Passing `run_dir == repo` to `_verify_checkout_unchanged` must not exclude `repo`.
     (repo / "a.py").write_text("# changed\n", encoding="utf-8", newline="\n")
     with pytest.raises(_Refused, match="a.py: changed since the run started"):
-        _verify_checkout_unchanged(repo, root_4c, repo, ("a.py", "b.py"))
+        _verify_checkout_unchanged(repo, repo, jacket, jacket_file=jacket_file)
