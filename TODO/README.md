@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (90)
+### open  (89)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -267,7 +267,6 @@ that changed a published name or rule:
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [agent-stage-and-tool-contracts](agent-stage-and-tool-contracts.md) | agents | -- | 3/6 | Align agent tool grants, stage references, and single-source tables |
 | [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 1/10 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 0/12 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 2/11 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
@@ -576,3 +575,4 @@ the reason is inside the file.
 | [smoke-drives-only-cli-and-raw-text](completed/smoke-drives-only-cli-and-raw-text.md) | 7 finished |
 | [task-agent-proactive-edits](completed/task-agent-proactive-edits.md) | 8 finished |
 | [stage-5-is-the-only-stage-with-no-independent-reader](completed/stage-5-is-the-only-stage-with-no-independent-reader.md) | 17 finished, 4 superseded |
+| [agent-stage-and-tool-contracts](completed/agent-stage-and-tool-contracts.md) | 6 finished |
