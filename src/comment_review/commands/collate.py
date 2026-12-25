@@ -84,7 +84,8 @@ def main() -> int:
     ap.add_argument(
         "--chief-out",
         metavar="PATH",
-        help="where to write the copy chief's edit copy when the stage closes cleanly",
+        help="where to write the copy chief's edit copy when the stage closes"
+        " with no remaining turns or rulings",
     )
     ap.add_argument(
         "--human",

@@ -644,3 +644,287 @@ def test_turn_command_emits_chief_out_when_settled(tmp_path: Path, monkeypatch, 
     )
     assert chief is not None and not why
     assert chief.role == CHIEF
+
+
+def test_synthesize_chief_copy_uses_move_disposition_side_for_contested_move(
+    tmp_path: Path,
+):
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE})
+    (repo / "n.py").write_text(
+        "v0 = 0\n# dest\nv1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder,
+            {
+                "block-context": {
+                    "m.py@b1": a_move(
+                        "m.py@b1", "n.py@b1", change="# two", reads="# dest\n# two"
+                    )
+                },
+                "function-context": {
+                    "m.py@b1": a_move(
+                        "m.py@b1", "n.py@b1", change="# three", reads="# dest\n# three"
+                    )
+                },
+                "module-context": {
+                    "m.py@b1": a_clean("m.py@b1"),
+                },
+            },
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    out, placed = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "to": "n.py@b1",
+                    "answer": "taken_in",
+                    "side": "function-context",
+                    "reason": "take second mover",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert placed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            placed.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "answer": "recast",
+                    "prose": "# one\n# two",
+                    "reason": "match second mover remainder",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    chief = synthesize_chief_copy(closed.proof, repo)
+    move_marks = [m for s in chief.sheets for m in s.marks if isinstance(m, MoveMark)]
+    assert len(move_marks) == 1
+    assert move_marks[0].change == "# three"
+    tx = transcribe_copy(chief, repo)
+    scheduled = {
+        (s.path, a.cue): a.text for s in tx.docket.schedules for a in s.alterations
+    }
+    assert scheduled[("m.py", "b1")] == "# one\n# two"
+    assert scheduled[("n.py", "b1")] == "# dest\n# three"
+
+
+def test_synthesize_chief_copy_splits_duplicate_substring_dest_recast(tmp_path: Path):
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE})
+    (repo / "n.py").write_text(
+        "v0 = 0\n# note\n# note\nv1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder,
+            {
+                "block-context": {
+                    "m.py@b1": a_move(
+                        "m.py@b1",
+                        "n.py@b1",
+                        change="# two",
+                        reads="# note\n# note\n# two",
+                    )
+                }
+            },
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    out, placed = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "to": "n.py@b1",
+                    "answer": "taken_in",
+                    "side": "block-context",
+                    "reason": "move line",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert placed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            placed.proof,
+            [
+                {
+                    "address": "n.py@b1",
+                    "answer": "recast",
+                    "prose": "# note\n# updated\n# two",
+                    "reason": "disambiguate second note",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    chief = synthesize_chief_copy(closed.proof, repo)
+    dest_marks = [m for s in chief.sheets if s.path == "n.py" for m in s.marks]
+    assert any(isinstance(m, PatchMark) for m in dest_marks)
+    tx = transcribe_copy(chief, repo)
+    scheduled = {
+        (s.path, a.cue): a.text for s in tx.docket.schedules for a in s.alterations
+    }
+    assert scheduled[("m.py", "b1")] == "# one\n# three"
+    assert scheduled[("n.py", "b1")] == "# note\n# updated\n# two"
+
+
+def test_synthesize_chief_copy_handles_middle_span_move_with_origin_edit(
+    tmp_path: Path,
+):
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    origin_base = "# head\n# middle\n# tail\n"
+    binder = a_real_binder_over(repo, {"m.py@b1": origin_base})
+    (repo / "n.py").write_text(
+        "v0 = 0\n# dest\nv1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder,
+            {
+                "block-context": {
+                    "m.py@b1": a_move(
+                        "m.py@b1",
+                        "n.py@b1",
+                        change="# middle",
+                        reads="# dest\n# middle",
+                    )
+                }
+            },
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    out, placed = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "to": "n.py@b1",
+                    "answer": "taken_in",
+                    "side": "block-context",
+                    "reason": "move middle",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert placed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            placed.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "answer": "recast",
+                    "prose": "# HEAD\n# TAIL",
+                    "reason": "edit both remaining lines",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    chief = synthesize_chief_copy(closed.proof, repo)
+    origin_marks = [m for s in chief.sheets if s.path == "m.py" for m in s.marks]
+    assert any(isinstance(m, MoveMark) for m in origin_marks)
+    assert any(isinstance(m, PatchMark) for m in origin_marks)
+    tx = transcribe_copy(chief, repo)
+    scheduled = {
+        (s.path, a.cue): a.text for s in tx.docket.schedules for a in s.alterations
+    }
+    assert scheduled[("m.py", "b1")] == "# HEAD\n# TAIL"
+    assert scheduled[("n.py", "b1")] == "# dest\n# middle"
+
+
+def test_synthesize_chief_copy_handles_whole_move_origin_recast_without_crash(
+    tmp_path: Path,
+):
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE})
+    (repo / "n.py").write_text(
+        "v0 = 0\n# dest\nv1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder,
+            {
+                "block-context": {
+                    "m.py@b1": a_move(
+                        "m.py@b1",
+                        "n.py@b1",
+                        change=BASE.rstrip("\n"),
+                        reads="# dest\n" + BASE.rstrip("\n"),
+                    )
+                }
+            },
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    out, placed = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "to": "n.py@b1",
+                    "answer": "taken_in",
+                    "side": "block-context",
+                    "reason": "move paragraph",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert placed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            placed.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "answer": "recast",
+                    "prose": "# replacement at origin",
+                    "reason": "leave pointer note",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    chief = synthesize_chief_copy(closed.proof, repo)
+    tx = transcribe_copy(chief, repo)
+    scheduled = {
+        (s.path, a.cue): a.text for s in tx.docket.schedules for a in s.alterations
+    }
+    assert scheduled[("m.py", "b1")] == "# replacement at origin"
+    assert scheduled[("n.py", "b1")] == "# dest\n" + BASE.rstrip("\n")

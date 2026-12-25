@@ -7,6 +7,8 @@ verifies via `flows.verify.admit` that folding the synthesized copy reproduces
 the proof's decided text at every place.
 """
 
+import re
+from collections.abc import Sequence
 from copy import deepcopy
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -31,6 +33,7 @@ from comment_review.desk.proof.move import Move, Placement
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.source import Source
+from comment_review.differences import CannotCompose, compose
 from comment_review.exceptions import READ_ERRORS
 from comment_review.flows.bus import unclosed
 from comment_review.flows.reading_context import admit_proof
@@ -150,26 +153,147 @@ def _page_tables(proof: MasterProof) -> tuple[list[str], dict[str, str]]:
     return known, shas
 
 
+def _overlaps(start: int, end: int, forbidden: Sequence[tuple[int, int]]) -> bool:
+    """Whether `[start, end)` overlaps any span in `forbidden`."""
+    return any(start < f_end and f_start < end for f_start, f_end in forbidden)
+
+
+def _widen_to_unique(
+    base: str,
+    target: str,
+    i1: int,
+    i2: int,
+    j1: int,
+    j2: int,
+    *,
+    forbidden: Sequence[tuple[int, int]] = (),
+    min_i: int = 0,
+    max_i: int | None = None,
+) -> tuple[int, int, int, int] | None:
+    """Widen `[i1:i2]` outward on matching chars until `base[i1:i2]` occurs once."""
+    upper = len(base) if max_i is None else max_i
+    lo, hi, tlo, thi = i1, i2, j1, j2
+    while lo == hi or base.count(base[lo:hi]) != 1:
+        can_left = (
+            lo > min_i
+            and tlo > 0
+            and base[lo - 1] == target[tlo - 1]
+            and not _overlaps(lo - 1, hi, forbidden)
+        )
+        can_right = (
+            hi < upper
+            and thi < len(target)
+            and base[hi] == target[thi]
+            and not _overlaps(lo, hi + 1, forbidden)
+        )
+        if can_left:
+            lo -= 1
+            tlo -= 1
+        elif can_right:
+            hi += 1
+            thi += 1
+        else:
+            return None
+    return lo, hi, tlo, thi
+
+
+def _edit_mark(
+    place: Place,
+    base: str,
+    lo: int,
+    hi: int,
+    replacement: str,
+    reason: str,
+    sources: tuple[Source, ...],
+) -> PatchMark | DropMark:
+    """Build a `PatchMark` or `DropMark` replacing `base[lo:hi]` with `replacement`."""
+    old_piece = base[lo:hi]
+    changed = base[:lo] + replacement + base[hi:]
+    if replacement:
+        return PatchMark(
+            address=place.address,
+            anchor=place.anchor,
+            raw_text=base,
+            reason=reason,
+            sources=sources,
+            from_=old_piece,
+            to=replacement,
+            change=changed,
+        )
+    return DropMark(
+        address=place.address,
+        anchor=place.anchor,
+        raw_text=base,
+        reason=reason,
+        sources=sources,
+        drop=old_piece,
+        change=changed,
+    )
+
+
+_TOKEN = re.compile(r"\r\n|\r|\n|[^\S\r\n]+|\w+|[^\s\w]")
+
+
+def _tokens(text: str) -> tuple[list[str], list[int]]:
+    """Split `text` into word/whitespace/punctuation tokens and char offsets."""
+    toks = _TOKEN.findall(text)
+    offsets = [0]
+    for tok in toks:
+        offsets.append(offsets[-1] + len(tok))
+    return toks, offsets
+
+
 def _split_dest_edit(
     dest_place: Place,
     mover_mark: MoveMark,
     text_d: str,
     reason: str,
     sources: tuple[Source, ...],
-) -> tuple[str, list[Mark]] | None:
+) -> tuple[str, list[PatchMark | DropMark]] | None:
     """Keep `base_d` words intact in `MoveMark.raw_text` via composable patches."""
     base_d = dest_place.base
-    matcher = SequenceMatcher(None, base_d, text_d, autojunk=False)
+    move_base = mover_mark.raw_text
+    mapped = _rem_map(move_base, base_d)
+    if mapped is None:
+        return None
+    base_to_move, inserted = mapped
+    move_to_base = {m_idx: b_idx for b_idx, m_idx in enumerate(base_to_move)}
+    move_toks, move_off = _tokens(move_base)
+    text_toks, text_off = _tokens(text_d)
     move_parts: list[str] = []
-    edits: list[tuple[int, int, str]] = []
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+    marks: list[PatchMark | DropMark] = []
+    # Keep edits touching inserted/moved text inside `move_raw`; turn edits
+    # strictly inside `base_d` into composable patches against `base_d`.
+    for tag, ti1, ti2, tj1, tj2 in SequenceMatcher(
+        None, move_toks, text_toks, autojunk=False
+    ).get_opcodes():
+        m1, m2 = move_off[ti1], move_off[ti2]
+        j1, j2 = text_off[tj1], text_off[tj2]
         if tag == "equal":
-            move_parts.append(base_d[i1:i2])
-        elif tag == "insert":
+            move_parts.append(move_base[m1:m2])
+            continue
+        if tag == "insert":
             move_parts.append(text_d[j1:j2])
-        else:
-            move_parts.append(base_d[i1:i2])
-            edits.append((i1, i2, text_d[j1:j2]))
+            continue
+        b1 = move_to_base.get(m1)
+        b2 = move_to_base.get(m2 - 1)
+        if (
+            b1 is None
+            or b2 is None
+            or (b2 - b1) != (m2 - m1 - 1)
+            or _overlaps(m1, m2, inserted)
+        ):
+            move_parts.append(text_d[j1:j2])
+            continue
+        i1, i2 = b1, b2 + 1
+        move_parts.append(move_base[m1:m2])
+        widened = _widen_to_unique(base_d, text_d, i1, i2, j1, j2)
+        if widened is None:
+            return None
+        lo, hi, tlo, thi = widened
+        marks.append(
+            _edit_mark(dest_place, base_d, lo, hi, text_d[tlo:thi], reason, sources)
+        )
     move_raw = "".join(move_parts)
     probe = MoveMark(
         address=mover_mark.address,
@@ -183,35 +307,110 @@ def _split_dest_edit(
     )
     if INSTRUCTIONS[mover_mark.instruction].reads(probe, Touch.DESTINATION, base_d):
         return None
-    marks: list[Mark] = []
-    for i1, i2, replacement in edits:
-        old_piece = base_d[i1:i2]
-        if base_d.count(old_piece) != 1:
+    if marks:
+        sides = {
+            "0": move_raw,
+            **{str(idx + 1): m.change for idx, m in enumerate(marks)},
+        }
+        try:
+            if compose(base_d, sides) != text_d:
+                return None
+        except CannotCompose:
             return None
-        changed = base_d[:i1] + replacement + base_d[i2:]
-        marks.append(
-            PatchMark(
-                address=dest_place.address,
-                anchor=dest_place.anchor,
-                raw_text=base_d,
-                reason=reason,
-                sources=sources,
-                from_=old_piece,
-                to=replacement or old_piece,
-                change=changed,
-            )
-            if replacement
-            else DropMark(
-                address=dest_place.address,
-                anchor=dest_place.anchor,
-                raw_text=base_d,
-                reason=reason,
-                sources=sources,
-                drop=old_piece,
-                change=changed,
-            )
-        )
     return move_raw, marks
+
+
+def _rem_map(
+    base_o: str, rem_text: str
+) -> tuple[list[int], list[tuple[int, int]]] | None:
+    """Map each `rem_text` index into `base_o` and list removed spans."""
+    if not rem_text:
+        return None
+    rem_to_base: list[int] = [-1] * len(rem_text)
+    forbidden: list[tuple[int, int]] = []
+    for tag, bi1, bi2, ri1, ri2 in SequenceMatcher(
+        None, base_o, rem_text, autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            for offset in range(ri2 - ri1):
+                rem_to_base[ri1 + offset] = bi1 + offset
+        elif tag == "delete":
+            forbidden.append((bi1, bi2))
+        else:
+            return None
+    return rem_to_base, forbidden
+
+
+def _segment_bounds(
+    lo: int, hi: int, base_len: int, forbidden: Sequence[tuple[int, int]]
+) -> tuple[int, int]:
+    """Contiguous span in `[0, base_len]` holding `[lo, hi]` off `forbidden`."""
+    min_i = 0
+    max_i = base_len
+    for f_start, f_end in forbidden:
+        if f_end <= lo:
+            min_i = max(min_i, f_end)
+        elif f_start >= hi:
+            max_i = min(max_i, f_start)
+    return min_i, max_i
+
+
+def _origin_edit_marks(
+    origin_place: Place,
+    rem_text: str,
+    text_o: str,
+    reason: str,
+    sources: tuple[Source, ...],
+) -> list[PatchMark | DropMark] | None:
+    """Build composable origin marks turning `rem_text` into `text_o` over `base_o`."""
+    base_o = origin_place.base
+    mapped = _rem_map(base_o, rem_text)
+    if mapped is None:
+        return None
+    rem_to_base, forbidden = mapped
+    marks: list[PatchMark | DropMark] = []
+    for tag, r1, r2, t1, t2 in SequenceMatcher(
+        None, rem_text, text_o, autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            continue
+        if r1 == r2:
+            if r1 < len(rem_text):
+                i1 = i2 = rem_to_base[r1]
+            else:
+                i1 = i2 = rem_to_base[r1 - 1] + 1
+        else:
+            i1 = rem_to_base[r1]
+            i2 = rem_to_base[r2 - 1] + 1
+            if i2 - i1 != r2 - r1 or _overlaps(i1, i2, forbidden):
+                return None
+        min_i, max_i = _segment_bounds(i1, i2, len(base_o), forbidden)
+        widened = _widen_to_unique(
+            base_o,
+            text_o,
+            i1,
+            i2,
+            t1,
+            t2,
+            forbidden=forbidden,
+            min_i=min_i,
+            max_i=max_i,
+        )
+        if widened is None:
+            return None
+        lo, hi, tlo, thi = widened
+        marks.append(
+            _edit_mark(origin_place, base_o, lo, hi, text_o[tlo:thi], reason, sources)
+        )
+    if not marks:
+        return None
+    sides = {"0": rem_text, **{str(idx + 1): m.change for idx, m in enumerate(marks)}}
+    try:
+        if compose(base_o, sides) != text_o:
+            return None
+    except CannotCompose:
+        return None
+    return marks
 
 
 def _marks_for_move(
@@ -225,9 +424,13 @@ def _marks_for_move(
     dest_place = by_address.get(move.destination)
     if origin_place is None or dest_place is None or not move.movers:
         return [], {}, set(), set()
-    preferred = origin_place.disposition.side if origin_place.disposition else ""
-    if preferred in move.movers:
-        mover_mark = move.movers[preferred]
+    if move.disposition is not None and move.disposition.side in move.movers:
+        mover_mark = move.movers[move.disposition.side]
+    elif (
+        origin_place.disposition is not None
+        and origin_place.disposition.side in move.movers
+    ):
+        mover_mark = move.movers[origin_place.disposition.side]
     else:
         mover_mark = move.movers[sorted(move.movers)[0]]
     origin_rel = rel_by_flat[cue_of(move.origin).path]
@@ -239,6 +442,18 @@ def _marks_for_move(
         mover_mark, Touch.ORIGIN, origin_place.base
     )
     rem_text = "" if rem is None else rem
+    origin_marks: list[PatchMark | DropMark] = []
+    if rem_text != text_o:
+        built_origin = _origin_edit_marks(
+            origin_place,
+            rem_text,
+            text_o,
+            _reason_for(origin_place, "updated origin"),
+            sources,
+        )
+        if built_origin is None:
+            return [], {}, set(), set()
+        origin_marks = built_origin
     candidate = MoveMark(
         address=move.origin,
         anchor=origin_place.anchor,
@@ -249,14 +464,11 @@ def _marks_for_move(
         to=move.destination,
         change=mover_mark.change,
     )
-    marks: list[Mark] = [candidate]
     extra_by_flat: dict[str, list[Mark]] = {}
-    covered_origins: set[str] = {move.origin}
-    covered_dests: set[str] = set()
     if not INSTRUCTIONS[mover_mark.instruction].reads(
         candidate, Touch.DESTINATION, dest_place.base
     ):
-        covered_dests.add(move.destination)
+        move_mark = candidate
     else:
         dest_reason = _reason_for(dest_place, reason)
         dest_sources = _sources_for(
@@ -268,63 +480,21 @@ def _marks_for_move(
         split = _split_dest_edit(
             dest_place, mover_mark, text_d, dest_reason, dest_sources
         )
-        if split is not None:
-            move_raw, dest_marks = split
-            marks[0] = MoveMark(
-                address=move.origin,
-                anchor=origin_place.anchor,
-                raw_text=move_raw,
-                reason=reason,
-                sources=sources,
-                from_=mover_mark.from_,
-                to=move.destination,
-                change=mover_mark.change,
-            )
-            extra_by_flat.setdefault(cue_of(move.destination).path, []).extend(
-                dest_marks
-            )
-            covered_dests.add(move.destination)
-        else:
-            marks[0] = MoveMark(
-                address=move.origin,
-                anchor=origin_place.anchor,
-                raw_text=mover_mark.raw_text,
-                reason=reason,
-                sources=sources,
-                from_=mover_mark.from_,
-                to=move.destination,
-                change=mover_mark.change,
-            )
-    if rem_text != text_o and rem_text and origin_place.base.count(rem_text) == 1:
-        extra_reason = _reason_for(origin_place, "updated origin")
-        if text_o == "":
-            marks.append(
-                DropMark(
-                    address=move.origin,
-                    anchor=origin_place.anchor,
-                    raw_text=origin_place.base,
-                    reason=extra_reason,
-                    sources=sources,
-                    drop=rem_text,
-                    change=origin_place.base.replace(rem_text, "", 1),
-                )
-            )
-        else:
-            marks.append(
-                PatchMark(
-                    address=move.origin,
-                    anchor=origin_place.anchor,
-                    raw_text=origin_place.base,
-                    reason=extra_reason,
-                    sources=sources,
-                    from_=rem_text,
-                    to=text_o,
-                    change=origin_place.base.replace(rem_text, text_o, 1),
-                )
-            )
-    elif rem_text != text_o:
-        covered_origins.discard(move.origin)
-    return marks, extra_by_flat, covered_origins, covered_dests
+        if split is None:
+            return [], {}, set(), set()
+        move_raw, dest_marks = split
+        move_mark = MoveMark(
+            address=move.origin,
+            anchor=origin_place.anchor,
+            raw_text=move_raw,
+            reason=reason,
+            sources=sources,
+            from_=mover_mark.from_,
+            to=move.destination,
+            change=mover_mark.change,
+        )
+        extra_by_flat.setdefault(cue_of(move.destination).path, []).extend(dest_marks)
+    return [move_mark, *origin_marks], extra_by_flat, {move.origin}, {move.destination}
 
 
 def _mark_for_place(place: Place, root: Path, rel: str) -> Mark | None:

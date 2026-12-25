@@ -7,13 +7,17 @@ from pathlib import Path
 import pytest
 from conftest import run_command
 from helpers import (
+    BASE,
     REPO,
+    a_clean,
     a_closed_run,
+    a_real_binder_over,
     a_source,
     answer,
     binder_of,
     deal,
     git_in,
+    returned,
     taken_in_as_filed,
     turn,
 )
@@ -215,7 +219,7 @@ def test_copy_proof_writes_diff_and_diff3_when_two_marks_compose_one_paragraph(
     assert ">>>>>>> end\n" in diff3_text
 
 
-def test_jacket_proof_writes_diff_and_diff3_for_two_role_composition(
+def test_jacket_proof_writes_diff_from_base_to_composed_text(
     tmp_path, monkeypatch, capsys
 ):
     base = "# overshoot downward -- see test_retry in test_client.py, where it"
@@ -283,9 +287,168 @@ def test_jacket_proof_writes_diff_and_diff3_for_two_role_composition(
     assert (out_dir / "m.py.diff").read_text(encoding="utf-8") == "".join(
         unified(base, composed, "m.py@b1")
     )
-    # Closed chief copy collapses the two-role composition into one copy-chief
-    # mark, so replay has no per-role sides to emit `.diff3`.
-    assert not (out_dir / "m.py.diff3").exists()
+
+
+def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
+    tmp_path, monkeypatch, capsys
+):
+    from helpers import a_move
+
+    from comment_review.commands import stage as stage_command
+    from comment_review.flows.bus import CopiesReturned, DispositionsWritten, handle
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+    from comment_review.flows.gather import gather
+    from comment_review.flows.jacket import JACKET_FILE, put_topology
+    from comment_review.flows.proof_io import load_binder, save_json
+    from comment_review.flows.stage import open_stage, stage_of
+    from comment_review.flows.topology import compose as compose_topology
+
+    dest_base = "# note"
+    moved = "# two"
+    dest_final = "# updated\n# two"
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE, "n.py@b1": dest_base + "\n"})
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "m.py", repo / "n.py"]).binder
+    topology = compose_topology(
+        [("4a", [("block-context", 1), ("function-context", 1)])], initial
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py", "n.py"), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines, reasons = open_stage(jacket_file, "4a", repo)
+    assert reasons == [] and lines
+    stage_4a, why = stage_of(jacket_file, "4a")
+    assert stage_4a is not None and not why
+
+    by_role = {
+        "block-context": {
+            "m.py@b1": a_move(
+                "m.py@b1", "n.py@b1", change=moved, reads=f"{dest_base}\n{moved}"
+            ),
+            "n.py@b1": a_clean("n.py@b1"),
+        },
+        "function-context": {
+            "m.py@b1": a_clean("m.py@b1"),
+            "n.py@b1": _correct_mark("n.py@b1", "note", "updated", "# updated"),
+        },
+    }
+    copies = []
+    for dispatched in stage_4a.dispatched:
+        wire = json.loads(dispatched.copy.read_text(encoding="utf-8"))
+        for sheet in wire["sheets"]:
+            for entry in sheet["marks"]:
+                mark = by_role[wire["role"]].get(entry["address"])
+                if mark is not None:
+                    entry.update(mark)
+        copies.append(returned(wire, wire["role"]))
+
+    stage_binder, why = load_binder(stage_4a.binder)
+    assert stage_binder is not None, why
+    names = tuple(d.name for d in stage_4a.dispatched)
+    out, collated = handle(
+        CopiesReturned(
+            "4a",
+            copies,
+            stage_binder,
+            repo,
+            stage_4a.row,
+            dispatched=names,
+            returned=names,
+        )
+    )
+    assert collated is not None, out
+    out, placed = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "to": "n.py@b1",
+                    "answer": "taken_in",
+                    "side": "block-context",
+                    "reason": "move it",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert placed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            placed.proof,
+            [
+                {
+                    "address": "m.py@b1",
+                    "answer": "taken_in",
+                    "side": "block-context",
+                    "reason": "keep remainder",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            closed.proof,
+            [
+                {
+                    "address": "n.py@b1",
+                    "answer": "recast",
+                    "prose": dest_final,
+                    "reason": "keep both",
+                }
+            ],
+            root=repo,
+        )
+    )
+    assert closed is not None, out
+    chief = synthesize_chief_copy(closed.proof, repo)
+    chief_path = tmp_path / "4a_chief.json"
+    save_json(chief_path, chief.serialize())
+
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        stage_command,
+        "close",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--chief",
+        str(chief_path),
+        with_stderr=True,
+    )
+    assert code == 0, printed
+    stage_diff3 = (run_dir / "proof_4a" / "n.py.diff3").read_text(encoding="utf-8")
+    assert "=== n.py@b1 ===\n" in stage_diff3
+    assert "||||||| base\n" in stage_diff3
+    assert "======= 1:move\n" in stage_diff3
+    assert "======= 2:patch\n" in stage_diff3
+    assert f"composed:\n{dest_final}\n" in stage_diff3
+
+    out_dir = tmp_path / "out"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--jacket",
+        str(jacket_file),
+        "--repo",
+        str(repo),
+        "--out",
+        str(out_dir),
+    )
+    assert code == 0, printed
+    replay_diff3 = (out_dir / "n.py.diff3").read_text(encoding="utf-8")
+    assert replay_diff3 == stage_diff3
 
 
 def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, capsys):

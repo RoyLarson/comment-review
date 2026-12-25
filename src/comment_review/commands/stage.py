@@ -2,7 +2,8 @@
 
     comment_review stage open --jacket <run-dir>/jacket.json --stage 4c [--repo .]
     comment_review stage reopen --jacket <run-dir>/jacket.json --stage 4c [--repo .]
-    comment_review stage close --jacket <run-dir>/jacket.json --stage 4c --chief C
+    comment_review stage close --jacket <run-dir>/jacket.json --stage 4c
+        --chief C [--repo .]
 
 The work is `flows.stage`; this is only the console face of it.
 
@@ -49,6 +50,11 @@ def main() -> int:
     closing.add_argument(
         "--chief", required=True, help="the stage's copy-chief edit copy"
     )
+    closing.add_argument(
+        "--repo",
+        default=None,
+        help="the checkout under review (default: original_binder.json's root)",
+    )
     args = ap.parse_args()
 
     jacket = Path(args.jacket)
@@ -58,7 +64,11 @@ def main() -> int:
         elif args.verb == "reopen":
             lines, problems = reopen_stage(jacket, args.stage, Path(args.repo))
         else:
-            lines, problems = [], close_stage(jacket, args.stage, Path(args.chief))
+            repo = Path(args.repo) if args.repo is not None else None
+            lines, problems = (
+                [],
+                close_stage(jacket, args.stage, Path(args.chief), repo=repo),
+            )
     except UnreadableInput as unread:
         return refused(unread.reasons)
     for line in problems:

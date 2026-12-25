@@ -776,6 +776,77 @@ def test_E4_a_later_stages_place_without_the_earlier_one_is_refused_naming_it(
     assert FOUR_C_OVER_TWO in (tmp_path / "drafts" / "m.py").read_text(encoding="utf-8")
 
 
+def test_E4_cross_file_move_to_page_with_declined_earlier_edit_is_refused(
+    tmp_path, monkeypatch, capsys
+):
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE, "n.py@b1": "# old n\n"})
+    _git(repo, "init")
+    _git(repo, "config", "core.autocrlf", "false")
+    _git(repo, "add", ".")
+    _commit(repo)
+    (tmp_path / "run").mkdir()
+    save_jacket(
+        _jacket(tmp_path),
+        Jacket(_git(repo, "rev-parse", "HEAD"), ("m.py", "n.py"), FOUR_A_THEN_FOUR_C),
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4a",
+        {
+            "block-context": {
+                "m.py@b1": a_clean("m.py@b1"),
+                "n.py@b1": a_correct_setting("n.py@b1", "old", "# new n"),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4c",
+        {
+            "block-context": {
+                "m.py@b1": a_move(
+                    "m.py@b1",
+                    "n.py@b1",
+                    change="# two",
+                    reads="# new n\n# two",
+                ),
+                "n.py@b1": a_clean("n.py@b1"),
+            }
+        },
+    )
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b1", "4c:n.py@b1")
+    assert code == 1, printed
+    assert "stage '4c': REFUSED at verify: n.py" in printed
+    assert "with 4a:n.py@b1 set, and the author did not accept it" in printed
+    assert not (tmp_path / "drafts").exists()
+
+    code, printed = _set_run(
+        tmp_path, monkeypatch, capsys, "4a:n.py@b1", "4c:m.py@b1", "4c:n.py@b1"
+    )
+    assert code == 0, printed
+    assert "# new n\n# two" in (tmp_path / "drafts" / "n.py").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_stage_close_writes_cumulative_diff_against_original_repo(
+    tmp_path, monkeypatch, capsys
+):
+    from comment_review.differences import unified
+
+    _corrected_twice(tmp_path, monkeypatch, capsys)
+    proof_4c_dir = tmp_path / "run" / "proof_4c"
+    assert FOUR_C_OVER_TWO in (proof_4c_dir / "m.py").read_text(encoding="utf-8")
+    expected = "".join(unified(BASE.rstrip("\n"), FOUR_C_OVER_TWO, "m.py@b1"))
+    assert (proof_4c_dir / "m.py.diff").read_text(encoding="utf-8") == expected
+    assert (proof_4c_dir / "imprimatur.json").is_file()
+
+
 def test_an_earlier_stages_place_accepted_alone_is_drafted(
     tmp_path, monkeypatch, capsys
 ):

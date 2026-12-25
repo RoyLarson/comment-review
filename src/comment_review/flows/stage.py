@@ -111,6 +111,7 @@ from comment_review.flows.transcribe import (
     CannotAdmit,
     CannotApprove,
     CannotTranscribe,
+    CopyTranscription,
     transcribe_copy,
 )
 from comment_review.machine.repo import (
@@ -340,14 +341,7 @@ def _build(
             if refusals:
                 raise _Refused(_refusal_lines(copy.stage, refusals))
             written.update(schedule.path for schedule in docket.schedules)
-            views.append(
-                proof_views.StageView(
-                    places=tuple(transcription.places.values()),
-                    only=None,
-                    paths={flatten(s.path): s.path for s in docket.schedules},
-                    readings={s.path: s.reading for s in docket.schedules},
-                )
-            )
+            views.append(_stage_view(transcription))
         proof_views.save_replay(root, repo, views)
         _overlay(run_dir.joinpath(*FREEFORM_DRAFTS), root)
     return sorted(written)
@@ -712,7 +706,66 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
         raise _Refused([f"stage {name!r}: {err}"]) from err
 
 
-def close_stage(jacket_file: Path, name: str, chief_path: Path) -> list[str]:
+def _stage_view(
+    transcription: CopyTranscription, only: tuple[str, ...] | None = None
+) -> proof_views.StageView:
+    """Build a `StageView` from one transcribed chief copy."""
+    docket = transcription.docket
+    return proof_views.StageView(
+        places=tuple(transcription.places.values()),
+        only=only,
+        paths={flatten(s.path): s.path for s in docket.schedules},
+        readings={s.path: s.reading for s in docket.schedules},
+    )
+
+
+def _original_repo_for_close(run_dir: Path, repo: Path | None) -> Path | None:
+    """Checkout root for cumulative comparison views written by `stage close`."""
+    if repo is not None:
+        return repo.resolve() if repo.is_dir() else None
+    binder_path = run_dir / ORIGINAL_BINDER
+    if not binder_path.is_file():
+        return None
+    binder, _ = load_binder(binder_path)
+    if binder is None:
+        return None
+    raw_root = binder.read_from.get("root")
+    if not isinstance(raw_root, str) or not raw_root:
+        return None
+    candidate = Path(raw_root)
+    return candidate.resolve() if candidate.is_dir() else None
+
+
+def _views_through_stage(
+    jacket_file: Path,
+    jacket: Jacket,
+    rows: list[Stage],
+    stage: Stage,
+    transcription: CopyTranscription,
+) -> list[proof_views.StageView] | None:
+    """Transcribe earlier closed stages and append `transcription`'s view."""
+    prior_views: list[proof_views.StageView] = []
+    for prev in _chain(rows, stage):
+        prev_entry = jacket.stages.get(prev.name)
+        if prev_entry is None or prev_entry.closed is None:
+            return None
+        prev_root = resolved_path(prev_entry.root, jacket_file)
+        if not prev_root.is_dir():
+            return None
+        prev_copy = _closed_copy(jacket_file, prev.name, prev_entry.closed)
+        try:
+            prev_tx = transcribe_copy(prev_copy, prev_root)
+        except CannotAdmit as unread:
+            raise UnreadableInput(list(unread.reasons)) from unread
+        except CannotTranscribe as refused:
+            raise _Refused(list(refused.reasons)) from refused
+        prior_views.append(_stage_view(prev_tx))
+    return [*prior_views, _stage_view(transcription)]
+
+
+def close_stage(
+    jacket_file: Path, name: str, chief_path: Path, repo: Path | None = None
+) -> list[str]:
     """Record `chief_path` as stage `name`'s closed chief edit copy and set proof.
 
     Returns:
@@ -724,14 +777,16 @@ def close_stage(jacket_file: Path, name: str, chief_path: Path) -> list[str]:
             `chief_path` as an edit copy.
     """
     try:
-        _close(jacket_file, name, chief_path)
+        _close(jacket_file, name, chief_path, repo=repo)
     except _Refused as refused:
         return refused.reasons
     return []
 
 
-def _close(jacket_file: Path, name: str, chief_path: Path) -> None:
-    jacket, _, _ = _rows(jacket_file, name)
+def _close(
+    jacket_file: Path, name: str, chief_path: Path, *, repo: Path | None = None
+) -> None:
+    jacket, rows, stage = _rows(jacket_file, name)
     entry = jacket.stages.get(name)
     if entry is None:
         raise _Refused([f"stage {name!r} has not opened"])
@@ -786,9 +841,18 @@ def _close(jacket_file: Path, name: str, chief_path: Path) -> None:
             if pulled.refusals:
                 raise _Refused(_refusal_lines(name, pulled.refusals))
             imprimatur.save(target_dir, pulled.documented)
-            proof_views.save_views(
-                target_dir, stage_root, transcription.docket, transcription
+            original_repo = _original_repo_for_close(jacket_file.parent.resolve(), repo)
+            views = (
+                _views_through_stage(jacket_file, jacket, rows, stage, transcription)
+                if original_repo is not None
+                else None
             )
+            if original_repo is not None and views is not None:
+                proof_views.save_replay(target_dir, original_repo, views)
+            else:
+                proof_views.save_views(
+                    target_dir, stage_root, transcription.docket, transcription
+                )
             if target_dir != proof_stage_dir:
                 shutil.copytree(target_dir, proof_stage_dir)
         else:
@@ -958,12 +1022,13 @@ def _check_declined_shas(
 ) -> None:
     """Report a sha refusal naming declined earlier places before transcription."""
     wanted = set(only)
-    touched = {
-        cue_of(mark.address).path
-        for sheet in copy.sheets
-        for mark in sheet.marks
-        if mark.address in wanted or mark.destination in wanted
-    }
+    touched: set[str] = set()
+    for sheet in copy.sheets:
+        for mark in sheet.marks:
+            if mark.address in wanted:
+                touched.add(cue_of(mark.address).path)
+            if mark.destination and mark.destination in wanted:
+                touched.add(cue_of(mark.destination).path)
     for sheet in copy.sheets:
         flat = flatten(sheet.path)
         names = declined.get(flat)
@@ -1048,14 +1113,7 @@ def _replayed(
             for schedule in docket.schedules:
                 cues = written.setdefault(schedule.path, set())
                 cues.update(documented.get(schedule.path, ()))
-            views.append(
-                proof_views.StageView(
-                    places=tuple(transcription.places.values()),
-                    only=only,
-                    paths={flatten(s.path): s.path for s in docket.schedules},
-                    readings={s.path: s.reading for s in docket.schedules},
-                )
-            )
+            views.append(_stage_view(transcription, only=only))
             if only is not None:
                 for place in transcription.places.values():
                     if place.changed and place.address not in only:
