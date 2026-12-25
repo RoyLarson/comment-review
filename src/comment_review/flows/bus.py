@@ -59,6 +59,7 @@ from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, DECIDED, State
 from comment_review.desk.stages import Stage
 from comment_review.desk.work.fold import Fold, asked, put_to
+from comment_review.differences import diff3
 from comment_review.flows.answers import Slot, answers_of, slots_of
 from comment_review.flows.human import (
     HumanAnswer,
@@ -608,12 +609,18 @@ def _turn_slots(
     """Build each question once and share it among the roles it was put to."""
     slots: dict[str, list[Slot]] = {}
     for place in carried:
+        rendered_diff3 = (
+            "".join(diff3(place.base, dict(place.sides)))
+            if place.question == Question.ESCALATION and place.sides
+            else ""
+        )
         slot = Slot(
             place.address,
             place.anchor,
             str(place.question),
             raw_text=place.text if place.text is not None else place.base,
             sides=dict(place.sides),
+            diff3=rendered_diff3,
         )
         for role in asked(place):
             slots.setdefault(role, []).append(slot)

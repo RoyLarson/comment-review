@@ -28,9 +28,14 @@ from comment_review.desk.evaluate.move import (
 )
 from comment_review.desk.marks.rules import comment_at
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import QueryAnswer, Question, Rewrite
+from comment_review.desk.proof.answer import (
+    AgreeAnswer,
+    QueryAnswer,
+    Question,
+    Rewrite,
+)
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL
-from comment_review.desk.proof.mark import Touch
+from comment_review.desk.proof.mark import Touch, filled
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import CARRIED, State
@@ -340,8 +345,12 @@ def answers_pass(place: Place, turn: int) -> Place:
         )
     if place.state not in CARRIED:
         return place
+    turn_answers = place.answers.get(turn, {})
+    if not turn_answers and not place.owed:
+        return place
+    prior_sides = dict(place.sides)
     sides = dict(place.sides)
-    for role, answer in place.answers.get(turn, {}).items():
+    for role, answer in turn_answers.items():
         row = ANSWERS.get((answer.question, answer.name))
         if row is None:
             return _set(
@@ -377,6 +386,20 @@ def answers_pass(place: Place, turn: int) -> Place:
                         reasons=(f"{role}: acceptance requires composed text",),
                     )
                 sides[role] = place.text
+            case SideEffect.ADOPTS:
+                if not isinstance(answer, AgreeAnswer) or not filled(answer.side):
+                    return _set(
+                        place,
+                        State.REFUSED,
+                        reasons=(f"{role}: adoption requires AgreeAnswer with side",),
+                    )
+                if answer.side not in prior_sides:
+                    return _set(
+                        place,
+                        State.REFUSED,
+                        reasons=(f"{role}: {answer.side!r} proposed no side here",),
+                    )
+                sides[role] = prior_sides[answer.side]
             case SideEffect.HUMAN_QUERY:
                 return _set(
                     place,
@@ -388,6 +411,14 @@ def answers_pass(place: Place, turn: int) -> Place:
                 )
             case _:
                 assert_never(effect)
+    if not sides and any(text != place.base for text in prior_sides.values()):
+        return _set(
+            place,
+            State.CONTESTED,
+            sides=prior_sides,
+            question=Question.ESCALATION,
+            owed=(),
+        )
     return _from_sides(place, sides, turn)
 
 

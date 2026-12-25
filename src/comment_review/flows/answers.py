@@ -26,6 +26,7 @@ from comment_review.desk.answers.table import ANSWERS
 from comment_review.desk.collator import Cache, Problem, cited_problems
 from comment_review.desk.marks.rules import allowed
 from comment_review.desk.proof.answer import (
+    AgreeAnswer,
     Answer,
     CorrectAnswer,
     PatchAnswer,
@@ -75,6 +76,7 @@ class Slot:
     sides: dict[str, str] = field(default_factory=dict)
     to: str = ""
     movers: tuple[tuple[str, MoveMark], ...] = ()
+    diff3: str = ""
 
     @property
     def key(self) -> str:
@@ -86,7 +88,10 @@ class Slot:
         context = {"anchor": self.anchor, "question": self.question}
         if self.to:
             return context
-        return {**context, "raw_text": self.raw_text, "sides": dict(self.sides)}
+        out = {**context, "raw_text": self.raw_text, "sides": dict(self.sides)}
+        if self.diff3:
+            out["diff3"] = self.diff3
+        return out
 
     def serialize(self, read_from: dict) -> dict:
         """Write the batch slot with its reading context and move proposals."""
@@ -244,6 +249,16 @@ def _read_one(
     )
     if answer is not None:
         why = cited_problems(address, answer.sources, root, cache)
+        if (
+            isinstance(answer, AgreeAnswer)
+            and answer.question is Question.ESCALATION
+            and isinstance(sides := slot.get("sides"), dict)
+            and answer.side not in sides
+        ):
+            why.append(
+                f"{answer.side!r} is not one of the sides in this slot"
+                f" ({', '.join(sorted(sides))})"
+            )
     return (None if why else answer), [one.removeprefix(f"{address}: ") for one in why]
 
 

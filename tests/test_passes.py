@@ -18,7 +18,7 @@ from comment_review.desk.evaluate.passes import (
     sides_of,
 )
 from comment_review.desk.marks.rules import derived_change
-from comment_review.desk.proof.answer import Question
+from comment_review.desk.proof.answer import AgreeAnswer, Question
 from comment_review.desk.proof.disposition import ORIGINAL
 from comment_review.desk.proof.mark import Instruction, Mark, Shape, Touch
 from comment_review.desk.proof.move import Placement
@@ -796,6 +796,124 @@ def test_an_unanswered_role_leaves_its_side_and_the_place_open():
     got = answers_pass(place, 1)
     assert got.state is State.CONTESTED
     assert "b" in got.sides
+
+
+def _agree(side: str) -> AgreeAnswer:
+    return AgreeAnswer(
+        address="m.py@b1",
+        anchor="x = 1",
+        question=Question.ESCALATION,
+        reason="adopts side",
+        sources=(),
+        side=side,
+    )
+
+
+def test_escalation_agree_adopts_named_side_and_settles_agreed():
+    place = _contested()
+    b_text = place.sides["b"]
+    adoption = _agree("b")
+    place.answers[1] = {"a": adoption, "b": _answer("hold")}
+    got = answers_pass(place, 1)
+    assert got.state is State.AGREED
+    assert got.text == b_text
+    assert got.sides == {"a": b_text, "b": b_text}
+    assert got.answers[1]["a"] == adoption
+
+
+def test_escalation_agree_with_unseen_reader_composes_for_that_reader():
+    place = _place(
+        Filed("a", _a_correct(), Touch.OWN),
+        Filed("b", _a_correct("# one\n# II\n# three\n", true="II"), Touch.OWN),
+        Filed("c", _mark(Instruction.CLEAN), Touch.OWN),
+    )
+    place.readers = ("a", "b", "c")
+    contested = marks_pass(place)
+    b_text = contested.sides["b"]
+    contested.answers[1] = {"a": _agree("b"), "b": _answer("hold")}
+    got = answers_pass(contested, 1)
+    assert got.state is State.COMPOSED
+    assert got.text == b_text
+    assert got.owed == ("c",)
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_escalation_agree_preserves_side_when_named_role_withdraws(order):
+    place = _contested()
+    b_text = place.sides["b"]
+    pair = {"a": _agree("b"), "b": _answer("withdraw")}
+    place.answers[1] = {role: pair[role] for role in order}
+    got = answers_pass(place, 1)
+    assert got.state is State.STANDS
+    assert got.text == b_text
+    assert got.sides == {"a": b_text}
+
+
+def test_crossed_mutual_agree_stays_contested():
+    place = _contested()
+    a_text, b_text = place.sides["a"], place.sides["b"]
+    place.answers[1] = {"a": _agree("b"), "b": _agree("a")}
+    got = answers_pass(place, 1)
+    assert got.state is State.CONTESTED
+    assert got.question is Question.ESCALATION
+    assert got.sides == {"a": b_text, "b": a_text}
+    assert got.owed == ("a", "b")
+
+
+def test_escalation_agree_naming_unknown_side_refuses():
+    place = _contested()
+    place.answers[1] = {"a": _agree("missing")}
+    got = answers_pass(place, 1)
+    assert got.state is State.REFUSED
+    assert got.reasons == ("a: 'missing' proposed no side here",)
+
+
+def test_escalation_agree_adopts_prior_side_not_simultaneous_rewrite():
+    place = _contested()
+    b_text = place.sides["b"]
+    rewritten = "# one\n# DOS\n# three\n"
+    place.answers[1] = {"a": _agree("b"), "b": _answer("correct", rewritten)}
+    got = answers_pass(place, 1)
+    assert got.state is State.CONTESTED
+    assert got.sides == {"a": b_text, "b": rewritten}
+
+
+def test_side_reducer_refuses_adopt_without_agree_answer_or_side(monkeypatch):
+    monkeypatch.setitem(
+        ANSWERS,
+        (Question.ESCALATION, "hold"),
+        ANSWERS[(Question.ESCALATION, "agree")],
+    )
+    place = _contested()
+    place.answers[1] = {"a": _answer("hold")}
+    got = answers_pass(place, 1)
+    assert got.state is State.REFUSED
+    assert "AgreeAnswer with side" in got.reasons[0]
+
+
+@pytest.mark.parametrize("side", ["a", "b", ORIGINAL])
+def test_mutual_withdrawal_carries_changed_place_to_copy_chief(side):
+    place = _contested()
+    prior = dict(place.sides)
+    place.answers[1] = {"a": _answer("withdraw"), "b": _answer("withdraw")}
+    got = answers_pass(place, 1)
+    assert got.state is State.CONTESTED
+    assert got.question is Question.ESCALATION
+    assert got.owed == ()
+    assert got.sides == prior
+    # Later turns with no answers for this place keep it routed to copy-chief.
+    replayed = decide({place.address: place}, turn=2)[place.address]
+    assert replayed.state is State.CONTESTED
+    assert replayed.question is Question.ESCALATION
+    assert replayed.owed == ()
+    assert replayed.sides == prior
+    replayed.disposition = a_typed_ruling(
+        address="m.py@b1", name="taken_in", side=side, prose="", reason="chief picks"
+    )
+    closed = dispositions_pass(replayed)
+    assert closed.state is State.STANDS
+    expected = None if side == ORIGINAL else prior[side]
+    assert closed.text == expected
 
 
 def test_answers_pass_leaves_a_place_that_is_not_carried_forward_alone():

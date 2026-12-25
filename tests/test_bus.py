@@ -876,6 +876,84 @@ def test_a_recast_at_a_still_contested_place_puts_the_chiefs_prose_on_its_copy(
     assert _state_at(closed.proof, PLACE) == "stands"
 
 
+def test_contested_turn_batch_slot_embeds_diff3_with_base_and_sides(tmp_path):
+    collated = _collated(tmp_path, TWO_SIDES)
+    assert collated.batch is not None
+    slot = collated.batch["block-context"][0]
+    assert slot["question"] == "escalation"
+    assert "diff3" in slot
+    rendered = slot["diff3"]
+    assert "<<<<<<< conflict\n||||||| base\n" in rendered
+    assert "# two\n" in rendered
+    assert "======= block-context\n" in rendered
+    assert "======= function-context\n" in rendered
+    assert ">>>>>>> end\n" in rendered
+    composition = _collated(tmp_path, TWO_ROLES)
+    assert composition.batch is not None
+    assert "diff3" not in composition.batch["function-context"][0]
+
+
+def test_escalation_agree_round_trips_through_bus(tmp_path):
+    collated = _collated(tmp_path, JUST_THE_TWO)
+    answers = {
+        "block-context": [
+            _answer(
+                PLACE,
+                "agree",
+                "adopts function-context",
+                claim={"side": "function-context"},
+            )
+        ],
+        "function-context": [_answer(PLACE, "hold", "keeps mine")],
+    }
+    out, result = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
+    assert result is not None, out
+    place = next(p for p in result.proof.places if p.address == PLACE)
+    assert place.state == "agreed"
+    assert place.text == DOS
+    assert place.answers[1]["block-context"].serialize()["claim"] == {
+        "side": "function-context"
+    }
+    bad = {
+        "block-context": [
+            _answer(PLACE, "agree", "bad side", claim={"side": "nobody"})
+        ],
+        "function-context": [_answer(PLACE, "hold", "keeps mine")],
+    }
+    out, rejected = handle(AnswersReturned(collated.proof, bad, tmp_path / "repo"))
+    assert rejected is None
+    assert any("nobody" in why for _, _, why in _refusals(out))
+
+
+@pytest.mark.parametrize("side", ["block-context", "function-context", "original"])
+def test_mutual_withdrawal_carries_to_copy_chief_and_accepts_taken_in(tmp_path, side):
+    collated = _collated(tmp_path, JUST_THE_TWO)
+    answers = {
+        "block-context": [_answer(PLACE, "withdraw", "withdrawing")],
+        "function-context": [_answer(PLACE, "withdraw", "withdrawing too")],
+    }
+    out, carried = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
+    assert carried is not None, out
+    assert (
+        events.CarriedForward(
+            PLACE, State.CONTESTED, Question.ESCALATION, ("copy-chief",)
+        )
+        in out
+    )
+    assert carried.batch == {}
+    out, closed = handle(
+        DispositionsWritten(
+            carried.proof,
+            [_ruling(PLACE, "taken_in", side=side)],
+        )
+    )
+    assert closed is not None, out
+    place = next(p for p in closed.proof.places if p.address == PLACE)
+    assert place.state == "stands"
+    expected = {"block-context": CORRECTED, "function-context": DOS, "original": None}
+    assert place.text == expected[side]
+
+
 #: block-context moves b1's middle line to b2, which reads with it at the end;
 #: function-context corrects b2, contesting the destination's words, and is
 #: owed a say on the move's placement.

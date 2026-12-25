@@ -296,10 +296,49 @@ class QueryAnswer(Answer):
 
 @dataclass(frozen=True)
 class AgreeAnswer(Answer):
-    """`agree`: the role accepts where the move sends the paragraph."""
+    """`agree`: accepts a move's placement, or adopts a side on an escalation.
+
+    Attributes:
+        side: on an escalation, the role whose side is adopted; empty on a
+            placement.
+    """
+
+    side: str = ""
 
     name: ClassVar[str] = "agree"
-    asked: ClassVar[tuple[Question, ...]] = (Question.PLACEMENT,)
+    asked: ClassVar[tuple[Question, ...]] = (Question.ESCALATION, Question.PLACEMENT)
+
+    def _claim(self) -> dict:
+        return {"side": self.side} if self.side else {}
+
+    @classmethod
+    def read(
+        cls, where: str, data: dict, question: Question
+    ) -> "tuple[Self | None, list[str]]":
+        """Read an agreement, requiring `claim.side` only on an escalation."""
+        if question is not Question.ESCALATION:
+            return super().read(where, data, question)
+        given = data.get("claim")
+        claim: dict = dict(given) if isinstance(given, dict) else {}
+        side_value = claim.get("side")
+        extra = surrogate_problems(where, (("claim.side", side_value),))
+        if not filled(side_value):
+            extra.append(f"{where}: {cls.name} needs `claim.side`")
+        answer, problems = super().read(where, data, question)
+        if problems or extra:
+            return None, [*problems, *extra]
+        assert answer is not None
+        return (
+            cls(
+                address=answer.address,
+                anchor=answer.anchor,
+                question=answer.question,
+                reason=answer.reason,
+                sources=answer.sources,
+                side=as_text(side_value),
+            ),
+            [],
+        )
 
 
 @dataclass(frozen=True)
