@@ -70,7 +70,7 @@ laundering = "Applying a `patch` to a FALSE claim: the wording gets polished, an
 template = "A shape written out with its slots, not a shape NAMED. Measured from the tree for each kind of documentation."
 cap = "The published line limit a comment run may not exceed."
 width = "The published column limit for a line."
-original = "The text a stage read: the manuscript at the first stage, and that text with every earlier stage's settled changes at a later one. `taken_in original` keeps it."
+original = "The text a stage read -- the manuscript at the first stage, and that text with every earlier stage's settled changes at a later one, kept by `taken_in original`. In a packet, `ORIGINAL ROOT` names the untouched repository root holding the manuscript, paired with `PROOF ROOT`."
 manuscript = "The text as it stood when THIS RUN began -- every file a stage can read, copied when the first stage opens. Not the first version ever written: a file this run edits is the next run's manuscript."
 proofreader = "Who reads the finished PROOF and decides whether the document deserves more marks."
 
@@ -182,7 +182,6 @@ all = ["paragraph", "sentence", "clause", "move"]
   "template",
   "address",
   "batch",
-  "master proof",
   "anchor",
   "annotation",
   "assignment",
@@ -193,6 +192,7 @@ all = ["paragraph", "sentence", "clause", "move"]
   "copy chief",
   "edit copy",
   "gather",
+  "original",
   "proof",
   "sheet",
   "correct",
@@ -234,7 +234,6 @@ all = ["paragraph", "sentence", "clause", "move"]
   "template",
   "address",
   "batch",
-  "master proof",
   "anchor",
   "annotation",
   "binder",
@@ -244,6 +243,7 @@ all = ["paragraph", "sentence", "clause", "move"]
   "copy chief",
   "edit copy",
   "gather",
+  "original",
   "proof",
   "sheet",
   "correct",
@@ -284,7 +284,6 @@ all = ["paragraph", "sentence", "clause", "move"]
   "template",
   "address",
   "batch",
-  "master proof",
   "anchor",
   "annotation",
   "argument",
@@ -295,6 +294,7 @@ all = ["paragraph", "sentence", "clause", "move"]
   "copy chief",
   "edit copy",
   "gather",
+  "original",
   "proof",
   "sheet",
   "correct",
@@ -335,7 +335,6 @@ all = ["paragraph", "sentence", "clause", "move"]
   "template",
   "address",
   "batch",
-  "master proof",
   "anchor",
   "annotation",
   "argument",
@@ -347,6 +346,7 @@ all = ["paragraph", "sentence", "clause", "move"]
   "copy chief",
   "edit copy",
   "gather",
+  "original",
   "proof",
   "sheet",
   "correct",
@@ -382,6 +382,7 @@ all = ["paragraph", "sentence", "clause", "move"]
 ]
 
 compact = [
+  "add",
   "address",
   "anchor",
   "binder",
@@ -393,6 +394,7 @@ compact = [
   "edit copy",
   "instruction",
   "mark",
+  "original",
   "owner",
   "page",
   "patch",
@@ -409,6 +411,9 @@ review = [
   "binder",
   "comment run",
   "finding",
+  "manuscript",
+  "original",
+  "proof",
   "sheet",
   "page",
   "freeform",

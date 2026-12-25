@@ -10,10 +10,13 @@ and checkable sentence.
   cap -- `b` places, the comment runs between lines of code, and `c` places, the comments
   beside a line. Each slot carries the paragraph's address, its anchor and its text as the
   proof pages set it.
-- **The proof pages root.** Your stage's tree: the manuscript, with every earlier stage's
-  decided changes set. It holds the file you open, and every path resolves against it.
-- **The manuscript.** The file in the repo root is the paragraph as it stood when the run
-  began.
+- **`PROOF ROOT` (`<proof pages root>`, `<run-dir>/root6`).** Your stage's tree: the manuscript,
+  with every earlier stage's decided changes set. It holds the file you open, and every path
+  resolves against it.
+- **`ORIGINAL ROOT` (the manuscript, in the repo root).** The untouched file as it stood when the
+  run began.
+- **A scratch directory (`<scratch-dir>`, outside the repo root).** Holds multi-line `@path`
+  inputs and temporary `proof --copy` output.
 - **The cap**, in lines.
 - **The style sheet.**
 - `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].compact` plus `all`), your copy, your received binder, and the helper script (`<script>`).
@@ -47,11 +50,25 @@ single-quoted so PowerShell does not treat `@` as splatting:
 ```
 
 When every review place in your received binder has a ruling, check the copy;
-exit 0 means it is ready:
+exit 0 or 5 means it is ready to inspect:
 
 ```bash
 "<python>" "<script>" check --edit-copy "<copy>" --binder "<binder>" --repo "<proof pages root>"
 ```
+
+Whenever any mark on your copy changes a page (`patch`, `drop`, or `add`), pull and inspect your
+own set proof before returning:
+
+```bash
+"<python>" "<script>" proof --copy "<copy>" --repo "<proof pages root>" --out "<scratch-dir>/proof"
+```
+
+Read `<path>.diff` (and `<path>.diff3` when marks compose on one paragraph) alongside the set
+page in `<scratch-dir>/proof` to verify comment delimiters, quote boundaries, line width against
+the style sheet, and spacing at `drop` boundaries. If any mark sets badly, run
+`mark --edit-copy "<copy>" --withdraw ...`, re-mark, re-run `check`, and re-pull `proof --copy`
+to a fresh `--out` directory (removing temporary proof output before returning) until the diff
+reads right.
 
 Exit 2 from `check` or `mark` means an input will not read: hand the copy back to the task agent
 with the lines printed.
@@ -80,5 +97,6 @@ query`, then file the ruling the answer settles.
 
 ## What you return
 
-Your edit copy, every slot ruled, with `check` exiting 0 or 5. The task agent folds it with
+Your edit copy, every slot ruled, with `check` exiting 0 or 5, and temporary `proof --copy`
+output removed after inspecting it whenever a mark changed a page. The task agent folds it with
 `collate`, as it folds every edit copy, and sets the result.
