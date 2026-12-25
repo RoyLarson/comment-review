@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 3 tasks closed
+Progress: 2 of 3 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -30,9 +30,11 @@ adopt another role's side (causing 41 mutual withdrawals to revert to defective
 
 ## Tasks
 
-- [ ] T1 | Render diff3 conflict views with base text in turn batch slots
+- [x] T1 | Embedded differences.diff3 conflict views with base in contested turn batch Slots; test_answers and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Render
+      diff3 conflict views with base text in turn batch slots
         > 2026-12-25 Check: contested batch slots carry base-included diff3 hunks
 - [ ] T2 | Restore DiffMark CLI command for answering turn batch slots
         > 2026-12-25 Check: reviewers answer turn slots via CLI without raw JSON
-- [ ] T3 | Support side-adopting DiffMark answers on contested escalations
+- [x] T3 | Extended AgreeAnswer to Question.ESCALATION with claim.side and SideEffect.ADOPTS; test_answers, test_passes, and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Support
+      side-adopting DiffMark answers on contested escalations
         > 2026-12-25 Check: a role adopts another role side without mutual withdrawal

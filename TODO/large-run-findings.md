@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 7 of 10 tasks closed
+Progress: 9 of 11 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -45,9 +45,11 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 
 ## Tasks
 
-- [ ] T1 | Carry a place forward where every role that changed it withdrew
+- [x] T1 | Carried all-withdrawn changed places forward as State.CONTESTED owed to copy-chief preserving sides; test_passes and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Carry
+      a place forward where every role that changed it withdrew
         > 2026-12-25 Check: such a place is named for the chief, not decided as original
-- [ ] T2 | Record which side a withdrawing role prefers
+- [x] T2 | Recorded side-adopting escalation agree (claim.side) on MasterProof place answers; test_passes and test_bus passed | cb8e5de2c3611d3a676f9499a2e3a7e2ed44f7b5 | Record
+      which side a withdrawing role prefers
         > 2026-12-25 Check: an answer can name a side, and the proof shows it
 - [x] T3 | Unified soft prose line-wrap differences in desk.evaluate.passes._from_sides while preserving structural breaks; test_passes passed | 389797b7 | Merge
       sides that differ only in line breaks
@@ -72,3 +74,6 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 - [-] T10 | Process #441: moved to task-agent-proactive-edits.md T6 (Owner: agents) | 84435953 | State
       the scope of a clean branch with no upstream in SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
+- [ ] T11 | Rewrite nested conditionals in passes.py using early returns plus
+      match
+        > 2026-12-25 Check: passes.py flattens nested branches; test_passes passes
