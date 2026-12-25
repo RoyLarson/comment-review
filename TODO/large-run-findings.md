@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 4 of 10 tasks closed
+Progress: 6 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -54,9 +54,11 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
 - [x] T4 | Restricted added-gap blank lines to head-of-file matter boundary in compositor._set; focused compositor/galley/proof_setter tests passed | 9ec4ae9c | Set
       a blank line above an added comment only beside front matter
         > 2026-12-25 Check: a page a formatter passed still passes once it is set
-- [ ] T5 | Narrow the changed-file check of `stage open` to the run's files
+- [x] T5 | Narrowed stage open and replay checkout comparison to jacket.scope plus earlier-docket written pages | 5742c5c3 | Narrow
+      the changed-file check of `stage open` to the run's files
         > 2026-12-25 Check: a stage opens after a change to a file outside the run
-- [ ] T6 | Accept a file whose line endings alone changed at `stage open`
+- [x] T6 | Normalized line endings in stage open and replay checkout comparison; stage tests passed | 5742c5c3 | Accept
+      a file whose line endings alone changed at `stage open`
         > 2026-12-25 Check: a file rewritten from CRLF to LF does not stop a stage
 - [-] T7 | Reissued as T10 in plainer words | 378748f7 | Add a scope rule for a
       clean branch with no upstream to SKILL.md
