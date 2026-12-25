@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (87)
+### open  (86)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -268,7 +268,6 @@ that changed a published name or rule:
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [generator-split-imports-deleted-census](generator-split-imports-deleted-census.md) | testing | -- | 0/1 | Update evals/generator_split.py past deleted census module |
 
 ### in-progress  (8)
 
@@ -566,3 +565,4 @@ the reason is inside the file.
 | [referrers-matches-on-any-public-name-and-surfaces-the-whole-repo](completed/referrers-matches-on-any-public-name-and-surfaces-the-whole-repo.md) | 7 finished, 3 superseded |
 | [lost-embeds-a-second-comment-parser](completed/lost-embeds-a-second-comment-parser.md) | 1 finished |
 | [commands-reach-past-flows](completed/commands-reach-past-flows.md) | 2 finished |
+| [generator-split-imports-deleted-census](completed/generator-split-imports-deleted-census.md) | 1 finished |

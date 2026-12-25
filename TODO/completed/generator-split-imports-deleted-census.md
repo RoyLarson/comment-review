@@ -1,8 +1,8 @@
 # Update evals/generator_split.py past deleted census module
 
 ```
-Status:   open
-Progress: 0 of 1 tasks closed
+Status:   closed
+Progress: 1 of 1 tasks closed
 Owner:    testing
 Requires-Roy: false
 Raised:   2026-12-24 (simplify)
@@ -23,5 +23,6 @@ interface) so `uv run python evals/generator_split.py <corpus-dir>` runs again.
 
 ## Tasks
 
-- [ ] T1 | Update evals/generator_split.py to page files without deleted census
+- [x] T1 | Updated evals/generator_split.py to page via src/comment_review | c3205fe9 | Update
+      evals/generator_split.py to page files without deleted census
         > 2026-12-24 Check: evals/generator_split.py imports without ModuleNotFoundError
