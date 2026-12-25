@@ -98,26 +98,11 @@ def validate_revise_out(raw_out: Path, repo: Path) -> tuple[Path | None, str]:
     return out, ""
 
 
-def validate_docket_out(raw_docket_out: Path, repo: Path) -> tuple[Path | None, str]:
-    """Validate a fresh `--to-docket` destination outside `repo`."""
-    docket_out = raw_docket_out.resolve()
-    if raw_docket_out.is_symlink() or docket_out.exists() or docket_out.is_symlink():
-        shown = raw_docket_out if raw_docket_out.is_symlink() else docket_out
-        return None, f"{shown} already exists -- nothing written"
-    why = undraftable(docket_out, repo)
-    if why:
-        return None, f"{why} -- nothing written"
-    for ancestor in (*raw_docket_out.parents, *docket_out.parents):
-        if (ancestor.is_symlink() or ancestor.exists()) and not ancestor.is_dir():
-            return None, f"{ancestor} is not a directory -- nothing written"
-    return docket_out, ""
-
-
 def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
     """The docket's pages, with its corrections set -- or nothing at all.
 
     Args:
-        docket: the deserialized docket -- the decided alterations for
+        docket: the transcribed docket -- the decided alterations for
             one editorial boundary.
         repo: the checkout the docket's pages are read from.
         into: where the revise lands. Must not exist yet: `pull` makes it, and
@@ -314,7 +299,7 @@ def _set_by(docket: Docket) -> dict[str, str]:
     `Pulled.set_by` states.
 
     Args:
-        docket: the deserialized docket.
+        docket: the transcribed docket.
 
     Returns:
         address -> role, one entry per alteration across every page.

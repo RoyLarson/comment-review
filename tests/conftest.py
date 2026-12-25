@@ -65,7 +65,7 @@ sys.path.insert(0, str(SRC))
 
 from comment_review.binder.binder import Binder  # noqa: E402
 from comment_review.binder.page import page_for  # noqa: E402
-from comment_review.docket.docket import Docket  # noqa: E402
+from comment_review.docket.docket import Alteration, Docket, Schedule  # noqa: E402
 from comment_review.flows.reading_context import context_for  # noqa: E402
 from comment_review.machine.repo import line_ending_of, sha_of  # noqa: E402
 from comment_review.reading.addresser import cue_of, unflatten  # noqa: E402
@@ -228,23 +228,24 @@ def docket_from(flat: dict, binder: Binder) -> Docket:
         for one in alterations:
             if one["cue"] in places:
                 one["anchor"] = places[one["cue"]]
-    wire = {
-        "pages": [
-            {
-                "path": rel,
-                "sha": shas.get(rel, ""),
-                "alterations": alterations,
-                "reading": build("", rel).serialize()["reading"],
-            }
-            for rel, alterations in sorted(pages.items())
-        ]
-    }
-    # !! THROUGH THE BOUNDARY, since 2026-08-31. The wire stays hand-written --
-    # this docstring already says a fixture built by the code it feeds can only
-    # agree with it -- and `Docket.deserialize` is what the write flow receives.
-    got, problems = Docket.deserialize("a test docket", wire)
-    assert got is not None, problems
-    return got
+    schedules = []
+    for rel, alterations in sorted(pages.items()):
+        schedules.append(
+            Schedule(
+                path=rel,
+                sha=shas.get(rel, ""),
+                reading=build("", rel).reading,
+                alterations=tuple(
+                    Alteration(
+                        cue=one["cue"],
+                        text=one["text"],
+                        anchor=one.get("anchor"),
+                    )
+                    for one in alterations
+                ),
+            )
+        )
+    return Docket(schedules=tuple(schedules))
 
 
 @pytest.fixture

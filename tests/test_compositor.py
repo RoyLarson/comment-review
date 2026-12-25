@@ -24,7 +24,8 @@ from comment_review.results.compositor import set_page
 
 
 def test_failed_page_is_reported_before_setting(tmp_path, monkeypatch):
-    from comment_review.flows.compositor import round_trip
+    from helpers import round_trip
+
     from comment_review.reading.diagnostics import ReadFailure
 
     name = "broken.rs"
@@ -43,7 +44,7 @@ def test_failed_page_is_reported_before_setting(tmp_path, monkeypatch):
 
 
 def test_unexpected_page_exception_propagates(tmp_path, monkeypatch):
-    from comment_review.flows import compositor as flow
+    import helpers as flow
 
     path = tmp_path / "sample.py"
     path.write_text("value = 1\n", encoding="utf-8")
@@ -108,18 +109,18 @@ def test_identical_literal_text_passes_both_comparisons():
 
 
 @pytest.mark.parametrize("raw", [b"", b"x = 1\r\n"])
-def test_command_sets_actual_empty_and_crlf_files(tmp_path, capsys, raw):
-    from comment_review.commands.compositor import main
+def test_round_trip_sets_actual_empty_and_crlf_files(tmp_path, raw):
+    from helpers import RoundTrip, classify, round_trip
 
     path = tmp_path / "sample.py"
     path.write_bytes(raw)
-    assert main([str(path)]) == 0
-    assert "1 identical, 0 normalised, 0 LOSSY" in capsys.readouterr().out
+    result = round_trip(path)
+    assert isinstance(result, RoundTrip)
+    assert classify(result) == ("identical", None)
 
 
-def test_command_acquires_admits_and_sets_once(tmp_path, monkeypatch):
-    from comment_review.commands.compositor import main
-    from comment_review.flows import compositor as flow
+def test_round_trip_acquires_admits_and_sets_once(tmp_path, monkeypatch):
+    import helpers as flow
 
     path = tmp_path / "sample.py"
     path.write_bytes(b"x = 1\r\n")
@@ -136,14 +137,14 @@ def test_command_acquires_admits_and_sets_once(tmp_path, monkeypatch):
             return _original(*args, **kwargs)
 
         monkeypatch.setattr(module, name, counted)
-    assert main([str(path)]) == 0
+    flow.round_trip(path)
     assert calls == ["source_of", "page_of", "set_page"]
 
 
-def test_rendering_refusal_retains_context(tmp_path, monkeypatch, capsys):
-    from comment_review.commands.compositor import main
-    from comment_review.flows.compositor import round_trip
-    from comment_review.flows.read_diagnostics import LocatedReadFailure
+def test_rendering_refusal_retains_context(tmp_path, monkeypatch):
+    from helpers import round_trip
+
+    from comment_review.flows.read_diagnostics import LocatedReadFailure, format_failure
 
     path = tmp_path / "sample.py"
     path.write_bytes(b"x = 1\r\n")
@@ -158,27 +159,29 @@ def test_rendering_refusal_retains_context(tmp_path, monkeypatch, capsys):
     assert result.path == path.as_posix()
     assert result.language == "python"
     assert result.diagnostics[0].span is None
-    assert main([str(path)]) == 1
-    assert "place/unsupported-placement" in capsys.readouterr().out
+    assert "place/unsupported-placement" in format_failure(result, path=path.as_posix())
 
 
-def test_read_failure_reports_retained_location(tmp_path, capsys):
-    from comment_review.commands.compositor import main
+def test_read_failure_reports_retained_location(tmp_path):
+    from helpers import round_trip
+
+    from comment_review.flows.read_diagnostics import format_failure
+    from comment_review.reading.diagnostics import ReadFailure
 
     name = "sample.rs"
     raw = b"const X: i32 = 1;\r\n/* open"
 
     path = tmp_path / name
     path.write_bytes(raw)
-    assert main([str(path)]) == 1
-    output = capsys.readouterr().out
+    result = round_trip(path)
+    assert isinstance(result, ReadFailure)
+    output = format_failure(result, path=path.as_posix())
     assert "lex/unterminated-comment" in output
     assert "line 2, one-based; column 0, zero-based" in output
 
 
-def test_python_bom_is_preserved_exactly(tmp_path, capsys):
-    from comment_review.commands.compositor import main
-    from comment_review.flows.compositor import RoundTrip, round_trip
+def test_python_bom_is_preserved_exactly(tmp_path):
+    from helpers import RoundTrip, classify, round_trip
 
     path = tmp_path / "sample.py"
     original = b"\xef\xbb\xbfx = 1\n"
@@ -187,15 +190,14 @@ def test_python_bom_is_preserved_exactly(tmp_path, capsys):
     assert isinstance(result, RoundTrip)
     assert result.original.encode("utf-8") == original
     assert result.rendered.encode("utf-8") == original
-    assert main([str(path)]) == 0
-    output = capsys.readouterr().out
-    assert "1 identical, 0 normalised, 0 LOSSY" in output
+    assert classify(result) == ("identical", None)
     assert path.read_bytes() == original
 
 
-def test_mixed_endings_without_git_conversion_are_refused(tmp_path, capsys):
-    from comment_review.commands.compositor import main
-    from comment_review.flows.compositor import round_trip
+def test_mixed_endings_without_git_conversion_are_refused(tmp_path):
+    from helpers import round_trip
+
+    from comment_review.flows.read_diagnostics import format_failure
     from comment_review.reading.diagnostics import ReadFailure
 
     path = tmp_path / "sample.py"
@@ -203,8 +205,7 @@ def test_mixed_endings_without_git_conversion_are_refused(tmp_path, capsys):
     result = round_trip(path)
     assert isinstance(result, ReadFailure)
     assert result.diagnostics[0].code == "mixed-line-endings"
-    assert main([str(path)]) == 1
-    assert "decode/mixed-line-endings" in capsys.readouterr().out
+    assert "decode/mixed-line-endings" in format_failure(result, path=path.as_posix())
 
 
 @pytest.mark.parametrize(
@@ -216,12 +217,9 @@ def test_mixed_endings_without_git_conversion_are_refused(tmp_path, capsys):
     ids=["autocrlf-true", "attr-eol-lf"],
 )
 def test_mixed_endings_in_git_repo_follow_checkout_ending(
-    tmp_path, capsys, autocrlf, attrs, expected
+    tmp_path, autocrlf, attrs, expected
 ):
-    from helpers import git_in
-
-    from comment_review.commands.compositor import main
-    from comment_review.flows.compositor import RoundTrip, round_trip
+    from helpers import RoundTrip, classify, git_in, round_trip
 
     git_in(tmp_path, "init", "-q")
     git_in(tmp_path, "config", "core.autocrlf", autocrlf)
@@ -232,8 +230,8 @@ def test_mixed_endings_in_git_repo_follow_checkout_ending(
     result = round_trip(path)
     assert isinstance(result, RoundTrip)
     assert result.rendered.encode("utf-8") == expected
-    assert main([str(path)]) == 0
-    assert "0 identical, 1 normalised, 0 LOSSY" in capsys.readouterr().out
+    status, _detail = classify(result)
+    assert status == "moved"
 
 
 #: Every addressed place on the sample, and the subset holding prose. Discovered

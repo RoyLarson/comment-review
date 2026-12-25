@@ -3,7 +3,6 @@
     load_binder(path)   -> (Binder | None, problems)
     load_copy(path)     -> (the edit_copy wire dict, problems)
     load_proof(path)    -> (MasterProof | None, problems)
-    load_docket(path)   -> (Docket | None, problems)
     load_topology(path) -> (list[Stage] | None, problems)
     load_answers(path)  -> (tuple[HumanAnswer, ...], problems)
     decode_proof(path, raw) -> (MasterProof | None, problems)
@@ -34,7 +33,6 @@ from comment_review.binder.binder import Binder
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import read as read_topology
-from comment_review.docket.docket import Docket
 from comment_review.flows.human import HumanAnswer, read_answers
 from comment_review.machine.json_object import object_of
 from comment_review.machine.repo import write_raw
@@ -138,14 +136,6 @@ def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:
     if not batch:
         return {}, [f"{path} names no role's slots"]
     return batch, []
-
-
-def load_docket(path: Path) -> tuple[Docket | None, list[str]]:
-    """One docket off disk, or every reason it is not one."""
-    loaded, why = _object(path, "docket")
-    if loaded is None:
-        return None, why
-    return Docket.deserialize(str(path), loaded)
 
 
 def load_topology(path: Path) -> tuple[list[Stage] | None, list[str]]:

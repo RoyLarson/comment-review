@@ -222,9 +222,8 @@ class TestDocketOf:
         (schedule,) = transcribe_copy(copy, root).docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b2", "# 2")]
 
-    @pytest.mark.parametrize("stop_at_docket", [False, True])
     def test_human_query_copy_drafts_the_proposed_changes(
-        self, tmp_path, monkeypatch, capsys, stop_at_docket
+        self, tmp_path, monkeypatch, capsys
     ):
         root = tmp_path / "repo"
         question = "Who owns this?"
@@ -243,7 +242,7 @@ class TestDocketOf:
         source = tmp_path / "copy.json"
         source.write_text(json.dumps(copy.serialize()), encoding="utf-8")
         before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
-        output = tmp_path / ("docket.json" if stop_at_docket else "revise")
+        output = tmp_path / "revise"
         code, out = run_command(
             monkeypatch,
             capsys,
@@ -252,20 +251,14 @@ class TestDocketOf:
             str(source),
             "--repo",
             str(root),
-            "--to-docket" if stop_at_docket else "--out",
+            "--out",
             str(output),
         )
         assert code == 0, out
         assert output.exists()
-        if stop_at_docket:
-            held = json.loads(output.read_text(encoding="utf-8"))
-            assert [
-                (one["cue"], one["text"]) for one in held["pages"][0]["alterations"]
-            ] == [("b2", "# 2")]
-        else:
-            drafted = (output / "m.py").read_text(encoding="utf-8")
-            assert "# one" in drafted
-            assert "# 2" in drafted
+        drafted = (output / "m.py").read_text(encoding="utf-8")
+        assert "# one" in drafted
+        assert "# 2" in drafted
         assert before == {
             path: path.read_bytes() for path in root.rglob("*") if path.is_file()
         }

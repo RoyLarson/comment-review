@@ -27,12 +27,14 @@ what drive them now.
 
 import json
 import subprocess
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from conftest import ROOT, build, cue, run_command
 
+from comment_review import exceptions
 from comment_review.binder.binder import VERSION, Binder, bind
 from comment_review.commands import collate as collate_command
 from comment_review.commands import disposition as disposition_command
@@ -70,7 +72,7 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.move import is_open
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.state import CARRIED
-from comment_review.docket.docket import Docket
+from comment_review.docket.docket import Alteration, Docket, Schedule
 from comment_review.flows.bus import CopiesReturned, handle
 from comment_review.flows.distribute import seed
 from comment_review.flows.fan_out import received_binder_of
@@ -86,11 +88,14 @@ from comment_review.flows.jacket import (
 )
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import load_proof
+from comment_review.flows.read_diagnostics import LocatedReadFailure
+from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
-from comment_review.flows.transcribe import CannotTranscribe, docket_of_proof
 from comment_review.machine.repo import sha256_hex
+from comment_review.reading.context import ReadingContext
 from comment_review.reading.definitions import LanguageDefinition, decode_definition
-from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
+from comment_review.results import compositor
 
 #: `src/comment_review/desk/` -- the source `a_small_real_tree` copies from.
 #: Any package with a handful of ordinary Python files would do; this one was
@@ -172,18 +177,47 @@ def _deserialized(wire: dict) -> Binder:
     return got
 
 
-def _a_docket(wire: dict) -> Docket:
-    """A hand-written docket, through the boundary the write flow reads it at.
+@dataclass(frozen=True)
+class RoundTrip:
+    """The exact input and the text set from its page."""
 
-    ! SAME RULE AS `_deserialized` ABOVE, on the other format: the wire stays
-    hand-written, and the container is derived. A helper that built a `Docket`
-    directly would skip every rule `Docket.deserialize` enforces, so these
-    fixtures could drift out of the shape a real docket must take without
-    anything noticing.
-    """
-    got, problems = Docket.deserialize("a test docket", wire)
-    assert got is not None, problems
-    return got
+    original: str
+    rendered: str
+    reading_context: ReadingContext | None = None
+
+
+def round_trip(path: Path) -> RoundTrip | ReadFailure:
+    """Set one snapshot, retaining known context for expected refusals."""
+    context = context_for(path)
+    if isinstance(context, ReadFailure):
+        return LocatedReadFailure(context.diagnostics, path.as_posix(), None, None)
+    source = source_of(path)
+    if isinstance(source, ReadFailure):
+        return LocatedReadFailure(source.diagnostics, path.as_posix(), None, None)
+    page = page_of(path, source=source, reading_context=context)
+    if isinstance(page, ReadFailure):
+        return page
+    try:
+        rendered = compositor.set_page(page)
+    except exceptions.Refused as error:
+        return LocatedReadFailure(
+            (ReadDiagnostic(ReadStage.PLACE, "unsupported-placement", str(error)),),
+            path.as_posix(),
+            page.reading.language,
+            source.text,
+        )
+    return RoundTrip(source.text, rendered, context)
+
+
+def classify(result: RoundTrip) -> tuple[str, str | None]:
+    """Classify one round trip as `lossy`, `identical`, or `moved` with detail."""
+    gone = compositor.lossless(result.original, result.rendered)
+    if gone is not None:
+        return "lossy", gone
+    why = compositor.identity(result.original, result.rendered)
+    if why is None:
+        return "identical", None
+    return "moved", why
 
 
 def _row(cue: str, text: str) -> dict:
@@ -243,7 +277,7 @@ def a_docket_over(repo: Path, names: list[str]) -> Docket:
     """
     binder = binder_of(repo)
     remaining = set(names)
-    pages = []
+    schedules = []
     for page in binder.pages:
         if Path(page.path).name not in remaining:
             continue
@@ -257,24 +291,24 @@ def a_docket_over(repo: Path, names: list[str]) -> Docket:
         )
         if found is None:
             continue
-        pages.append(
-            {
-                "path": page.path,
-                "sha": page.sha,
-                "reading": page.serialize()["reading"],
-                "alterations": [
-                    {
-                        "cue": cue(found),
-                        "text": "# revised by a_docket_over",
-                        "anchor": found.anchor,
-                    }
-                ],
-            }
+        schedules.append(
+            Schedule(
+                path=page.path,
+                sha=page.sha,
+                reading=page.reading,
+                alterations=(
+                    Alteration(
+                        cue=cue(found),
+                        text="# revised by a_docket_over",
+                        anchor=found.anchor,
+                    ),
+                ),
+            )
         )
         remaining.discard(Path(page.path).name)
     if remaining:
         raise AssertionError(f"no filled 'b' row found for {sorted(remaining)}")
-    return _a_docket({"pages": pages})
+    return Docket(schedules=tuple(schedules))
 
 
 def a_docket_whose_claim_is_not_in_the_page(repo: Path, name: str) -> Docket:
@@ -290,7 +324,7 @@ def a_docket_whose_claim_is_not_in_the_page(repo: Path, name: str) -> Docket:
         name: the file basename to build the (unreachable) alteration over.
 
     Returns:
-        A deserialized `Docket`.
+        An in-memory `Docket`.
 
     Raises:
         AssertionError: no page in `repo` has this basename.
@@ -298,23 +332,21 @@ def a_docket_whose_claim_is_not_in_the_page(repo: Path, name: str) -> Docket:
     binder = binder_of(repo)
     for page in binder.pages:
         if Path(page.path).name == name:
-            return _a_docket(
-                {
-                    "pages": [
-                        {
-                            "path": page.path,
-                            "sha": page.sha,
-                            "reading": page.serialize()["reading"],
-                            "alterations": [
-                                {
-                                    "cue": "zzz9999",
-                                    "text": "# never reaches the page",
-                                    "anchor": page.paragraphs[0].anchor,
-                                }
-                            ],
-                        }
-                    ]
-                }
+            return Docket(
+                schedules=(
+                    Schedule(
+                        path=page.path,
+                        sha=page.sha,
+                        reading=page.reading,
+                        alterations=(
+                            Alteration(
+                                cue="zzz9999",
+                                text="# never reaches the page",
+                                anchor=page.paragraphs[0].anchor,
+                            ),
+                        ),
+                    ),
+                )
             )
     raise AssertionError(f"no page named {name!r} in {repo}")
 
@@ -1274,26 +1306,6 @@ def a_jacket_naming(
     )
     save_jacket(jacket, Jacket("0" * 40, scope, topology, {stage: entry}))
     return ["--jacket", str(jacket), "--stage", stage]
-
-
-def proof_to_docket(proof: Path, repo: Path, docket: Path) -> list[str]:
-    """Write the docket `flows.transcribe.docket_of_proof` makes of `proof`.
-
-    The transcription `stage open` and `proof --jacket` run on a closed
-    proof, stopped at the docket, so `proof --from-docket` can set it.
-
-    Returns:
-        `[]` once `docket` is written, or every reason the proof was refused.
-    """
-    held, why = load_proof(proof)
-    if held is None:
-        return why
-    try:
-        made = docket_of_proof(held, repo)
-    except CannotTranscribe as refused:
-        return list(refused.reasons)
-    docket.write_text(json.dumps(made.serialize(), indent=2), encoding="utf-8")
-    return []
 
 
 def git_in(repo: Path, *args: str) -> str:

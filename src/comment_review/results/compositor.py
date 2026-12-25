@@ -1,7 +1,5 @@
 """Sets a page as text, in memory, top to bottom.
 
-    python -m comment_review compositor <paths...>  # check the round trip
-
 !! A compositor sets type. Two roles, two sets of rules:
 the galley rules on what a paragraph should say, and this puts the page
 together.
@@ -19,8 +17,7 @@ original.
 For a supplied, unchanged `Page`, `set_page(page) == page.text`, byte for byte,
 except where it normalises a comment between a declaration and the docstring
 inside it (see `_set`). `identity` checks that round trip byte for byte;
-`lossless` checks only that no line is lost or invented, and the `compositor`
-command fails on that one.
+`lossless` checks only that no line is lost or invented.
 ! The code proof answers a different question: `reading.proof`, asked by
 `flows.prove_unchanged`, says whether the executable code survived an edit,
 not whether the model of a page is lossless.

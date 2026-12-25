@@ -1,5 +1,5 @@
 """`proof` comparison views: DiffMark (`.diff`), `diff3` (`.diff3`), and pending
-human queries across `--copy`, `--from-docket`, and `--jacket`."""
+human queries across `--copy` and `--jacket`."""
 
 import json
 from pathlib import Path
@@ -14,16 +14,14 @@ from helpers import (
     binder_of,
     deal,
     git_in,
-    proof_to_docket,
     taken_in_as_filed,
     turn,
 )
 
-from comment_review.commands import compare as compare_command
 from comment_review.commands import proof as proof_command
 from comment_review.commands import report
 from comment_review.differences import diff3, unified
-from comment_review.flows import lost, prove_unchanged
+from comment_review.flows import lost, prove_unchanged, revise
 from comment_review.flows.distribute import seed
 from comment_review.flows.jacket import (
     JACKET_FILE,
@@ -167,57 +165,6 @@ def test_copy_proof_writes_diff_for_rewrite_and_drop_and_skips_diff3(
         unified(b1_base, "", "pkg:mod.py@b1")
     )
     assert diff_file.read_text(encoding="utf-8") == expected
-
-
-def test_from_docket_writes_diff_beside_draft_without_diff3(
-    tmp_path, monkeypatch, capsys
-):
-    repo, binder, doc_base, b1_base, _b2_base = _two_comment_repo(tmp_path)
-    b1_after = "# first new note\n# second old note"
-    wire = seed(binder, "block-context")
-    _set_mark(
-        wire,
-        "pkg:mod.py@b1",
-        _patch_mark("pkg:mod.py@b1", "first old", "first new", b1_after),
-    )
-    _set_mark(wire, "pkg:mod.py@b2", _drop_mark("pkg:mod.py@b2", "# third note"))
-    copy = _write_copy(tmp_path, "copy.json", wire)
-    docket_file = tmp_path / "docket.json"
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof_command,
-        "--copy",
-        str(copy),
-        "--repo",
-        str(repo),
-        "--to-docket",
-        str(docket_file),
-    )
-    assert code == 0, out
-
-    out_dir = tmp_path / "out"
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof_command,
-        "--from-docket",
-        str(docket_file),
-        "--repo",
-        str(repo),
-        "--out",
-        str(out_dir),
-    )
-    assert code == 0, out
-    diff_file = out_dir / "pkg/mod.py.diff"
-    assert (out_dir / "pkg/mod.py").is_file()
-    assert diff_file.is_file()
-    assert not (out_dir / "pkg/mod.py.diff3").exists()
-    expected = "".join(unified(b1_base, b1_after, "pkg:mod.py@b1")) + "".join(
-        unified("# third note", "", "pkg:mod.py@b2")
-    )
-    assert diff_file.read_text(encoding="utf-8") == expected
-    assert doc_base in (out_dir / "pkg/mod.py").read_text(encoding="utf-8")
 
 
 def test_copy_proof_writes_diff_and_diff3_when_two_marks_compose_one_paragraph(
@@ -368,21 +315,13 @@ def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, caps
     git_in(repo, "commit", "-q", "--allow-empty", "-m", "fixture")
     ref = git_in(repo, "rev-parse", "HEAD")
 
+    from comment_review.flows.transcribe import docket_of_proof
+
     stage2_repo = tmp_path / "stage2_repo"
-    docket_file = tmp_path / "stage1_docket.json"
-    assert proof_to_docket(proof1_path, repo, docket_file) == []
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof_command,
-        "--from-docket",
-        str(docket_file),
-        "--repo",
-        str(repo),
-        "--out",
-        str(stage2_repo),
-    )
-    assert code == 0, out
+    loaded_proof1, why = load_proof(proof1_path)
+    assert loaded_proof1 is not None, why
+    pulled = revise.pull(docket_of_proof(loaded_proof1, repo), repo, stage2_repo)
+    assert pulled.refusals == []
     (stage2_repo / "src/comment_review/desk/proof").mkdir(parents=True)
     (stage2_repo / "src/comment_review/desk/proof/mark.py").write_bytes(
         (repo / "src/comment_review/desk/proof/mark.py").read_bytes()
@@ -580,20 +519,6 @@ def test_downstream_tools_ignore_diff_and_diff3_files(tmp_path, monkeypatch, cap
     assert code == 0, out
     assert (out_dir / "pkg/mod.py.diff").is_file()
     assert (out_dir / "pkg/mod.py.diff3").is_file()
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        compare_command,
-        "--original",
-        str(repo),
-        "--revise",
-        str(out_dir),
-        with_stderr=True,
-    )
-    assert code == 0, out
-    assert ".diff" not in out
-    assert "NOT COMPARED" not in out
 
     missing = lost.lost_sentences(repo, [out_dir])
     assert missing is not None

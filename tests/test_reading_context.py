@@ -3,10 +3,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import a_jacket_naming, proof_to_docket
+from helpers import a_jacket_naming, round_trip
 
 from comment_review.flows import reading_context as flow_context
-from comment_review.flows.compositor import round_trip
 from comment_review.flows.gather import gather
 from comment_review.reading.context import (
     Imprint,
@@ -54,10 +53,7 @@ def test_ungathered_move_saved_proof_retains_destination_context_for_transcripti
 ):
     import json
 
-    from conftest import run_command
     from helpers import BASE, a_clean, a_move, deal, disposition
-
-    from comment_review.commands import proof
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -126,29 +122,22 @@ def test_ungathered_move_saved_proof_retains_destination_context_for_transcripti
     assert json.loads((tmp_path / "final.json").read_text())["page_shas"]["n.py"] == (
         "19d7640ebdcb2fb1"
     )
-    docket = tmp_path / "docket.json"
-    why = proof_to_docket(tmp_path / "final.json", root, docket)
-    code, out = (2 if why else 0), "\n".join(why)
-    assert code == 0, out
-    pages = json.loads(docket.read_text())["pages"]
-    assert {p["path"]: p["reading"] for p in pages} == {
+    from comment_review.flows import revise
+    from comment_review.flows.proof_io import load_proof
+    from comment_review.flows.transcribe import docket_of_proof
+
+    loaded_proof, why = load_proof(tmp_path / "final.json")
+    assert loaded_proof is not None, why
+    docket = docket_of_proof(loaded_proof, root)
+    assert {p.path: context_to_wire(p.reading) for p in docket.schedules} == {
         "m.py": expected,
         "n.py": expected,
     }
-    assert next(p for p in pages if p["path"] == "n.py")["sha"] == "19d7640ebdcb2fb1"
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof,
-        "--from-docket",
-        str(docket),
-        "--repo",
-        str(root),
-        "--out",
-        str(tmp_path / "revise"),
-        with_stderr=True,
+    assert next(p for p in docket.schedules if p.path == "n.py").sha == (
+        "19d7640ebdcb2fb1"
     )
-    assert code == 0, out
+    pulled = revise.pull(docket, root, tmp_path / "revise")
+    assert pulled.refusals == []
     assert (tmp_path / "revise" / "n.py").read_bytes() == (
         b"v0 = 0\n# seven\n# eight\n# two\nv1 = 1\n"
     )
@@ -166,7 +155,6 @@ def test_saved_turn_and_disposition_keep_original_context_through_docket(
     from helpers import DOS, held_open
 
     from comment_review.commands import disposition as disposition_command
-    from comment_review.commands import proof
 
     held_open(tmp_path, monkeypatch, capsys)
     expected = json.loads((tmp_path / "binder.json").read_text())["pages"][0]["reading"]
@@ -231,24 +219,16 @@ def test_saved_turn_and_disposition_keep_original_context_through_docket(
     assert json.loads((tmp_path / "final.json").read_text())["page_readings"] == {
         "m.py": expected
     }
-    docket = tmp_path / "docket.json"
-    why = proof_to_docket(tmp_path / "final.json", tmp_path / "repo", docket)
-    code, out = (2 if why else 0), "\n".join(why)
-    assert code == 0, out
-    assert json.loads(docket.read_text())["pages"][0]["reading"] == expected
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof,
-        "--from-docket",
-        str(docket),
-        "--repo",
-        str(tmp_path / "repo"),
-        "--out",
-        str(tmp_path / "revise"),
-        with_stderr=True,
-    )
-    assert code == 0, out
+    from comment_review.flows import revise
+    from comment_review.flows.proof_io import load_proof
+    from comment_review.flows.transcribe import docket_of_proof
+
+    loaded_proof, why = load_proof(tmp_path / "final.json")
+    assert loaded_proof is not None, why
+    docket = docket_of_proof(loaded_proof, tmp_path / "repo")
+    assert context_to_wire(docket.schedules[0].reading) == expected
+    pulled = revise.pull(docket, tmp_path / "repo", tmp_path / "revise")
+    assert pulled.refusals == []
     assert DOS.rstrip().encode() in (tmp_path / "revise" / "m.py").read_bytes()
 
 
@@ -308,7 +288,9 @@ def test_saved_mixed_workflow_keeps_literal_context_through_proof(
 
     from conftest import install_another_reader, run_command
 
-    from comment_review.commands import collate, distribute, mark, proof
+    from comment_review.commands import collate, mark
+    from comment_review.flows.distribute import admit_binder, seed
+    from comment_review.flows.proof_io import load_binder, save_json
 
     other = "n.rs"
     language = "rust"
@@ -328,22 +310,12 @@ def test_saved_mixed_workflow_keeps_literal_context_through_proof(
     assert expected["m.py"]["reader"] == "python-lexical"
     assert expected[other] == {"format": 1, "language": language, "reader": reader}
     copies = []
+    loaded_binder, problems = load_binder(binder_path)
+    assert loaded_binder is not None, problems
+    admit_binder(loaded_binder)
     for role in ("block-context", "function-context"):
         copy = tmp_path / f"{role}.json"
-        code, out = run_command(
-            monkeypatch,
-            capsys,
-            distribute,
-            "--seed",
-            "--binder",
-            str(binder_path),
-            "--role",
-            role,
-            "--out",
-            str(copy),
-            with_stderr=True,
-        )
-        assert code == 0, out
+        save_json(copy, seed(loaded_binder, role))
         code, out = run_command(
             monkeypatch,
             capsys,
@@ -386,7 +358,12 @@ def test_saved_mixed_workflow_keeps_literal_context_through_proof(
     assert code == 0, out
     saved_proof = json.loads(proof_path.read_text(encoding="utf-8"))
     assert saved_proof["page_readings"] == expected
-    docket_path = tmp_path / "docket.json"
+    from comment_review.flows import revise
+    from comment_review.flows.proof_io import load_proof
+    from comment_review.flows.transcribe import CannotTranscribe, docket_of_proof
+
+    loaded_proof, why = load_proof(proof_path)
+    assert loaded_proof is not None, why
     if changed:
         install_another_reader(monkeypatch)
         before = {
@@ -397,31 +374,16 @@ def test_saved_mixed_workflow_keeps_literal_context_through_proof(
             pytest.fail("saved proof context refusal reached address transcription")
 
         monkeypatch.setattr("comment_review.flows.transcribe._unclosed", forbidden)
-    why = proof_to_docket(proof_path, root, docket_path)
-    code, out = (2 if why else 0), "\n".join(why)
-    if changed:
-        assert code == 2, out
-        assert "regather" in out
+        with pytest.raises(CannotTranscribe, match="regather"):
+            docket_of_proof(loaded_proof, root)
         assert {
             path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
         } == before
         return
-    assert code == 0, out
-    docket = json.loads(docket_path.read_text(encoding="utf-8"))
-    assert docket["pages"][0]["reading"] == expected["m.py"]
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof,
-        "--from-docket",
-        str(docket_path),
-        "--repo",
-        str(root),
-        "--out",
-        str(tmp_path / "revise"),
-        with_stderr=True,
-    )
-    assert code == 0, out
+    docket = docket_of_proof(loaded_proof, root)
+    assert context_to_wire(docket.schedules[0].reading) == expected["m.py"]
+    pulled = revise.pull(docket, root, tmp_path / "revise")
+    assert pulled.refusals == []
     assert (tmp_path / "revise" / "m.py").read_bytes() == b"x = 1\n# new\ny = 2\n"
     assert {name: (root / name).read_bytes() for name in sources} == sources
 
@@ -467,7 +429,9 @@ def test_saved_rust_workflow_keeps_context_through_the_draft(
 
     from conftest import run_command
 
-    from comment_review.commands import check, collate, distribute, mark, proof
+    from comment_review.commands import check, collate, mark
+    from comment_review.flows.distribute import admit_binder, seed
+    from comment_review.flows.proof_io import load_binder, save_json
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -482,22 +446,12 @@ def test_saved_rust_workflow_keeps_context_through_the_draft(
     assert expected == context_to_wire(rust_context())
     assert expected["reader"] == "rust-lexical"
     copies = []
+    loaded_binder, problems = load_binder(binder_path)
+    assert loaded_binder is not None, problems
+    admit_binder(loaded_binder)
     for role in ("block-context", "function-context"):
         copy = tmp_path / f"{role}.json"
-        code, out = run_command(
-            monkeypatch,
-            capsys,
-            distribute,
-            "--seed",
-            "--binder",
-            str(binder_path),
-            "--role",
-            role,
-            "--out",
-            str(copy),
-            with_stderr=True,
-        )
-        assert code == 0, out
+        save_json(copy, seed(loaded_binder, role))
         code, out = run_command(
             monkeypatch,
             capsys,
@@ -567,25 +521,16 @@ def test_saved_rust_workflow_keeps_context_through_the_draft(
     assert code == 0, out
     saved_proof = json.loads(proof_path.read_text(encoding="utf-8"))
     assert saved_proof["page_readings"] == {"m.rs": expected}
-    docket_path = tmp_path / "docket.json"
-    why = proof_to_docket(proof_path, root, docket_path)
-    code, out = (2 if why else 0), "\n".join(why)
-    assert code == 0, out
-    docket = json.loads(docket_path.read_text(encoding="utf-8"))
-    assert [page["reading"] for page in docket["pages"]] == [expected]
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof,
-        "--from-docket",
-        str(docket_path),
-        "--repo",
-        str(root),
-        "--out",
-        str(tmp_path / "revise"),
-        with_stderr=True,
-    )
-    assert code == 0, out
+    from comment_review.flows import revise
+    from comment_review.flows.proof_io import load_proof
+    from comment_review.flows.transcribe import docket_of_proof
+
+    loaded_proof, why = load_proof(proof_path)
+    assert loaded_proof is not None, why
+    docket = docket_of_proof(loaded_proof, root)
+    assert [context_to_wire(page.reading) for page in docket.schedules] == [expected]
+    pulled = revise.pull(docket, root, tmp_path / "revise")
+    assert pulled.refusals == []
     assert (tmp_path / "revise" / "m.rs").read_bytes() == RUST_SOURCE.replace(
         b"// old", b"// new"
     )
@@ -612,60 +557,6 @@ def test_proof_transcription_admits_extra_context_before_saved_places(
     )
     with pytest.raises(transcribe.CannotTranscribe, match="regather"):
         transcribe.docket_of_proof(proof, tmp_path)
-
-
-@pytest.mark.parametrize("reading", [None, {}, {"format": 2}])
-def test_schedule_requires_reading_even_without_alterations(reading):
-    from comment_review.docket.docket import Schedule
-
-    schedule, problems = Schedule.deserialize(
-        "docket",
-        {
-            "path": "m.py",
-            "sha": "original",
-            "alterations": [],
-            "reading": reading,
-        },
-    )
-    assert schedule is None
-    assert any("regather" in reason for reason in problems)
-
-
-def test_schedule_real_save_load_preserves_exact_original_context(tmp_path):
-    import json
-
-    from comment_review.docket.docket import Alteration, Docket, Schedule
-
-    saved = ReadingContext("python", "lexical")
-    docket = Docket(
-        (Schedule("extra.py", "original-sha", (Alteration("b1", "new"),), saved),)
-    )
-    path = tmp_path / "docket.json"
-    path.write_text(json.dumps(docket.serialize()), encoding="utf-8")
-    loaded, problems = Docket.deserialize(
-        str(path), json.loads(path.read_text(encoding="utf-8"))
-    )
-    assert problems == []
-    assert loaded == docket
-
-
-def test_docket_refuses_contradictory_repeated_schedule_metadata():
-    from comment_review.docket.docket import Docket
-
-    first = {
-        "path": "m.py",
-        "sha": "original",
-        "alterations": [{"cue": "b1", "text": "new"}],
-        "reading": {"format": 1, "language": "python", "reader": "lexical"},
-    }
-    second = {
-        **first,
-        "sha": "different",
-        "reading": {**first["reading"], "reader": "another"},
-    }
-    docket, problems = Docket.deserialize("docket", {"pages": [first, second]})
-    assert docket is None
-    assert problems == ["m.py: two schedules for one page"]
 
 
 def test_saved_mixed_proof_transcribes_original_extra_destination(tmp_path):
@@ -773,7 +664,7 @@ def test_installed_contexts_are_retained_in_fresh_results(tmp_path):
     assert result.reading_context == gathering.binder.pages[0].reading
 
 
-@pytest.mark.parametrize("command", ["gather", "compositor", "prove_unchanged"])
+@pytest.mark.parametrize("command", ["gather", "prove_unchanged"])
 def test_reading_settings_is_not_an_option(tmp_path, monkeypatch, command):
     import importlib
     import sys
@@ -784,7 +675,7 @@ def test_reading_settings_is_not_an_option(tmp_path, monkeypatch, command):
         argv += ["--drafts", str(tmp_path)]
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit) as refused:
-        module.main(argv[1:]) if command == "compositor" else module.main()
+        module.main()
     assert refused.value.code == 2
 
 

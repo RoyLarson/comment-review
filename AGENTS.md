@@ -78,15 +78,12 @@ uv run python src/comment-review.py referrers --repo . <paths...>
 uv run python src/comment-review.py prove_unchanged --drafts <proof-out> --repo . \
   --imprimatur <proof-out>/imprimatur.json <paths...>
 
-# The write chain: a docket -> a revise. `--out` must not exist yet; the chain's
+# The write chain: a jacket -> a revise. `--out` must not exist yet; the chain's
 # own shutil.copytree requires it fresh. The order lives in flows/revise.py.
-uv run python src/comment-review.py proof --from-docket <docket>.json --repo . --out <dir>
+uv run python src/comment-review.py proof --jacket <run-dir>/jacket.json --repo . --out <dir>
 
 # Stage 7a: the removed sentences neither in their own file nor where a move sent them
 uv run python src/comment-review.py lost --repo . --jacket <run-dir>/jacket.json <proof-out> [<freeform-drafts>]
-
-# What one stage's revise changed, against the tree it was pulled from
-uv run python src/comment-review.py compare --original <root> --revise <root> [paths...]
 
 # The pinned corpora: git worktrees / clones into corpora/<name>/, gitignored
 uv run python scripts/fetch_corpora.py [--list] [--only numpy pymc] [--clean sentry]

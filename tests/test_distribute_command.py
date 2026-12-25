@@ -1,4 +1,4 @@
-"""Dealing one stage: one seeded copy per dispatch, in order, and `distribute --seed`.
+"""Dealing one stage: one seeded copy per dispatch, in order.
 
 `decision-log.md Process: #74`: the topology keeps a reader, and the reader is the
 distribution -- one stage's dispatches, one seeded edit copy per dispatch, written
@@ -15,7 +15,6 @@ from helpers import a_jacket_naming
 from comment_review.binder.binder import bind
 from comment_review.commands import check as check_command
 from comment_review.commands import collate as collate_command
-from comment_review.commands import distribute as distribute_command
 from comment_review.commands import gather as gather_command
 from comment_review.commands import topology as topology_command
 from comment_review.desk.topology import read as read_topology
@@ -114,9 +113,8 @@ def test_stage_admits_later_language_before_consuming_first_shard(
         ] == ["a.py", later]
 
 
-@pytest.mark.parametrize("route", ["seed", "stage"])
 def test_distribution_refuses_installed_incompatible_saved_binder_before_addresses(
-    tmp_path, monkeypatch, capsys, route
+    tmp_path, monkeypatch, capsys
 ):
     from conftest import install_another_reader
 
@@ -128,23 +126,7 @@ def test_distribution_refuses_installed_incompatible_saved_binder_before_address
         pytest.fail("incompatible binder reached saved address consumption")
 
     monkeypatch.setattr("comment_review.flows.distribute.handed", forbidden)
-    if route == "seed":
-        monkeypatch.setattr(distribute_command, "save_json", forbidden)
-        code, printed = run_command(
-            monkeypatch,
-            capsys,
-            distribute_command,
-            "--seed",
-            "--binder",
-            str(root / "binder.json"),
-            "--role",
-            "block-context",
-            "--out",
-            str(root / "seeded.json"),
-            with_stderr=True,
-        )
-    else:
-        code, printed = _stage(root, "4a", root / "copies")
+    code, printed = _stage(root, "4a", root / "copies")
     assert code == 2, printed
     assert "regather" in printed
     assert {
@@ -385,30 +367,3 @@ def test_check_and_collate_accept_a_copy_with_no_sheets(tmp_path, monkeypatch, c
         json.loads((tmp_path / "proof.json").read_text(encoding="utf-8"))["places"]
         == []
     )
-
-
-def test_a_seeded_copy_says_how_many_freeform_paths_its_binder_holds(
-    tmp_path, monkeypatch, capsys
-):
-    binder, _, _ = _freeform_run(tmp_path, monkeypatch, capsys)
-    code, printed = run_command(
-        monkeypatch,
-        capsys,
-        distribute_command,
-        "--seed",
-        "--binder",
-        str(binder),
-        "--role",
-        "block-context",
-        "--out",
-        str(tmp_path / "seeded.json"),
-        with_stderr=True,
-    )
-    assert code == 0, printed
-    assert "0 places for block-context to rule on; 2 freeform" in printed
-
-
-def test_shape_flag_is_rejected_by_argparse(monkeypatch, capsys):
-    with pytest.raises(SystemExit) as exited:
-        run_command(monkeypatch, capsys, distribute_command, "--shape")
-    assert exited.value.code == 2
