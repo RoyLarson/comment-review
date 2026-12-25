@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 10 tasks closed
+Progress: 4 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -51,7 +51,8 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
         > 2026-12-25 Check: an answer can name a side, and the proof shows it
 - [ ] T3 | Merge sides that differ only in line breaks
         > 2026-12-25 Check: two wraps of the same words are decided, not contested
-- [ ] T4 | Set a blank line above an added comment only beside front matter
+- [x] T4 | Restricted added-gap blank lines to head-of-file matter boundary in compositor._set; focused compositor/galley/proof_setter tests passed | 9ec4ae9c | Set
+      a blank line above an added comment only beside front matter
         > 2026-12-25 Check: a page a formatter passed still passes once it is set
 - [ ] T5 | Narrow the changed-file check of `stage open` to the run's files
         > 2026-12-25 Check: a stage opens after a change to a file outside the run
