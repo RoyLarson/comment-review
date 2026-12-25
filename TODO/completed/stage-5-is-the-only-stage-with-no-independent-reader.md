@@ -1,8 +1,8 @@
 # Stage 5 is the only stage whose writer is also its checker
 
 ```
-Status:   open
-Progress: 17 of 21 tasks closed
+Status:   closed
+Progress: 21 of 21 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-17, by the session that ran all eight stages and rolled its own work back.
@@ -185,9 +185,10 @@ answered. A rail read and not run is a shape problem, and it was measured twice 
       -- Decide (d): does a whole-page read run before the write? Verify:
       `SKILL.md` states whether it runs; there are zero matches for `pre-write`
       today.
-- [ ] T6 | T6 -- If it runs, state that a SELECTIVE approval invalidates it and
-      needs a re-read. Verify: `SKILL.md` says so; there are zero matches for
-      `blanket` today.
+- [x] T6 | SKILL.md and write.md re-read selectively approved pages | 8b67e2c4aaa54b30c556ef9406ca69bcda75ef53 | T6
+      -- If it runs, state that a SELECTIVE approval invalidates it and needs a
+      re-read. Verify: `SKILL.md` says so; there are zero matches for `blanket`
+      today.
 - [-] T7 | Moot: the count was evidence for option (d); #144 ruled it and #276 superseded #144 as no longer necessary; the run is under a redacted SHA | b7427eb34d37e7d87986891af23f10121b1c351f | T7
       -- Count how many of stage 8's twelve findings a pre-write reader could
       have caught. Verify: the number is in this file with its artifact.
@@ -215,8 +216,9 @@ answered. A rail read and not run is a shape problem, and it was measured twice 
       SKILL.md so stage 8's whole-page read runs on the drafted pages before 7a
       and its findings join the proposal, per Process 144
         > 2026-09-13 T6 then says a selective approval re-reads the pages it changes
-- [ ] T15 | Move the 7b write after stage 8, so nothing is written before every
-      review is accepted, per #159
+- [x] T15 | Proofreader runs before 7a and before 7b working-tree write | 8b67e2c4aaa54b30c556ef9406ca69bcda75ef53 | Move
+      the 7b write after stage 8, so nothing is written before every review is
+      accepted, per #159
 - [x] T16 | FINISHED -- ruled #298 | 813b3550 | Decide whether a collate that
       composes runs one turn by default, so each role reads the text composed
       from its mark
@@ -232,7 +234,9 @@ answered. A rail read and not run is a shape problem, and it was measured twice 
       the copy chief's style sweep to every place whose text changed
         > 2026-11-23 Scope: text != base, whoever's mark; this run swept recasts only
         > 2026-11-23 ~25 stage-8 findings on 2026-11-23 came from the gap
-- [ ] T20 | Give copy-chief recasts an independent reader before Stage 7a
+- [x] T20 | Pre-7a Proofreader reads set proof holding chief recasts | 8b67e2c4aaa54b30c556ef9406ca69bcda75ef53 | Give
+      copy-chief recasts an independent reader before Stage 7a
         > 2026-12-25 Check: no chief recast reaches Stage 7a without a second reader
-- [ ] T21 | Give Stage 5 freeform drafts an independent reader before Stage 7a
+- [x] T21 | Pre-7a Proofreader reads Stage 5 freeform drafts and repairs | 8b67e2c4aaa54b30c556ef9406ca69bcda75ef53 | Give
+      Stage 5 freeform drafts an independent reader before Stage 7a
         > 2026-12-25 Check: no chief freeform draft reaches Stage 7a self-audited
