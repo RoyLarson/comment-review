@@ -1,7 +1,10 @@
-"""Every shipped agent declares `tools:` matching the seven sanctioned tools.
+"""Every shipped agent declares `tools:` matching its role's sanctioned tools.
 
-`docs/decision-log.md Process: #351` settles the tools a reviewer keeps:
+Writer agents keep the seven tools settled by `docs/decision-log.md Process: #351`:
 `Read`, `Grep`, `Glob`, `Bash`, `Write`, `Edit`, and `LSP`.
+The Proofreader (`comment-review-review.md`) reads the set proof and moves
+nothing, so it declares only the five read-only tools (`Write` and `Edit`
+forbidden).
 
     uv run pytest -q tests/gates/test_agent_tools.py
 """
@@ -14,8 +17,12 @@ from pathlib import Path
 from conftest import ROOT
 
 AGENTS_DIR = ROOT / "src" / "plugin" / "agents"
-ALLOWED_TOOLS = ("Read", "Grep", "Glob", "Bash", "Write", "Edit", "LSP")
-ALLOWED_TOOL_SET = frozenset(ALLOWED_TOOLS)
+WRITER_TOOLS = ("Read", "Grep", "Glob", "Bash", "Write", "Edit", "LSP")
+WRITER_TOOL_SET = frozenset(WRITER_TOOLS)
+READ_ONLY_TOOLS = ("Read", "Grep", "Glob", "Bash", "LSP")
+READ_ONLY_TOOL_SET = frozenset(READ_ONLY_TOOLS)
+WRITE_TOOLS = frozenset({"Write", "Edit"})
+READ_ONLY_AGENTS = frozenset({"comment-review-review.md"})
 
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.S)
 TOOLS_KEY_RE = re.compile(r"^tools\s*:(.*)$")
@@ -126,11 +133,18 @@ def parse_agent_tools(text: str, label: str = "<agent>") -> tuple[list[str], lis
     return block_items, []
 
 
-def agent_tools_errors(text: str, label: str = "<agent>") -> list[str]:
-    """Return error messages if `text` does not declare the exact seven tools."""
+def agent_tools_errors(
+    text: str, label: str = "<agent>", *, read_only: bool | None = None
+) -> list[str]:
+    """Return error messages if `text` does not declare its role's exact tools."""
     tools, parse_errors = parse_agent_tools(text, label)
     if parse_errors:
         return parse_errors
+
+    is_read_only = (
+        Path(label).name in READ_ONLY_AGENTS if read_only is None else read_only
+    )
+    allowed = READ_ONLY_TOOL_SET if is_read_only else WRITER_TOOL_SET
 
     errors: list[str] = []
     seen: set[str] = set()
@@ -142,11 +156,22 @@ def agent_tools_errors(text: str, label: str = "<agent>") -> list[str]:
     if duplicates:
         errors.append(f"{label}: duplicate tool(s) in `tools:`: {duplicates}")
 
-    extra = sorted(seen - ALLOWED_TOOL_SET)
-    if extra:
-        errors.append(f"{label}: tool(s) outside allowed seven: {extra}")
+    if is_read_only:
+        forbidden_write = sorted(seen & WRITE_TOOLS)
+        if forbidden_write:
+            errors.append(
+                f"{label}: read-only agent may not declare write tool(s): "
+                f"{forbidden_write}"
+            )
+        extra = sorted(seen - allowed - WRITE_TOOLS)
+        if extra:
+            errors.append(f"{label}: tool(s) outside allowed five: {extra}")
+    else:
+        extra = sorted(seen - allowed)
+        if extra:
+            errors.append(f"{label}: tool(s) outside allowed seven: {extra}")
 
-    missing = sorted(ALLOWED_TOOL_SET - seen)
+    missing = sorted(allowed - seen)
     if missing:
         errors.append(f"{label}: missing required tool(s): {missing}")
 
@@ -156,9 +181,11 @@ def agent_tools_errors(text: str, label: str = "<agent>") -> list[str]:
 class TestEveryShippedAgentDeclaresExactTools(unittest.TestCase):
     def test_there_are_agent_files_to_check(self):
         # An empty glob would make the check below vacuous.
-        self.assertGreaterEqual(len(agent_files()), 6)
+        files = agent_files()
+        self.assertGreaterEqual(len(files), 6)
+        self.assertLessEqual(READ_ONLY_AGENTS, {path.name for path in files})
 
-    def test_every_shipped_agent_declares_exact_seven_tools(self):
+    def test_every_shipped_agent_declares_exact_tools(self):
         for path in agent_files():
             rel = path.relative_to(ROOT).as_posix()
             text = path.read_text(encoding="utf-8")
@@ -248,17 +275,53 @@ class TestTheCheckItselfFires(unittest.TestCase):
     def test_yaml_list_and_comma_forms_are_parsed_and_checked(self):
         yaml_valid = self._agent_with_frontmatter(
             "tools:",
-            *[f"  - {tool}" for tool in ALLOWED_TOOLS],
+            *[f"  - {tool}" for tool in WRITER_TOOLS],
         )
         self.assertEqual(agent_tools_errors(yaml_valid, "example.md"), [])
 
         yaml_extra = self._agent_with_frontmatter(
             "tools:",
-            *[f"  - {tool}" for tool in (*ALLOWED_TOOLS, "NotebookEdit")],
+            *[f"  - {tool}" for tool in (*WRITER_TOOLS, "NotebookEdit")],
         )
         self.assertIn(
             "NotebookEdit", " ".join(agent_tools_errors(yaml_extra, "example.md"))
         )
 
-        comma_valid = self._agent_with_frontmatter("tools: " + ", ".join(ALLOWED_TOOLS))
+        comma_valid = self._agent_with_frontmatter("tools: " + ", ".join(WRITER_TOOLS))
         self.assertEqual(agent_tools_errors(comma_valid, "example.md"), [])
+
+    def test_proofreader_granting_write_or_edit_is_rejected(self):
+        label = "src/plugin/agents/comment-review-review.md"
+        valid = self._agent_with_frontmatter(
+            'tools: ["Read", "Grep", "Glob", "Bash", "LSP"]'
+        )
+        self.assertEqual(agent_tools_errors(valid, label), [])
+
+        with_write = self._agent_with_frontmatter(
+            'tools: ["Read", "Grep", "Glob", "Bash", "Write", "LSP"]'
+        )
+        write_errors = agent_tools_errors(with_write, label)
+        self.assertTrue(write_errors)
+        self.assertIn("Write", " ".join(write_errors))
+
+        with_edit = self._agent_with_frontmatter(
+            'tools: ["Read", "Grep", "Glob", "Bash", "Edit", "LSP"]'
+        )
+        edit_errors = agent_tools_errors(with_edit, label)
+        self.assertTrue(edit_errors)
+        self.assertIn("Edit", " ".join(edit_errors))
+
+        with_both = self._agent_with_frontmatter(
+            'tools: ["Read", "Grep", "Glob", "Bash", "Write", "Edit", "LSP"]'
+        )
+        both_errors = agent_tools_errors(with_both, label)
+        self.assertTrue(both_errors)
+        self.assertIn("Edit", " ".join(both_errors))
+        self.assertIn("Write", " ".join(both_errors))
+
+        missing_lsp = self._agent_with_frontmatter(
+            'tools: ["Read", "Grep", "Glob", "Bash"]'
+        )
+        lsp_errors = agent_tools_errors(missing_lsp, label)
+        self.assertTrue(lsp_errors)
+        self.assertIn("LSP", " ".join(lsp_errors))

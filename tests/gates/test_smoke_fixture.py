@@ -8,7 +8,9 @@ see `docs/superpowers/specs/2026-09-08-the-middle-chain-smoke-design.md`,
 "The fixture" and "What it yields".
 """
 
+import ast
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -744,3 +746,323 @@ class TestWriteTextsWritesWhatTheScriptReads(unittest.TestCase):
         assert todo is not None
         self.assertTrue(todo.lstrip().startswith("# TODO: "), todo)
         self.assertIn("        global CALLS" + todo + "\n", smoke_fixture.EXPECTED)
+
+
+#: Expected comparison oracle helpers in `scripts/smoke_fixture.py` allowed to
+#: mention `.json` solely to write expected `imprimatur.json` files for
+#: `git diff --no-index`, never as inputs to any `comment-review.py` command.
+EXPECTED_ORACLE_HELPERS = frozenset(
+    {"write_proof_imprimatur", "write_partial_expected"}
+)
+
+#: Negative-refusal tamper helpers in `scripts/smoke_fixture.py` allowed to write
+#: malformed JSON inputs strictly for `-Expect 1` refusal checks.
+NEGATIVE_TAMPER_HELPERS = frozenset(
+    {"widen", "tamper_parity_copy", "tamper_bad_cite_answers"}
+)
+
+_PS1_CONVERT_TO_JSON = re.compile(r"\bConvertTo-Json\b", re.IGNORECASE)
+_PS1_JSON_DUMP = re.compile(r"\bjson\.dumps?\b", re.IGNORECASE)
+_PS1_FILE_WRITER = re.compile(r"\b(?:Set-Content|Out-File|WriteAllText)\b", re.I)
+_PS1_CONTAINER_EXT = re.compile(r"\.(?:json|toml)\b", re.IGNORECASE)
+_PS1_CONTAINER_VAR_DEF = re.compile(
+    r"^\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*=.*\.(?:json|toml)(?=['\"\s]|$)",
+    re.IGNORECASE,
+)
+
+
+def _json_import_aliases(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """Collect module aliases for `json` and direct aliases for `dump`/`dumps`."""
+    modules: set[str] = {"json"}
+    funcs: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "json":
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "json":
+            for alias in node.names:
+                if alias.name in {"dump", "dumps"}:
+                    funcs.add(alias.asname or alias.name)
+    return modules, funcs
+
+
+def _string_container_violation(
+    value: str, line: int, scope: str | None, *, allow_json_ext: bool
+) -> str | None:
+    lower = value.lower()
+    if not allow_json_ext and lower.endswith(".json"):
+        return (
+            f"smoke_fixture.py:{line} ({scope or '<module>'}): .json literal {value!r}"
+        )
+    if lower.endswith(".toml"):
+        return (
+            f"smoke_fixture.py:{line} ({scope or '<module>'}): .toml literal {value!r}"
+        )
+    if "[[answer]]" in value:
+        return (
+            f"smoke_fixture.py:{line} ({scope or '<module>'}): "
+            f"raw TOML table literal {value!r}"
+        )
+    return None
+
+
+def _scan_py_containers(py_text: str) -> list[str]:
+    tree = ast.parse(py_text)
+    json_modules, json_funcs = _json_import_aliases(tree)
+    violations: list[str] = []
+
+    def visit(node: ast.AST, scope: str | None) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                visit(dec, scope)
+            for default in node.args.defaults:
+                visit(default, scope)
+            for kw_default in node.args.kw_defaults:
+                if kw_default is not None:
+                    visit(kw_default, scope)
+            for stmt in node.body:
+                visit(stmt, node.name)
+            return
+
+        if scope in NEGATIVE_TAMPER_HELPERS:
+            # Still recurse so a nested function does not inherit the allowlist.
+            for child in ast.iter_child_nodes(node):
+                visit(child, scope)
+            return
+
+        allow_json_ext = scope in EXPECTED_ORACLE_HELPERS
+
+        if isinstance(node, ast.Call):
+            func = node.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in {"dump", "dumps"}
+                and isinstance(func.value, ast.Name)
+                and func.value.id in json_modules
+            ):
+                violations.append(
+                    f"smoke_fixture.py:{node.lineno} ({scope or '<module>'}): "
+                    f"forbidden {func.value.id}.{func.attr}() call"
+                )
+            elif isinstance(func, ast.Name) and func.id in json_funcs:
+                violations.append(
+                    f"smoke_fixture.py:{node.lineno} ({scope or '<module>'}): "
+                    f"forbidden {func.id}() call"
+                )
+
+        if isinstance(node, ast.JoinedStr):
+            static_parts = "".join(
+                part.value
+                for part in node.values
+                if isinstance(part, ast.Constant) and isinstance(part.value, str)
+            )
+            hit = _string_container_violation(
+                static_parts, node.lineno, scope, allow_json_ext=allow_json_ext
+            )
+            if hit is not None:
+                violations.append(hit)
+            for part in node.values:
+                if isinstance(part, ast.FormattedValue):
+                    visit(part, scope)
+            return
+
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            hit = _string_container_violation(
+                node.value, node.lineno, scope, allow_json_ext=allow_json_ext
+            )
+            if hit is not None:
+                violations.append(hit)
+            return
+
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, None)
+    return violations
+
+
+def _ps1_logical_lines(ps1_text: str) -> list[tuple[int, str]]:
+    """Join PowerShell backtick-continued lines, returning `(1-based start, text)`."""
+    raw_lines = ps1_text.splitlines()
+    logical: list[tuple[int, str]] = []
+    i = 0
+    while i < len(raw_lines):
+        start = i + 1
+        text = raw_lines[i]
+        while text.rstrip().endswith("`") and i + 1 < len(raw_lines):
+            i += 1
+            text = text.rstrip()[:-1] + " " + raw_lines[i].lstrip()
+        logical.append((start, text))
+        i += 1
+    return logical
+
+
+def _scan_ps1_containers(ps1_text: str) -> list[str]:
+    violations: list[str] = []
+    container_vars: set[str] = set()
+    for line_no, line in _ps1_logical_lines(ps1_text):
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        var_match = _PS1_CONTAINER_VAR_DEF.match(line)
+        if var_match:
+            container_vars.add(var_match.group(1).lower())
+        if _PS1_CONVERT_TO_JSON.search(line):
+            violations.append(f"smoke_middle.ps1:{line_no}: forbidden ConvertTo-Json")
+        if _PS1_JSON_DUMP.search(line):
+            violations.append(f"smoke_middle.ps1:{line_no}: forbidden json.dump(s)")
+        if "[[answer]]" in line:
+            violations.append(
+                f"smoke_middle.ps1:{line_no}: forbidden raw TOML [[answer]]"
+            )
+        if _PS1_FILE_WRITER.search(line):
+            targets_container = bool(_PS1_CONTAINER_EXT.search(line)) or any(
+                re.search(re.escape(var) + r"\b", line, re.IGNORECASE)
+                for var in container_vars
+            )
+            if targets_container:
+                violations.append(
+                    f"smoke_middle.ps1:{line_no}: file writer targeting .json/.toml"
+                )
+    return violations
+
+
+def happy_path_container_violations(ps1_text: str, py_text: str) -> list[str]:
+    """Violations where smoke scripts write structured containers on the happy path."""
+    return [*_scan_py_containers(py_text), *_scan_ps1_containers(ps1_text)]
+
+
+class TestSmokeWritesNoHappyPathContainers(unittest.TestCase):
+    """Gate `smoke_middle.ps1` and `smoke_fixture.py` against container authoring."""
+
+    def setUp(self):
+        self.ps1_text = (ROOT / "scripts" / "smoke_middle.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.py_text = (ROOT / "scripts" / "smoke_fixture.py").read_text(
+            encoding="utf-8"
+        )
+
+    def test_smoke_writes_no_happy_path_containers(self):
+        self.assertEqual(
+            happy_path_container_violations(self.ps1_text, self.py_text), []
+        )
+
+    def test_negative_tamper_helpers_exist_and_run_only_in_refusal_checks(self):
+        tree = ast.parse(self.py_text)
+        top_level_fns = {
+            node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+        }
+        self.assertLessEqual(NEGATIVE_TAMPER_HELPERS, top_level_fns)
+
+        lines = self.ps1_text.splitlines()
+        for helper in sorted(NEGATIVE_TAMPER_HELPERS):
+            pattern = re.compile(rf"smoke_fixture import {re.escape(helper)}\b")
+            call_indices = [
+                idx for idx, line in enumerate(lines) if pattern.search(line)
+            ]
+            with self.subTest(helper=helper):
+                self.assertTrue(
+                    call_indices, f"{helper} is not invoked in smoke_middle.ps1"
+                )
+                for idx in call_indices:
+                    window = "\n".join(lines[idx : idx + 35])
+                    self.assertRegex(
+                        window,
+                        r"Invoke-Checked\b[^\n]*-Expect 1\b",
+                        f"{helper} at line {idx + 1} is not followed by -Expect 1",
+                    )
+
+    def test_expected_oracle_helpers_only_target_expected_diff_dirs(self):
+        tree = ast.parse(self.py_text)
+        top_level_fns = {
+            node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+        }
+        self.assertLessEqual(EXPECTED_ORACLE_HELPERS, top_level_fns)
+
+        lines = self.ps1_text.splitlines()
+        for helper in sorted(EXPECTED_ORACLE_HELPERS):
+            pattern = re.compile(rf"smoke_fixture import {re.escape(helper)}\b")
+            call_indices = [
+                idx for idx, line in enumerate(lines) if pattern.search(line)
+            ]
+            with self.subTest(helper=helper):
+                self.assertTrue(
+                    call_indices, f"{helper} is not invoked in smoke_middle.ps1"
+                )
+                for idx in call_indices:
+                    arg_line = lines[idx + 1] if idx + 1 < len(lines) else ""
+                    self.assertRegex(
+                        arg_line,
+                        r"\$[A-Za-z0-9_]*ExpectedDir\b",
+                        f"{helper} at line {idx + 1} does not target an *ExpectedDir",
+                    )
+
+
+class TestTheContainerGateItselfFires(unittest.TestCase):
+    """Prove `happy_path_container_violations` fires RED on synthetic offenders."""
+
+    def test_json_dumps_in_non_tamper_function_is_rejected(self):
+        for py_text in (
+            "import json\ndef write_bad(p):\n    p.write_text(json.dumps({}))\n",
+            "def write_bad(p):\n    p.write_text(json.dumps({}))\n",
+            "from json import dumps as jdumps\ndef write_bad(p):\n    jdumps({})\n",
+            "import json as j\ndef write_bad(p, f):\n    j.dump({}, f)\n",
+        ):
+            with self.subTest(py_text=py_text):
+                self.assertTrue(happy_path_container_violations("", py_text))
+
+    def test_json_toml_and_answer_literals_are_rejected(self):
+        for py_text in (
+            'OUT = "dispositions.json"\n',
+            'def write_bad(p):\n    (p / "human.toml").write_text("x")\n',
+            'def write_bad(p, name):\n    return p / f"{name}.json"\n',
+            'def write_bad():\n    return "[[answer]]\\nrole = x"\n',
+        ):
+            with self.subTest(py_text=py_text):
+                self.assertTrue(happy_path_container_violations("", py_text))
+
+    def test_tamper_and_oracle_helpers_are_tightly_scoped(self):
+        allowed_tamper = (
+            "import json\ndef widen(p):\n    p.write_text(json.dumps({}))\n"
+        )
+        self.assertEqual(happy_path_container_violations("", allowed_tamper), [])
+
+        nested_in_tamper = (
+            "import json\n"
+            "def widen(p):\n"
+            "    def helper(q):\n"
+            "        q.write_text(json.dumps({}))\n"
+            "    helper(p)\n"
+        )
+        self.assertTrue(happy_path_container_violations("", nested_in_tamper))
+
+        allowed_oracle = (
+            'def write_proof_imprimatur(root):\n    return root / "imprimatur.json"\n'
+        )
+        self.assertEqual(happy_path_container_violations("", allowed_oracle), [])
+
+        for bad_oracle in (
+            "import json\ndef write_proof_imprimatur():\n    return json.dumps({})\n",
+            'def write_proof_imprimatur(root):\n    return root / "human.toml"\n',
+            'def write_proof_imprimatur():\n    return "[[answer]]"\n',
+        ):
+            with self.subTest(bad_oracle=bad_oracle):
+                self.assertTrue(happy_path_container_violations("", bad_oracle))
+
+    def test_ps1_convert_to_json_and_inline_json_dumps_are_rejected(self):
+        ps1_convert = "$body = @{ a = 1 } | ConvertTo-Json\n"
+        ps1_dump = 'uv run python -c "import json; print(json.dumps({}))"\n'
+        self.assertTrue(happy_path_container_violations(ps1_convert, ""))
+        self.assertTrue(happy_path_container_violations(ps1_dump, ""))
+
+    def test_ps1_file_writers_and_answer_table_are_rejected(self):
+        for ps1_text in (
+            "Set-Content -LiteralPath (Join-Path $Run 'bad.json') -Value '{}'\n",
+            "$Target = Join-Path $Run 'human.toml'\nOut-File -LiteralPath $Target\n",
+            "[System.IO.File]::WriteAllText($Path, '[[answer]]')\n",
+            "[System.IO.File]::WriteAllText('out.json', '{}')\n",
+        ):
+            with self.subTest(ps1_text=ps1_text):
+                self.assertTrue(happy_path_container_violations(ps1_text, ""))
