@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 6 of 10 tasks closed
+Progress: 7 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -49,7 +49,8 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
         > 2026-12-25 Check: such a place is named for the chief, not decided as original
 - [ ] T2 | Record which side a withdrawing role prefers
         > 2026-12-25 Check: an answer can name a side, and the proof shows it
-- [ ] T3 | Merge sides that differ only in line breaks
+- [x] T3 | Unified soft prose line-wrap differences in desk.evaluate.passes._from_sides while preserving structural breaks; test_passes passed | 389797b7 | Merge
+      sides that differ only in line breaks
         > 2026-12-25 Check: two wraps of the same words are decided, not contested
 - [x] T4 | Restricted added-gap blank lines to head-of-file matter boundary in compositor._set; focused compositor/galley/proof_setter tests passed | 9ec4ae9c | Set
       a blank line above an added comment only beside front matter
