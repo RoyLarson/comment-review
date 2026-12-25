@@ -106,8 +106,11 @@ def _reaches_for_os_path(source: str) -> bool:
 
 
 # ! `prototype/` IS EXEMPT because it does not run -- nothing imports it and
-# nothing ships it. `.venv` and `corpora/` hold other people's code.
-_NOT_OURS = frozenset({".venv", "corpora", "__pycache__", "prototype"})
+# nothing ships it. `.venv`, `corpora/`, `.tmp/`, and `.claude/worktrees/` are
+# gitignored external or sibling-worktree trees.
+_NOT_OURS = frozenset(
+    {".venv", "corpora", "__pycache__", "prototype", "worktrees", ".tmp"}
+)
 
 
 def test_it_is_pathlib_only():

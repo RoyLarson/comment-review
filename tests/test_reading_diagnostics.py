@@ -56,8 +56,8 @@ def test_read_paragraphs_come_from_the_one_python_read(monkeypatch):
     calls = []
     recognize = readers.read_python
 
-    def counted(text, definition):
-        result = recognize(text, definition)
+    def counted(text, definition, *, newline="\n"):
+        result = recognize(text, definition, newline=newline)
         calls.append(result)
         return result
 
