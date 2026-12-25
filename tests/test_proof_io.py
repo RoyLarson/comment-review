@@ -22,13 +22,20 @@ from helpers import (
 from comment_review.binder.binder import Binder
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.flows.proof_io import (
+    format_json,
+    load_answers,
     load_batch,
     load_binder,
     load_copy,
+    load_docket,
     load_proof,
+    load_topology,
     load_value,
+    repo_root_of,
     save_batch,
+    save_json,
     save_proof,
+    save_text,
     save_wire,
 )
 
@@ -263,3 +270,104 @@ class TestTheOtherArtifacts:
         binder = a_binder_over({"m.py@b1": "# one\n"})
         assert str(binder.root) == binder.read_from["root"]
         assert REPO.exists()
+
+    def test_load_docket_round_trips_and_names_every_failure(self, tmp_path):
+        from helpers import a_docket_over, a_small_real_tree
+
+        from comment_review.docket.docket import Docket
+
+        original = a_docket_over(a_small_real_tree(tmp_path), ["mark.py"])
+        path = tmp_path / "docket.json"
+        save_json(path, original.serialize())
+        docket, why = load_docket(path)
+        assert why == []
+        assert isinstance(docket, Docket)
+        assert docket == original
+
+        missing, why = load_docket(tmp_path / "missing.json")
+        assert missing is None
+        assert len(why) == 1 and "missing.json" in why[0]
+
+        bad_utf8 = tmp_path / "bad-utf8.json"
+        bad_utf8.write_bytes(b"\xff\xfe")
+        got, why = load_docket(bad_utf8)
+        assert got is None
+        assert len(why) == 1 and "bad-utf8.json" in why[0]
+
+        not_obj = tmp_path / "list.json"
+        not_obj.write_text("[]", encoding="utf-8")
+        got, why = load_docket(not_obj)
+        assert got is None
+        assert len(why) == 1 and "docket" in why[0]
+
+        not_docket = tmp_path / "wrong.json"
+        not_docket.write_text('{"other": 1}', encoding="utf-8")
+        got, why = load_docket(not_docket)
+        assert got is None
+        assert why
+
+    def test_load_topology_reads_valid_and_reports_read_and_schema_errors(
+        self, tmp_path
+    ):
+        valid = tmp_path / "t.toml"
+        save_text(
+            valid,
+            '[[stage]]\nname = "4a"\nkind = "editorial"\n'
+            '  [[stage.dispatch]]\n  role = "block-context"\n',
+        )
+        stages, why = load_topology(valid)
+        assert why == []
+        assert stages is not None and [s.name for s in stages] == ["4a"]
+
+        missing = tmp_path / "missing.toml"
+        stages, why = load_topology(missing)
+        assert stages is None
+        assert len(why) == 1 and f"{missing}: cannot be read" in why[0]
+
+        bad_utf8 = tmp_path / "bad.toml"
+        bad_utf8.write_bytes(b"\xff\xfe")
+        stages, why = load_topology(bad_utf8)
+        assert stages is None
+        assert len(why) == 1 and f"{bad_utf8}: cannot be read" in why[0]
+
+        bad_toml = tmp_path / "broken.toml"
+        bad_toml.write_text("[[stage]\n", encoding="utf-8")
+        stages, why = load_topology(bad_toml)
+        assert stages is None
+        assert len(why) == 1 and why[0].startswith("reads  ")
+
+    def test_load_answers_handles_read_errors_and_names_missing_once(self, tmp_path):
+        valid = tmp_path / "answers.toml"
+        save_text(
+            valid,
+            '[[answer]]\nrole = "block-context"\nat = "m.py@b1"\n'
+            'question = "q"\nanswer = "a"\n',
+        )
+        answers, why = load_answers(valid)
+        assert why == []
+        assert len(answers) == 1 and answers[0].answer == "a"
+
+        missing = tmp_path / "missing.toml"
+        answers, why = load_answers(missing)
+        assert answers == ()
+        assert len(why) == 1 and why[0].count("missing.toml") == 1
+
+        bad_utf8 = tmp_path / "bad.toml"
+        bad_utf8.write_bytes(b"\xff\xfe")
+        answers, why = load_answers(bad_utf8)
+        assert answers == ()
+        assert len(why) == 1 and "bad.toml" in why[0]
+
+    def test_repo_root_of_prefers_explicit_repo_then_first_valid_read_from(self):
+        assert repo_root_of("explicit", ({"root": "ignored"},)) == Path("explicit")
+        assert repo_root_of(
+            None, (None, "bad", {"root": 7}, {"root": ""}, {"root": "chosen"})
+        ) == Path("chosen")
+        assert repo_root_of(None, (None, {"root": ""})) is None
+
+    def test_format_json_and_save_text_preserve_endings(self, tmp_path):
+        rendered = format_json({"a": Path("x")}, indent=1, default=str)
+        assert rendered == '{\n "a": "x"\n}'
+        target = tmp_path / "nested" / "out.txt"
+        save_text(target, "one\r\ntwo\n")
+        assert target.read_bytes() == b"one\r\ntwo\n"

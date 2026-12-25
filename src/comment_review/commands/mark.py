@@ -59,7 +59,7 @@ from comment_review.commands.report import UNREADABLE as UNREADABLE
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.mark import Instruction, mark_type
 from comment_review.flows.fill import admitted, fill, read_at_value, withdraw
-from comment_review.flows.proof_io import load_copy, save_wire
+from comment_review.flows.proof_io import load_copy, repo_root_of, save_wire
 
 #: Every claim key any type names, in the order `docs/the-mark.md` lists the
 #: instructions. Each is a flag; which ones an instruction accepts is its
@@ -148,13 +148,6 @@ def _entry(args: argparse.Namespace) -> tuple[dict, list[str]]:
     if args.sources:
         entry["sources"] = args.sources
     return entry, []
-
-
-def _root_of(copy: dict) -> Path | None:
-    """The checkout a copy's own `read_from` names, or None where it names none."""
-    read_from = copy.get("read_from")
-    root = read_from.get("root") if isinstance(read_from, dict) else None
-    return Path(root) if isinstance(root, str) and root else None
 
 
 def main() -> int:
@@ -257,7 +250,7 @@ def main() -> int:
         return OK
     entry, why = _entry(args)
     if not why:
-        root = Path(args.repo) if args.repo else _root_of(copy)
+        root = repo_root_of(args.repo, (copy.get("read_from"),))
         _, why = fill(copy, entry, root, imprints)
     if why:
         for line in why:

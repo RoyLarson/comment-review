@@ -25,8 +25,8 @@ from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.move import Placement
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, DECIDED, State
-from comment_review.flows.human import HumanAnswer, read_answers
-from comment_review.flows.proof_io import save_batch
+from comment_review.flows.human import HumanAnswer
+from comment_review.flows.proof_io import load_answers, save_batch, save_text
 
 #: Exit codes.
 OK = 0
@@ -64,7 +64,7 @@ def run_with_out(out_path: str | None, fn: Callable[[], int]) -> int:
     with redirect_stdout(printed):
         code = fn()
     if code == 0:
-        Path(out_path).write_text(printed.getvalue(), encoding="utf-8", newline="")
+        save_text(Path(out_path), printed.getvalue())
     return code
 
 
@@ -95,15 +95,7 @@ def human_answers(path: str | None) -> tuple[tuple[HumanAnswer, ...], list[str]]
     """
     if path is None:
         return (), []
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError as exc:
-        # An OSError's own string names the file it could not open.
-        return (), [str(exc)]
-    answers, problems = read_answers(text, path)
-    if problems:
-        return (), problems
-    return tuple(answers), []
+    return load_answers(Path(path))
 
 
 def lines(event: object) -> list[str]:

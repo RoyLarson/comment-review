@@ -13,7 +13,6 @@ it back.
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -21,19 +20,7 @@ from comment_review.commands.report import refused
 from comment_review.desk.marks.rules import allowed
 from comment_review.desk.stages import ROLES
 from comment_review.flows.distribute import IncompatibleBinder, admit_binder, seed
-from comment_review.flows.proof_io import load_binder, save_json
-
-
-def _as_json(payload: dict) -> str:
-    """This command's one `json.dumps`, for every JSON it prints or writes.
-
-    !! Two outputs, one spelling. `--shape` prints and `--seed` writes a
-    file. Both are at the save end, which is where the
-    rule allows raw json -- what the rule does not allow is one command holding
-    two answers to *how does this command write JSON*, because that is where an
-    indent or an encoding drifts apart between outputs nobody compares.
-    """
-    return json.dumps(payload, indent=2)
+from comment_review.flows.proof_io import format_json, load_binder, save_json
 
 
 def main() -> int:
@@ -64,7 +51,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.shape:
-        print(_as_json(allowed()))
+        print(format_json(allowed()))
         return 0
 
     if args.seed:

@@ -56,7 +56,6 @@ and one the `--human` file answers is not counted.
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -81,10 +80,12 @@ from comment_review.flows.human import (
     queries_in_answers,
 )
 from comment_review.flows.proof_io import (
+    format_json,
     load_batch,
     load_binder,
     load_copy,
     load_value,
+    repo_root_of,
 )
 from comment_review.flows.verify import admit
 
@@ -152,7 +153,7 @@ def _check_copy(
     binder, why = load_binder(Path(binder_path))
     if binder is None:
         return refused(why)
-    root = Path(repo) if repo else binder.root
+    root = repo_root_of(repo, (binder.read_from,)) or binder.root
     admission = admit([copy], root, binder=binder, human=human)
     if admission.unadmitted:
         return refused(
@@ -184,30 +185,6 @@ def _never_sent(address: str) -> str:
     return "never sent to this role"
 
 
-def _root_of(repo: str | None, sent: dict[str, dict]) -> Path:
-    """The checkout an answer's citations resolve against.
-
-    A slot carries the tree the copies were read from, as an edit_copy and a
-    master proof do, so a role checking its answers names no tree of its own.
-    `--repo` still wins, and a batch written before a slot carried one leaves
-    the directory this is run from.
-
-    Args:
-        repo: what `--repo` said, or None.
-        sent: the slots this role was handed, by address.
-
-    Returns:
-        The root, which is what every `cite` is resolved against.
-    """
-    if repo:
-        return Path(repo)
-    for slot in sent.values():
-        read_from = slot.get("read_from")
-        if isinstance(read_from, dict) and read_from.get("root"):
-            return Path(str(read_from["root"]))
-    return Path(".")
-
-
 def _check_answers(
     path: str,
     sent_path: str,
@@ -231,8 +208,11 @@ def _check_answers(
         if isinstance(slot, dict) and slot.get("address")
     }
     cache: Cache = {}
+    root = repo_root_of(
+        repo, (slot.get("read_from") for slot in sent.values())
+    ) or Path(".")
     answers, problems = answers_of(
-        role, sent, slots_of(loaded, role), _never_sent, _root_of(repo, sent), cache
+        role, sent, slots_of(loaded, role), _never_sent, root, cache
     )
     given = {role: answers}
     approvals, declined = corrections_in_answers(given, human)
@@ -298,7 +278,7 @@ def main() -> int:
     if args.contract:
         # ! Generated from `contracts()`, never hand-written: a contract typed
         # by hand can disagree with the tables the checks read.
-        print(json.dumps(contracts(), indent=2))
+        print(format_json(contracts()))
         return OK
     human, why = human_answers(args.human)
     if why:

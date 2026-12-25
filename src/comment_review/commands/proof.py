@@ -22,10 +22,10 @@ and `f0` (approved interpreter-line changes) each page's proof admitted, which
 `--from-docket` starts a run from such a docket, below the transcribe. They
 are the two ends of one flow, so naming both is refused.
 
-This file parses arguments, reads one file, prints, and with `--to-docket`
-writes the docket; the order of the chain this command exposes lives in
-`flows/revise.py`, and `flows/proof_setter.py` orders the per-page draft steps
-`revise.pull` calls into.
+This file parses arguments, loads its input through `flows.proof_io`, prints,
+and with `--to-docket` writes the docket; the order of the chain this command
+exposes lives in `flows/revise.py`, and `flows/proof_setter.py` orders the
+per-page draft steps `revise.pull` calls into.
 
 `--out` is the revise root: it holds only the pages the docket schedules, as
 drafted, and no other file -- the write phase copies only the files it
@@ -39,11 +39,9 @@ from pathlib import Path
 from comment_review import exceptions
 from comment_review.commands import report
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.docket.docket import Docket
 from comment_review.flows import proof_views, revise, transcribe
-from comment_review.flows.proof_io import save_json
+from comment_review.flows.proof_io import load_copy, load_docket, save_json
 from comment_review.flows.stage import UnreadableInput, replay
-from comment_review.machine.json_object import object_of
 from comment_review.machine.repo import remove_tree, undraftable
 
 
@@ -217,32 +215,20 @@ def main() -> int:
         for line in lines:
             print(line)
         return 0
-    # !! The load is three steps and each fails for its own reason.
-    #
-    #     read_text     the file is missing, unreadable, undecodable
-    #     object_of     the text is not JSON, or is JSON that is not an object
-    #     deserialize   it is an object, and not the docket or copy named
-    #
-    # ! Both inputs take the same three steps; only the container differs. The
-    # noun in each message is the flag the caller passed, so a reason names the
-    # thing they handed over rather than an internal type.
+    # Each load runs through `flows.proof_io`, which reads strict UTF-8, decodes
+    # the JSON object, and (for a docket) deserializes the container. The noun
+    # names the flag the caller passed rather than an internal type.
     source = args.from_docket or args.copy
     noun = "DOCKET" if args.from_docket else "COPY"
-    try:
-        text = Path(source).read_text(encoding="utf-8")
-    except exceptions.READ_ERRORS as e:
-        print(f"CANNOT READ ({type(e).__name__}) -- nothing written")
-        return 2
-
-    loaded, why = object_of(text, noun.lower())
-    if why:
-        print(f"CANNOT READ THE {noun}: {why} -- nothing written")
-        return 2
-
     transcription = None
     if args.from_docket:
-        held, problems = Docket.deserialize(source, loaded)
+        held, problems = load_docket(Path(source))
     else:
+        loaded, problems = load_copy(Path(source))
+        if problems:
+            for line in problems:
+                print(f"CANNOT READ THE {noun}: {line} -- nothing written")
+            return 2
         copy, problems = EditCopy.deserialize(source, loaded)
         # The transcribe folds, so it can refuse. `transcribe_copy` runs the
         # Unit of Work over the copy's own places, so a mark whose row cannot

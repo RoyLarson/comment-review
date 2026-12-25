@@ -45,6 +45,7 @@ from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
     load_value,
+    repo_root_of,
     save_proof,
 )
 
@@ -117,7 +118,7 @@ def main() -> int:
     # The proof names the tree its copies were gathered from, which is the one
     # their citations were written against, so a caller that passed it to
     # `gather` does not pass it again.
-    root = Path(args.repo) if args.repo else Path(str(proof.read_from.get("root", ".")))
+    root = repo_root_of(args.repo, (proof.read_from,)) or Path(".")
     out, result = handle(AnswersReturned(proof, answers, root, human))
     print_report(out)
     if result is None:

@@ -299,6 +299,22 @@ def test_files_naming_ignores_user_grep_display_config(tmp_path):
     }
 
 
+def test_harvest_tokens_reports_unreadable_file_and_keeps_path_tokens(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "bad_mod.py").write_bytes(b"\xff\xfe")
+    (repo / "good_mod.py").write_text(
+        "def exported_helper():\n    pass\n", encoding="utf-8"
+    )
+    tokens, unreadable = referrers_flow.harvest_tokens(
+        repo, ["bad_mod.py", "good_mod.py"]
+    )
+    assert unreadable == ["bad_mod.py (UnicodeDecodeError)"]
+    assert "bad_mod" in tokens
+    assert "bad_mod.py" in tokens
+    assert "exported_helper" in tokens
+
+
 def test_files_naming_matches_non_ascii_identifier_citations_only(tmp_path):
     ident = "caf\u00e9_fn"
     assert ident.isidentifier() and not ident.isascii()

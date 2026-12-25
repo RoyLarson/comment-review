@@ -6,12 +6,12 @@ flow's page step, and so must not find it here.
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
 from comment_review.commands.report import run_with_out
 from comment_review.flows.gather import Gathering, gather, not_gathered
+from comment_review.flows.proof_io import format_json
 from comment_review.reading.readers import supported_definitions
 
 
@@ -104,7 +104,7 @@ def _report(args: argparse.Namespace) -> int:
     # the read flow's save end, and one of two places a binder becomes text,
     # with `flows/stage.py`.
     wire = got.binder.serialize()
-    print(json.dumps(wire, indent=1, default=str))
+    print(format_json(wire, indent=1, default=str))
     # Stage 2 sizes a role's dispatches from this count of the places carried.
     places = sum(len(page["rows"]) for page in wire["pages"])
     print(f"GATHERED -- {places} places on {len(wire['pages'])} pages", file=sys.stderr)

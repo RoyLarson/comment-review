@@ -129,7 +129,7 @@ def test_distribution_refuses_installed_incompatible_saved_binder_before_address
 
     monkeypatch.setattr("comment_review.flows.distribute.handed", forbidden)
     if route == "seed":
-        monkeypatch.setattr(distribute_command, "_as_json", forbidden)
+        monkeypatch.setattr(distribute_command, "save_json", forbidden)
         code, printed = run_command(
             monkeypatch,
             capsys,

@@ -15,11 +15,8 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
-from comment_review import exceptions
 from comment_review.commands.report import run_with_out
-from comment_review.concordance.referrers import tokens_for
-from comment_review.constants import without_mark
-from comment_review.flows.referrers import files_naming
+from comment_review.flows.referrers import files_naming, harvest_tokens
 from comment_review.machine.repo import git_ls_files, walk_files
 
 
@@ -65,16 +62,7 @@ def _report(args: argparse.Namespace) -> int:
         else:
             under_review.add(candidate.relative_to(repo).as_posix())
 
-    all_tokens: set[str] = set()
-    unreadable: list[str] = []
-    for rel in sorted(under_review):
-        target = repo / rel
-        try:
-            text = without_mark(target.read_text(encoding="utf-8"))
-        except exceptions.READ_ERRORS as e:
-            text = ""
-            unreadable.append(f"{rel} ({type(e).__name__})")
-        all_tokens.update(tokens_for(Path(rel), text))
+    all_tokens, unreadable = harvest_tokens(repo, under_review)
 
     hits: dict[str, set[str]] = defaultdict(set)
     dropped: list[tuple[str, int]] = []

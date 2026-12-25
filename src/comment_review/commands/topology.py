@@ -36,11 +36,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from comment_review import exceptions
 from comment_review.commands.report import refused
 from comment_review.desk.topology import read
 from comment_review.flows.jacket import JACKET_FILE, put_topology
-from comment_review.flows.proof_io import load_binder
+from comment_review.flows.proof_io import load_binder, load_topology, save_text
 from comment_review.flows.topology import Directive, RowKeys, compose, fit
 
 
@@ -116,6 +115,7 @@ def main() -> int:
     if binder is None:
         return refused(problems)
 
+    text = ""
     if args.build:
         if not (args.out or args.run) or not args.stage:
             print("--build needs --out or --run, and a --stage", file=sys.stderr)
@@ -126,20 +126,18 @@ def main() -> int:
             print(str(exc), file=sys.stderr)
             return 2
         target = Path(args.out) if args.out else Path(args.run) / JACKET_FILE
+        stages, why = read(text)
+        if why:
+            print(f"reads  {why}", file=sys.stderr)
+            return 2
     elif args.verify:
         target = Path(args.verify)
-        try:
-            text = target.read_text(encoding="utf-8")
-        except exceptions.READ_ERRORS as exc:
-            print(f"{target}: cannot be read: {exc}", file=sys.stderr)
-            return 2
+        loaded, problems = load_topology(target)
+        if loaded is None:
+            return refused(problems)
+        stages = loaded
     else:
         ap.print_usage()
-        return 2
-
-    stages, why = read(text)
-    if why:
-        print(f"reads  {why}", file=sys.stderr)
         return 2
     misfits = sorted(fit(stages, binder))
     for m in misfits:
@@ -153,6 +151,6 @@ def main() -> int:
         if problems:
             return refused(problems)
     if args.build and args.out:
-        Path(args.out).write_text(text, encoding="utf-8", newline="")
+        save_text(Path(args.out), text)
     print(f"{target} fits {args.binder}: {len(stages)} stages")
     return 0

@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import overload
 
 from comment_review import exceptions
-from comment_review.machine.repo import git
+from comment_review.concordance.referrers import tokens_for
+from comment_review.constants import without_mark
+from comment_review.machine.repo import git, read_raw
 
 #: POSIX extended regular expression metacharacters escaped in literal tokens.
 _ERE_META = re.compile(r"([.^$*+?()\[\]{}|\\])")
@@ -91,6 +93,28 @@ def _fixed_buckets(fixed_tokens: list[str]) -> dict[str, dict[str, list[str]]]:
         anchor = rep[-3:] if len(rep) >= 3 else rep
         buckets.setdefault(anchor, {})[rep] = groups[rep]
     return buckets
+
+
+def harvest_tokens(
+    repo: Path, under_review: Collection[str]
+) -> tuple[set[str], list[str]]:
+    """Collect citation tokens for `under_review` relative paths under `repo`.
+
+    Returns `(tokens, unreadable)` where unreadable entries are formatted as
+    `"<rel> (<ExceptionType>)"`; path and stem tokens are still harvested for
+    unreadable files so callers can search them while reporting the gap.
+    """
+    all_tokens: set[str] = set()
+    unreadable: list[str] = []
+    for rel in sorted(under_review):
+        target = repo / rel
+        try:
+            text = without_mark(read_raw(target))
+        except exceptions.READ_ERRORS as e:
+            text = ""
+            unreadable.append(f"{rel} ({type(e).__name__})")
+        all_tokens.update(tokens_for(Path(rel), text))
+    return all_tokens, unreadable
 
 
 def _search_batch(
