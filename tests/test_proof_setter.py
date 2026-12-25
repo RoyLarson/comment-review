@@ -20,7 +20,7 @@ from comment_review.flows import page_for as page_for_mod
 from comment_review.flows import proof_setter, revise
 from comment_review.flows import source as source_flow
 from comment_review.flows.distribute import seed
-from comment_review.flows.transcribe import docket_of
+from comment_review.flows.transcribe import transcribe_copy
 from comment_review.machine.repo import undraftable
 from comment_review.reading.addresser import cue_of
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
@@ -855,7 +855,7 @@ def test_A_STALE_FILE_IS_REFUSED_WITHOUT_BEING_PARSED(tmp_path, monkeypatch):
 
 class TestTheWriteEndChecksAMarksAnchor:
     """`decision-log.md Process: #134`, `galley-and-compositor-write-path`
-    T46. A mark's anchor rides from its copy through `docket_of` to the write
+    T46. A mark's anchor rides from its copy through `transcribe_copy` to the write
     end, which refuses one that is not the page's anchor at the mark's
     address. The copy is seeded from a binder over the real page, so the
     anchor it carries is the page's until a hand alters it."""
@@ -883,7 +883,7 @@ class TestTheWriteEndChecksAMarksAnchor:
         where = address(binder, "m.py")
         copy = self._copy(binder, where, anchor="a line the role invented")
         drafted, refused = proof_setter.run(
-            docket_of(copy, repo), repo, tmp_path / "out"
+            transcribe_copy(copy, repo).docket, repo, tmp_path / "out"
         )
         assert drafted == []
         assert [(r.step, r.path) for r in refused] == [("verify", "m.py")]
@@ -895,7 +895,7 @@ class TestTheWriteEndChecksAMarksAnchor:
         where = address(binder, "m.py")
         copy = self._copy(binder, where)
         drafted, refused = proof_setter.run(
-            docket_of(copy, repo), repo, tmp_path / "out"
+            transcribe_copy(copy, repo).docket, repo, tmp_path / "out"
         )
         assert refused == []
         assert "# NOTE" in drafted[0].draft.read_text(encoding="utf-8")
@@ -948,7 +948,7 @@ class TestEveryAlterationCarriesAnAnchor:
         copy = returned(copies_over(binder, {"block-context": {origin: move}})[0])
         (mark,) = entries_of(copy)
         drafted, refused = proof_setter.run(
-            docket_of(copy, repo), repo, tmp_path / "out"
+            transcribe_copy(copy, repo).docket, repo, tmp_path / "out"
         )
         assert refused == []
         again = build(drafted[0].draft.read_text(encoding="utf-8"))
@@ -959,7 +959,7 @@ class TestEveryAlterationCarriesAnAnchor:
 
 class TestOnePlaceTakesOneAlteration:
     """`docket-defects` T11. `Schedule.deserialize` refuses a repeated place, but
-    `flows.transcribe.docket_of` builds its schedules directly, and
+    `flows.transcribe.transcribe_copy` builds its schedules directly, and
     `Schedule.edits` keeps the last alteration at a place -- so a role's copy
     that moves a paragraph into a place it also edits drafted with one of the
     two lost, at exit 0. The write end refuses it by name however the docket

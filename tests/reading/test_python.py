@@ -81,7 +81,7 @@ def test_completed_read_projects_documentation_from_source_positions(python_defi
     assert 7 not in [c.line for c in lines]
     assert [c.code for c in lines if c.line == 8] == ["    return value"]
     assert literal_value(reduced.source.text, reduced.payloads[0]) == "module\nprose"
-    assert reduced.source.reconstruct() == text.replace(
+    assert reduced.source.text == text.replace(
         '"prose"; return', '"prose"\r\n    return'
     )
 
@@ -119,7 +119,7 @@ def test_documentation_paragraph_preserves_payload_and_source(
     assert result.payloads[0] is payload
     assert payload.statement == SourceSpan(0, len(expression))
     assert source.slice(payload.statement) == expression
-    assert source.reconstruct() == text
+    assert source.text == text
 
 
 def documented_read(records):
@@ -144,13 +144,13 @@ def test_records_empty_read_preserves_exact_source(records):
     source = SourceStructure("", (), (), (), ())
     result = records.PythonRead(source, (), ())
     assert result.source is source
-    assert result.source.reconstruct() == ""
+    assert result.source.text == ""
     assert records.PythonScan("", (), (), ()).text == ""
 
 
 def test_records_documented_read_reconstructs_and_is_frozen(records):
     result = documented_read(records)
-    assert result.source.reconstruct() == 'def f():\n    "a\\n" "b"\n'
+    assert result.source.text == 'def f():\n    "a\\n" "b"\n'
     assert result.source.slice(result.payloads[0].statement) == '"a\\n" "b"'
     with pytest.raises(FrozenInstanceError):
         result.payloads[0].statement = result.payloads[0].statement
@@ -320,15 +320,15 @@ def python_definition():
 def test_read_python_initial_bom_preserves_exact_source_and_documentation(
     python_definition, preamble
 ):
-    from comment_review.machine.repo import source_from_bytes
+    from comment_review.machine.repo import source_from_bytes_checked
     from comment_review.reading.python import read_python
 
     raw = b"\xef\xbb\xbf" + preamble + b'"module"\r\nx=1\r\n'
-    source = source_from_bytes(raw)
+    source, _ = source_from_bytes_checked(raw)
     result = read_python(source.text, python_definition)
     assert not isinstance(result, ReadFailure)
     assert result.source.text is source.text
-    assert result.source.reconstruct().encode("utf-8") == raw
+    assert result.source.text.encode("utf-8") == raw
     assert literal_value(result.source.text, result.payloads[0]) == "module"
     statement = result.payloads[0].statement
     assert statement.start == 1 + len(preamble)
@@ -376,7 +376,7 @@ def test_read_python_bom_does_not_hide_indentation(python_definition):
     result = read_python(text, python_definition)
     assert not isinstance(result, ReadFailure)
     assert result.payloads == ()
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 def test_read_python_bom_cookie_still_rejects_incompatible_encoding(python_definition):
@@ -486,7 +486,7 @@ def test_read_python_opaque_code_preserves_documentation_and_comment_anchor(
         text, python_definition
     )
     assert not isinstance(result, ReadFailure)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
     assert [
         literal_value(result.source.text, payload) for payload in result.payloads
     ] == ["module", "body"]
@@ -547,7 +547,7 @@ def test_compact_header_spelling_preserves_nested_documentation_positions(
         text, python_definition
     )
     assert not isinstance(result, ReadFailure)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
     assert [
         literal_value(result.source.text, payload) for payload in result.payloads
     ] == ["body"]
@@ -1520,7 +1520,7 @@ def test_classification_reads_source_boundaries_without_statement_records(
         text, python_definition
     )
     assert not isinstance(result, ReadFailure)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
     assert result.source.slice(result.source.sections[0].span) == "# detail\n"
     assert result.source.position(result.source.sections[0].span.start).column == 4
 
@@ -1952,7 +1952,7 @@ def test_fstrings_multiline_literal_and_expression_comment_boundaries(
     )
     assert scan.protected == ()
     assert scan.text == text
-    assert source.reconstruct() == text
+    assert source.text == text
 
 
 @pytest.mark.parametrize("prefix", ["f", "t"])
@@ -1982,7 +1982,7 @@ def test_interpolation_escaped_quote_keeps_hash_and_brace_inside_field_string(
     ] == (
         [("template-expression", spelling + ' # real } """\n')] if prefix == "t" else []
     )
-    assert SourceStructure(text, scan.regions, (), (), ()).reconstruct() == text
+    assert SourceStructure(text, scan.regions, (), (), ()).text == text
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r", "\r\n"])
@@ -2735,7 +2735,7 @@ def test_sections_whole_same_form_runs_preserve_exact_extent(
     assert [
         result.source.slice(section.span) for section in result.source.sections
     ] == raw
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
     assert result.source.text is scan.text
     assert result.source.regions is scan.regions
     assert result.source.declarations is structure.declarations
@@ -2764,7 +2764,7 @@ def test_sections_documentation_owns_complete_concatenated_statement(python_defi
     assert literal_value(result.source.text, payloads[0]) == "a\nb"
     assert payloads[0].components == (SourceSpan(8, 13), SourceSpan(14, 18))
     assert result.source.slice(SourceSpan(20, 25)) == " x=1 "
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize("ending", ["\n", "\r\n"])
@@ -2865,7 +2865,7 @@ def test_expression_comments_protected_outer_spans_keep_nested_recognition(
     assert result.source.sections == (
         SourceSection(SourceSpan(comment.span.start, comment.span.end + 1), "#"),
     )
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 def test_sections_documentation_retains_same_line_header_and_following_code(
@@ -2883,7 +2883,7 @@ def test_sections_documentation_retains_same_line_header_and_following_code(
     assert result.source.slice(SourceSpan(0, 9)) == "def f(): "
     assert result.source.slice(SourceSpan(15, 21)) == " pass "
     assert result.source.declarations == structure.declarations
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 def test_sections_directive_comments_retain_same_form_run_and_protection(
@@ -2904,7 +2904,7 @@ def test_sections_directive_comments_retain_same_form_run_and_protection(
         (SourceSpan(19, 22), RegionKind.COMMENT),
     ]
     assert result.protected[0].span == SourceSpan(4, 18)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 def test_sections_interior_documentation_comment_belongs_to_whole_owner(
@@ -2917,7 +2917,7 @@ def test_sections_interior_documentation_comment_belongs_to_whole_owner(
     assert not isinstance(result, ReadFailure)
     assert result.source.sections == (SourceSection(SourceSpan(0, 17), "docstring"),)
     assert result.source.documentation == (DocumentationOwner(0, None),)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
     assert scan.text == text
 
 
@@ -2953,7 +2953,7 @@ def test_sections_multiple_documentation_owners_keep_source_order(python_definit
     assert [
         literal_value(result.source.text, payload) for payload in result.payloads
     ] == ["m", "c", "f"]
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize(
@@ -2983,7 +2983,7 @@ def test_sections_protected_comments_remain_regions_and_classified_sections(
         if text.startswith("#!")
         else ["# observable"]
     )
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 def test_sections_protected_interior_documentation_comment_keeps_whole_owner(
@@ -2996,7 +2996,7 @@ def test_sections_protected_interior_documentation_comment_keeps_whole_owner(
     assert result.source.documentation == (DocumentationOwner(0, None),)
     assert literal_value(result.source.text, result.payloads[0]) == "ab"
     assert result.protected == directives
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 def test_sections_only_compose_completed_stages(python_definition, monkeypatch):
@@ -3025,7 +3025,7 @@ def test_sections_only_compose_completed_stages(python_definition, monkeypatch):
         SourceSection(SourceSpan(0, 5), "docstring"),
         SourceSection(SourceSpan(6, 10), "#"),
     )
-    assert result.source.reconstruct() == '"doc"\n# a\nx=1\n'
+    assert result.source.text == '"doc"\n# a\nx=1\n'
 
 
 @pytest.mark.parametrize(
@@ -3097,11 +3097,11 @@ def test_directives_incompatible_encoding_refuses_at_effective_cookie(
 def test_directives_source_cookie_normalization_preserves_utf8_bytes(
     python_definition, encoding
 ):
-    from comment_review.machine.repo import source_from_bytes
+    from comment_review.machine.repo import source_from_bytes_checked
 
     cookie = "# coding: " + encoding
     raw = cookie.encode("ascii") + b"\r\nvalue = 'caf\xc3\xa9'\r\n"
-    source = source_from_bytes(raw)
+    source, _ = source_from_bytes_checked(raw)
     scan, _, result = read_directives(source.text, python_definition)
     assert not isinstance(result, ReadFailure)
     assert len(result) == 1
@@ -3312,7 +3312,7 @@ def test_opaque_control_code_keeps_comment_and_nested_doc_positions(
         text, python_definition
     )
     assert not isinstance(result, ReadFailure)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
     assert [
         literal_value(result.source.text, payload) for payload in result.payloads
     ] == ["full documentation"]
@@ -3416,7 +3416,7 @@ def test_classification_exact_physical_code_and_comment_positions(
         ),
         (4, 4, Kind.COMMENT, ["    # whole-line comment"], ""),
     ]
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize(
@@ -3496,7 +3496,7 @@ def test_classification_closing_doc_comment_has_one_owner(python_definition, end
         result.source.slice(result.source.sections[0].span)
         == 'r"""full' + ending + '    docs""" # closing note'
     )
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"])
@@ -3530,7 +3530,7 @@ def test_a_docstring_paragraph_holds_its_whole_last_line(
     ]
     assert paragraphs[0].declares_line == declares_line
     assert all(not first <= c.line <= last for c in result.code_lines())
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize(
@@ -3606,7 +3606,7 @@ def test_documentation_header_colons_inside_expressions_are_shielded(
         == '("complete " r"docs") # closer'
     )
     assert result.source.slice(result.source.sections[1].span) == "# detail\n"
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize("annotation", ["lambda x: x", "lambda x: lambda y: y"])
@@ -3625,7 +3625,7 @@ def test_declaration_annotation_lambda_colons_keep_documentation_position(
     assert [
         literal_value(result.source.text, payload) for payload in result.payloads
     ] == ["complete docs"]
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize("spelling", ["lambda\u0301", "lambda\u203f", "lambda\u00b7x"])
@@ -3648,7 +3648,7 @@ def test_declaration_annotation_unicode_spelling_is_not_lambda_keyword(
     assert result.source.slice(result.source.sections[0].span) == '"docs"'
     position = result.source.position(result.source.sections[0].span.start)
     assert (position.line, position.column) == (2, 4)
-    assert result.source.reconstruct() == text
+    assert result.source.text == text
 
 
 @pytest.mark.parametrize(

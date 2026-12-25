@@ -80,7 +80,7 @@ def test_saved_context_reaches_shared_read_routes(
         assert admission.imprints == imprints
         assert admission.problems == []
     else:
-        assert transcribe.docket_of(copy, tmp_path).schedules == ()
+        assert transcribe.transcribe_copy(copy, tmp_path).docket.schedules == ()
     assert calls == [saved_context]
 
 

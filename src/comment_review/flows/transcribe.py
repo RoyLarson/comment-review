@@ -1,6 +1,6 @@
 """TRANSCRIBE -- decided places, as the docket the write chain reads.
 
-    docket_of(copy, repo)        one edit_copy, folded
+    transcribe_copy(copy, repo)  one edit_copy, folded
     docket_of_proof(proof, repo) one closed master proof, read
     docket_of_proof(proof, repo, only=(...))   the approved places of one
 
@@ -19,8 +19,8 @@ fold closed rather than a second artifact pruned by hand.
 The proof is what the write end reads. The chief's copy restated the same
 decisions as marks, found or synthesized, and folding those marks a second time
 made the docket depend on that restatement reproducing the first fold exactly.
-`docket_of` stays for a role's own draft, which is the artifact it was written
-for.
+`transcribe_copy` stays for a role's own draft, which is the artifact it was
+written for.
 
 Neither path reads a mark's `change` or asks which end of a `move` it is
 looking at: the marks table answered both when the fold ran, and a place
@@ -36,9 +36,9 @@ whose marks could not be read.
 without the other. `commands/proof.py` catches it first, so the console says
 the approval failed rather than that the proof decided nothing.
 
-!! `docket_of` transcribes any edit copy, not only the copy chief's, so a stage's own
-output becomes a revise, which is the mechanism `reads = "revise:<name>"` and stage
-`4c` both need.
+!! `transcribe_copy` transcribes any edit copy, not only the copy chief's, so a
+stage's own output becomes a revise, which is the mechanism `reads = "revise:<name>"`
+and stage `4c` both need.
 
 !! Transcription is its own flow because it is its own act: `flows.revise.pull` never
 calls it, and `commands/proof.py` calls both.
@@ -320,36 +320,6 @@ def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
         places=fold.decided,
         pending=pending,
     )
-
-
-def docket_of(copy: EditCopy, repo: Path) -> Docket:
-    """One edit_copy, folded and transcribed into the docket the write chain reads.
-
-    Args:
-        copy: a returned edit_copy, already through `EditCopy.deserialize`.
-        repo: the checkout whose pages the write end sets. Every base is read
-            from it, so what the fold measures a mark against is the page
-            rather than the mark's own account of it.
-
-    Returns:
-        A `Docket` -- one `Schedule` per page the fold decided a text on, each
-        naming that page's own path and sha and the copy's own role. An
-        alteration carries the anchor at its place -- the role's at a mark's own
-        address, the page's at a move's destination -- and its text, with an
-        emptied place written as the `None` the write end reads as a delete.
-
-        Each place carries the text the copy's role proposes there, whether
-        the fold decided it or carried it to the chief. A place the role
-        proposed no text for gets no alteration: a `clean` and a `query`
-        propose none. A page with no alteration gets no schedule, since an
-        empty one would tell the write end to set a page from nothing.
-
-    Raises:
-        CannotAdmit: a page identity the copy claims will not admit.
-        CannotTranscribe: `flows.verify.admit` refuses the copy, or an edited
-            page is unreadable.
-    """
-    return transcribe_copy(copy, repo).docket
 
 
 def _open_moves(moves: list[Move]) -> list[str]:

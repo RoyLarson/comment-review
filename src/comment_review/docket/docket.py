@@ -80,7 +80,7 @@ class Alteration:
         cue: the place on the page -- `b1`, `c0`.
         text: the replacement, or None to delete.
         anchor: the page's anchor at this place, as the docket's writer took
-            it -- `flows.transcribe.docket_of` takes a mark's own, and the
+            it -- `flows.transcribe.transcribe_copy` takes a mark's own, and the
             page's at a move's destination -- or None where a docket carries
             none. The write end refuses one that is not the page's anchor
             here, and refuses None.
@@ -171,7 +171,7 @@ class Schedule:
     """One page's alterations, and the page they are checked against.
 
     `role` is optional and, when present, one per page: the role of the
-    `edit_copy` this docket was transcribed from. `flows.transcribe.docket_of`
+    `edit_copy` this docket was transcribed from. `flows.transcribe.transcribe_copy`
     writes it, and `flows.revise._set_by` reads it back into `address -> role`,
     the provenance a reversal pairs against. A docket with no `role` field maps
     every one of its addresses to `""`. A role's own copy names that role on
@@ -277,7 +277,7 @@ class Schedule:
         """This schedule as the wire dict.
 
         ! `role` is omitted when empty, so an absent field and an empty one stay
-        one thing rather than two. `flows.transcribe.docket_of` writes the
+        one thing rather than two. `flows.transcribe.transcribe_copy` writes the
         source copy's own role and an `edit_copy` always carries one, so an
         empty `role` reaches here only from a `Schedule` built directly, or from
         a docket read with no `role`. Emitting `"role": ""` would write a
@@ -312,7 +312,7 @@ class Schedule:
         """Each cue holding more than one alteration, with the alterations there.
 
         Empty for a schedule `deserialize` read, which refuses a repeated cue.
-        `flows.transcribe.docket_of` builds its schedules directly, so the write
+        `flows.transcribe.transcribe_copy` builds its schedules directly, so the write
         end asks this before it sets a page.
         """
         at: dict[str, list[Alteration]] = {}

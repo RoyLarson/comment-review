@@ -53,7 +53,7 @@ class Pulled(NamedTuple):
             `refusals` is non-empty.
         set_by: address -> the role that set it, over every alteration the
             docket named. `role` is one per page of the docket and optional
-            -- `flows.transcribe.docket_of` writes the source copy's own
+            -- `flows.transcribe.transcribe_copy` writes the source copy's own
             role and `docket_of_proof` writes the copy chief's; a page with
             none maps every one of its addresses to `""`.
         refusals: every `proof_setter.Refusal`, or `[]` on success. Non-empty

@@ -222,7 +222,7 @@ def test_empty_docstring_seeds_a_drop_and_proof_removes_it(tmp_path):
 
     from comment_review.desk.proof.mark import read_mark
     from comment_review.flows import proof_setter
-    from comment_review.flows.transcribe import docket_of
+    from comment_review.flows.transcribe import transcribe_copy
 
     source = 'def f():\n    ""\n    return 1\n'
     (tmp_path / "m.py").write_text(source, encoding="utf-8", newline="\n")
@@ -238,7 +238,7 @@ def test_empty_docstring_seeds_a_drop_and_proof_removes_it(tmp_path):
     assert entry["sources"] == [{"cite": "m.py:2", "verbatim": '""'}]
     parsed, problems = read_mark(entry["address"], entry)
     assert parsed is not None and problems == []
-    docket = docket_of(returned(copy), tmp_path)
+    docket = transcribe_copy(returned(copy), tmp_path).docket
     drafted, refused = proof_setter.run(docket, tmp_path, tmp_path.parent / "draft")
     assert refused == [] and len(drafted) == 1
     assert drafted[0].draft.read_text(encoding="utf-8") == "def f():\n    return 1\n"

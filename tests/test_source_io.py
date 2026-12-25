@@ -28,7 +28,7 @@ def test_sources_preserve_literal_bytes_and_identity(tmp_path, raw, text):
     path = tmp_path / "source.py"
     path.write_bytes(raw)
     identity = hashlib.sha256(raw).hexdigest()[:16]
-    for source in (repo.source_from_bytes(raw), repo.read_source(path)):
+    for source in (repo.source_from_bytes_checked(raw)[0], repo.read_source(path)):
         assert source.text == text
         assert source.text.encode("utf-8") == raw
         assert source.sha == identity
@@ -40,7 +40,7 @@ def test_sources_reject_invalid_utf8(tmp_path, raw):
     path = tmp_path / "source.py"
     path.write_bytes(raw)
     for read in (
-        lambda: repo.source_from_bytes(raw),
+        lambda: repo.source_from_bytes_checked(raw),
         lambda: repo.read_source(path),
         lambda: repo.read_raw(path),
     ):
@@ -147,7 +147,7 @@ def test_source_outcomes_separate_acquisition_and_decode(tmp_path):
     assert "source.py decode/invalid-utf8" in rendered
     assert "byte offset 5, zero-based" in rendered
     path.write_bytes(b"")
-    assert source_of(path) == repo.source_from_bytes(b"")
+    assert source_of(path) == repo.source_from_bytes_checked(b"")[0]
 
 
 def test_an_os_error_is_an_acquisition_failure(tmp_path, monkeypatch):
@@ -201,7 +201,7 @@ def test_decode_offset_must_be_inside_error_bytes(tmp_path, monkeypatch, offset)
 def test_line_ending_of_unambiguous_text(raw, expected):
     text = raw.decode("utf-8")
     assert repo.line_ending_of(text) == (expected, None)
-    assert repo.source_from_bytes(raw).newline == expected
+    assert repo.source_from_bytes_checked(raw)[0].newline == expected
 
 
 def test_line_ending_of_lone_cr_and_mixed_without_git(tmp_path):

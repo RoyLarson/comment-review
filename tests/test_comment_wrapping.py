@@ -12,7 +12,7 @@ from comment_review.desk.proof.mark import Instruction, Touch, read_mark
 from comment_review.flows import proof_setter
 from comment_review.flows.distribute import seed
 from comment_review.flows.fill import fill
-from comment_review.flows.transcribe import docket_of
+from comment_review.flows.transcribe import transcribe_copy
 from comment_review.results import compositor, galley
 
 
@@ -879,7 +879,7 @@ def test_mark_check_and_proof_agree_for_wrapped_sentences(
     assert problems == [] and placed is not None
     mark, problems = read_mark(origin.address, placed)
     assert problems == [] and mark is not None
-    docket = docket_of(returned(copy), tmp_path)
+    docket = transcribe_copy(returned(copy), tmp_path).docket
     drafted, refused = proof_setter.run(
         docket, tmp_path, tmp_path.parent / (tmp_path.name + "-draft")
     )
@@ -950,7 +950,7 @@ def test_cross_language_move_sets_the_supplied_destination_form(
     )
     assert problems == [] and placed is not None
     drafted, refused = proof_setter.run(
-        docket_of(returned(copy), tmp_path),
+        transcribe_copy(returned(copy), tmp_path).docket,
         tmp_path,
         tmp_path.parent / (tmp_path.name + "-draft"),
     )

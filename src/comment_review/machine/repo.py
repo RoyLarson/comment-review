@@ -220,11 +220,6 @@ def source_from_bytes_checked(
     return Source(text, sha_of(text), ending or "\n"), refusal
 
 
-def source_from_bytes(raw: bytes, path: Path | None = None) -> Source:
-    """Decode strict UTF-8 without translation and identify that exact text."""
-    return source_from_bytes_checked(raw, path)[0]
-
-
 def read_source_checked(path: Path) -> tuple[Source, str | None]:
     """Read filesystem bytes once and return `(Source, refusal)`."""
     return source_from_bytes_checked(path.read_bytes(), path)

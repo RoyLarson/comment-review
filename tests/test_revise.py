@@ -57,8 +57,8 @@ from comment_review.flows.revise import (
 )
 from comment_review.flows.transcribe import (
     CannotTranscribe,
-    docket_of,
     docket_of_proof,
+    transcribe_copy,
 )
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -71,7 +71,7 @@ def a_copy(root: Path, role: str, paragraphs: dict[str, str], marks: dict) -> Ed
     result through the container boundary. A dict shaped the way this test
     expects would agree with the test whatever the code did.
 
-    The pages are on disk, and they did not have to be until `docket_of`
+    The pages are on disk, and they did not have to be until `transcribe_copy`
     folded. The fold measures every mark against the page at its place, so a
     copy whose pages are not in `root` decides nothing there.
     """
@@ -118,7 +118,7 @@ class TestDocketOf:
             {"m.py@b1": "# one\n# two\n"},
             {"m.py@b1": a_move("m.py@b1", "m.py@b0", change="# two", reads="# two")},
         )
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b0", "# two"),
             ("b1", "# one"),
@@ -139,7 +139,7 @@ class TestDocketOf:
                 )
             },
         )
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b0", "# a paragraph"),
             ("b1", None),
@@ -161,7 +161,7 @@ class TestDocketOf:
                 "m.py@b2": a_query("m.py@b2", Shape.HUMAN_REVIEW_NECESSARY),
             },
         )
-        (schedule,) = docket_of(copy, root).schedules
+        (schedule,) = transcribe_copy(copy, root).docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", None),
             ("b2", "# a paragraph\n# another"),
@@ -196,7 +196,7 @@ class TestDocketOf:
             return fold(places, *args, **kwargs)
 
         monkeypatch.setattr(verify, "Fold", without_queries)
-        docket = docket_of(copy, root)
+        docket = transcribe_copy(copy, root).docket
         if beside_patch:
             (schedule,) = docket.schedules
             assert [(one.cue, one.text) for one in schedule.alterations] == [
@@ -219,7 +219,7 @@ class TestDocketOf:
                 "m.py@b2": a_patch("m.py@b2", "two", "2", "# 2"),
             },
         )
-        (schedule,) = docket_of(copy, root).schedules
+        (schedule,) = transcribe_copy(copy, root).docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b2", "# 2")]
 
     @pytest.mark.parametrize("stop_at_docket", [False, True])
@@ -274,7 +274,7 @@ class TestDocketOf:
         self, tmp_path
     ):
         """The chief's copy files a move under its origin's page, so the
-        destination's page can be one the copy never carried. `docket_of`
+        destination's page can be one the copy never carried. `transcribe_copy`
         reads that page out of the checkout and schedules it, taking the sha
         it read there -- the copy holds none for it."""
         root = tmp_path / "repo"
@@ -291,7 +291,7 @@ class TestDocketOf:
         (root / "n.py").write_text("v0 = 0\nv1 = 1\n", encoding="utf-8", newline="\n")
         page = page_of(root / "n.py", rel="n.py")
         assert not isinstance(page, ReadFailure), page
-        docket = docket_of(copy, root)
+        docket = transcribe_copy(copy, root).docket
         assert [one.path for one in docket.schedules] == ["m.py", "n.py"]
         landed = docket.schedules[1]
         assert landed.sha == page.sha
@@ -310,7 +310,7 @@ class TestDocketOf:
             {"m.py@b1": a_move("m.py@b1", "m.py@b0", change="# not in the paragraph")},
         )
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of(copy, root)
+            transcribe_copy(copy, root)
         assert any(
             "the snippet is not in the origin" in one for one in raised.value.reasons
         )
@@ -338,7 +338,7 @@ class TestDocketOf:
                     mark["instruction"] = "add"
                     mark["claim"] = {"missing": "a note", "anchor": "no backticks"}
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of(returned(wire, "chief"), root)
+            transcribe_copy(returned(wire, "chief"), root)
         assert any("m.py@b2" in one for one in raised.value.reasons)
         assert any("anchor" in one for one in raised.value.reasons)
 
@@ -367,7 +367,7 @@ class TestDocketOf:
         alteration per place used to cost."""
         root = tmp_path / "repo"
         copy = self._a_correction_and_a_move_into_it(root, "# five\n# one\n# two")
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# five\n# one\n# 2"),
             ("b2", None),
@@ -381,7 +381,7 @@ class TestDocketOf:
         insert at the edge of a rewrite has one order, so the place takes both."""
         root = tmp_path / "repo"
         copy = self._a_correction_and_a_move_into_it(root, "# one\n# two\n# five")
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# one\n# 2\n# five"),
             ("b2", None),
@@ -393,7 +393,7 @@ class TestDocketOf:
         it falls inside, so the place takes both."""
         root = tmp_path / "repo"
         copy = self._a_correction_and_a_move_into_it(root, "# one\n# two # five")
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# one\n# 2 # five"),
             ("b2", None),
@@ -412,7 +412,7 @@ class TestDocketOf:
         )
         (root / "m.py").unlink()
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of(copy, root)
+            transcribe_copy(copy, root)
         assert any(
             why.startswith("block-context m.py@b1: ")
             and "no page can be read at m.py" in why
@@ -430,7 +430,8 @@ class TestDocketOf:
             {"m.py@b1": a_correct("m.py@b1", sentence="one")},
         )
         (root / "n.py").unlink()
-        assert [one.path for one in docket_of(copy, root).schedules] == ["m.py"]
+        docket = transcribe_copy(copy, root).docket
+        assert [one.path for one in docket.schedules] == ["m.py"]
 
     def test_a_moves_destination_carries_the_pages_anchor_there(self, tmp_path):
         """`decision-log.md Process: #135`, as amended: every alteration carries
@@ -446,7 +447,7 @@ class TestDocketOf:
         (mark,) = entries_of(copy)
         page = page_of(root / "m.py", rel="m.py")
         assert not isinstance(page, ReadFailure), page
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.anchor) for one in schedule.alterations] == [
             ("b0", page.cues.places["b0"]),
             ("b1", mark.anchor),
@@ -462,7 +463,8 @@ class TestDocketOf:
             {"m.py@b1": "# a paragraph\n"},
             {"m.py@b1": a_correct("m.py@b1", sentence="a paragraph")},
         )
-        assert docket_of(copy, root).schedules[0].role == "ownership-context"
+        docket = transcribe_copy(copy, root).docket
+        assert docket.schedules[0].role == "ownership-context"
 
     def test_a_sheet_becomes_a_schedule_with_its_own_path_and_sha(self, tmp_path):
         root = tmp_path / "repo"
@@ -472,7 +474,7 @@ class TestDocketOf:
             {"m.py@b1": "# one\n", "n.py@b1": "# two\n"},
             {"m.py@b1": a_correct("m.py@b1", sentence="one")},
         )
-        docket = docket_of(copy, root)
+        docket = transcribe_copy(copy, root).docket
         assert [one.path for one in docket.schedules] == ["m.py"]
         assert docket.schedules[0].sha == copy.sheets[0].sha
 
@@ -484,7 +486,7 @@ class TestDocketOf:
             {"m.py@b1": "# one\n"},
             {"m.py@b1": a_correct("m.py@b1", sentence="one")},
         )
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# set by the mark helpers (correct)")
         ]
@@ -499,7 +501,7 @@ class TestDocketOf:
             {"m.py@b1": "# one\n"},
             {"m.py@b1": {**a_drop("m.py@b1", "one"), "change": ""}},
         )
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b1", None)]
 
     def test_set_by_names_the_role_whose_copy_was_pulled(self, tmp_path):
@@ -521,7 +523,8 @@ class TestDocketOf:
             {"m.py@b1": "# one\n"},
             {"m.py@b1": a_correct("m.py@b1", sentence="one")},
         )
-        assert set(_set_by(docket_of(copy, root)).values()) == {"module-context"}
+        docket = transcribe_copy(copy, root).docket
+        assert set(_set_by(docket).values()) == {"module-context"}
 
     def test_a_page_nobody_ruled_on_gets_no_schedule(self, tmp_path):
         """!! An untouched slot is not an alteration. A seeded copy carries a
@@ -530,7 +533,7 @@ class TestDocketOf:
         schedule the write end would then set nothing from."""
         root = tmp_path / "repo"
         copy = a_copy(root, "block-context", {"m.py@b1": "# one\n"}, {})
-        assert docket_of(copy, root).schedules == ()
+        assert transcribe_copy(copy, root).docket.schedules == ()
 
     def test_a_clean_or_query_mark_writes_no_alteration(self, tmp_path):
         """`docket-defects` T10 and `decision-log.md Process: #174`. A `clean`
@@ -550,7 +553,7 @@ class TestDocketOf:
                 "m.py@b3": a_correct("m.py@b3", sentence="three"),
             },
         )
-        schedule = docket_of(copy, root).schedules[0]
+        schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [one.cue for one in schedule.alterations] == ["b3"]
 
     def test_a_page_ruled_only_clean_or_query_gets_no_schedule(self, tmp_path):
@@ -563,7 +566,7 @@ class TestDocketOf:
             {"m.py@b1": "# one\n", "m.py@b2": "# two\n"},
             {"m.py@b1": a_clean("m.py@b1"), "m.py@b2": a_query("m.py@b2")},
         )
-        assert docket_of(copy, root).schedules == ()
+        assert transcribe_copy(copy, root).docket.schedules == ()
 
 
 #: The paragraph `patched` puts its two typos in, at the one place these

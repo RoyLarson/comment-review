@@ -68,8 +68,8 @@ def main() -> int:
     source = ap.add_mutually_exclusive_group(required=True)
 
     # The flow's first step transcribes an `edit_copy` into a docket --
-    # `flows.transcribe.docket_of` -- so the input is the artifact the middle
-    # actually produces, and the docket is an internal value.
+    # `flows.transcribe.transcribe_copy` -- so the input is the artifact the
+    # middle actually produces, and the docket is an internal value.
     #
     source.add_argument(
         "--copy",

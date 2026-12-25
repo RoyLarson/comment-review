@@ -210,7 +210,7 @@ def docket_from(flat: dict, binder: Binder) -> Docket:
     same code it feeds can only agree with it.
 
     Each alteration carries the anchor the page it names holds at its place,
-    as `flows.transcribe.docket_of` gives one. The page is read from the
+    as `flows.transcribe.transcribe_copy` gives one. The page is read from the
     binder's root and built by `build`, because a binder carries only the
     places that hold prose, and `build` is not the reader a test patches in
     `flows.page_for`. A place the page does not carry gets no anchor.

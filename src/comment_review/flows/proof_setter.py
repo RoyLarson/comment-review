@@ -428,8 +428,9 @@ def _one(
     # otherwise compare "" against a real hash, and a future shape that
     # dropped the field would turn this gate off silently rather than loudly.
     # This is also the only check in the tree that catches a reviewer editing
-    # the file it was reading: no agent file declares `tools:`, so all six
-    # inherit Edit and Write, and "read-only" is prose until this compares.
+    # the file it was reading: all six agent files declare `Edit` and `Write` in
+    # `tools:` (for their own edit copies and freeform scratch directories), so
+    # "read-only" on the source checkout is prose until this compares.
     held = source_of(source)
     if isinstance(held, ReadFailure):
         return None, Refusal("read", rel, format_failure(held, path=rel))

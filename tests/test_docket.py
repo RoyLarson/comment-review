@@ -13,7 +13,7 @@ drafting rather than about the format. Most of this file does not use it.
 !! `desk.collator.docket_from` IS GONE, since `P55`. It was the desk's own
 production code and it built the WRITE END's artifact from inside the MIDDLE --
 the only such import in the tree. What replaces it is
-`flows/transcribe.py::docket_of`, which takes an `EditCopy`, and its cases live in
+`flows/transcribe.py::transcribe_copy`, which takes an `EditCopy`, and its cases live in
 `tests/test_revise.py::TestDocketOf` beside it.
 
 ! SO THE CASES THAT USED IT SPLIT IN TWO, and neither claim was dropped. What
@@ -25,7 +25,7 @@ through a transcription step to observe it -- or TRANSCRIPTION, which
 !! ONE CLAIM IS SUPERSEDED RATHER THAN MOVED, and it is the `role` of a page two
 roles settled. `docket_from` read a per-place `roles` off the fold's own
 intermediate; an
-`edit_copy` has one role for the whole copy, so `docket_of` writes that.
+`edit_copy` has one role for the whole copy, so `transcribe_copy` writes that.
 **The per-role fact is lost at the FOLD, not at the docket** -- Roy, 2026-09-02:
 *"by the time the copy-chiefs edit-copy becomes the sole edit-copy in the master
 proof the per role piece is lost. If we are pulling from the individual roles
@@ -449,7 +449,7 @@ def test_an_EMPTY_role_is_OMITTED_from_the_wire_and_reads_back_as_empty():
     on `test_a_page_two_roles_settled_names_NEITHER_of_them`, which built a page
     two roles had settled and checked that `docket_from` named neither. That
     SCENARIO is gone -- an `edit_copy` carries one role for the whole copy, so
-    `docket_of` writes that role and never has two to choose between. The
+    `transcribe_copy` writes that role and never has two to choose between. The
     omission rule survives it, because a `Schedule` can still be built with an
     empty `role` and the wire must not grow a key for it.
 

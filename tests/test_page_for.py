@@ -70,7 +70,7 @@ def test_python_page_bom_and_effective_cookie_preserve_exact_bytes():
     page = page_for_mod.page_of(Path("m.py"), source=Source(text, "held"))
     assert isinstance(page, Page)
     assert isinstance(page.read, PythonRead)
-    assert page.read.source.reconstruct().encode("utf-8") == raw
+    assert page.read.source.text.encode("utf-8") == raw
     assert page.read.source.slice(page.read.payloads[0].statement) == ('"module"')
     assert [item.kind for item in page.read.protected] == ["encoding"]
 
@@ -92,7 +92,7 @@ def test_python_page_contiguous_header_keeps_one_matter_place(bom, ending):
         assert filled["f0"].raw_lines == [bom + "# first", "# second"]
         assert isinstance(current.read, PythonRead)
         assert len(current.read.source.sections) == 1
-        assert current.read.source.reconstruct() == text
+        assert current.read.source.text == text
 
 
 def test_a_margin_holds_what_follows_its_anchor_on_the_line():
@@ -167,7 +167,7 @@ def test_python_page_documentation_closing_comment_keeps_one_wire_owner(
     sections = page.read.source.sections
     assert [section.form for section in sections] == ["docstring"]
     assert page.read.source.slice(sections[0].span).endswith("# note")
-    assert page.read.source.reconstruct() == text
+    assert page.read.source.text == text
 
 
 def test_python_page_recognizes_once_and_retains_object_and_definition(monkeypatch):
@@ -260,7 +260,7 @@ def test_python_page_protected_directives_keep_comment_classification():
         " # type: int",
         " # type: ignore[attr]",
     ]
-    assert page.read.source.reconstruct() == text
+    assert page.read.source.text == text
     assert [item.kind for item in page.read.protected] == [
         "encoding",
         "type-comment",
@@ -283,7 +283,7 @@ def test_python_page_protected_interpolation_comments_remain_classified(literal)
     assert len(page.read.source.sections) == len(_prose(page)) == 1
     assert page.read.source.sections[0].form == "#"
     assert _prose(page)[0].text == "protected"
-    assert page.read.source.reconstruct() == text
+    assert page.read.source.text == text
     assert page.read.protected
 
 
