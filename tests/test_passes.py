@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 from helpers import a_typed_answer, a_typed_mark, a_typed_ruling
 
+from comment_review.desk import report as events
 from comment_review.desk.answers.table import ANSWERS
 from comment_review.desk.evaluate.move import moves_in
 from comment_review.desk.evaluate.passes import (
@@ -23,6 +24,7 @@ from comment_review.desk.proof.mark import Instruction, Mark, Shape, Touch
 from comment_review.desk.proof.move import Placement
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import State
+from comment_review.desk.work.fold import Fold
 
 BASE = "# one\n# two\n# three\n"
 
@@ -1580,3 +1582,416 @@ def test_a_note_survives_the_state_the_place_comes_to():
     )
     assert got.state is State.REFUSED
     assert got.notes == ("a: its change drops 'three', which its claim never names",)
+
+
+class TestWrapEquivalence:
+    """Equivalent prose wrapped at different columns unifies rather than contesting."""
+
+    def test_two_roles_wrapping_same_hash_comment_settle_after_clean_reader(self):
+        base = "# Verify the old files match the draft.\n"
+        wrap_80 = (
+            "# Verify the stage checkout files match the run's starting\n"
+            "# manuscript.\n"
+        )
+        wrap_50 = (
+            "# Verify the stage checkout files\n"
+            "# match the run's starting\n"
+            "# manuscript.\n"
+        )
+        assert max(len(line) for line in wrap_80.splitlines()) <= 88
+        place = _place(
+            Filed(
+                "block-context",
+                _mark(
+                    Instruction.CORRECT,
+                    change=wrap_50,
+                    raw_text=base,
+                    claim={"false": "old files", "true": "stage checkout files"},
+                ),
+                Touch.OWN,
+            ),
+            Filed(
+                "function-context",
+                _mark(
+                    Instruction.CORRECT,
+                    change=wrap_80,
+                    raw_text=base,
+                    claim={"false": "old files", "true": "stage checkout files"},
+                ),
+                Touch.OWN,
+            ),
+            Filed(
+                "module-context",
+                _mark(Instruction.CLEAN, raw_text=base),
+                Touch.OWN,
+            ),
+            base=base,
+        )
+        place.readers = ("block-context", "function-context", "module-context")
+
+        after_marks = marks_pass(place)
+        assert after_marks.state is State.COMPOSED
+        assert after_marks.text == wrap_80
+        assert after_marks.owed == ("module-context",)
+        assert after_marks.sides == {
+            "block-context": wrap_80,
+            "function-context": wrap_80,
+        }
+
+        after_marks.answers[1] = {
+            "module-context": _answer("clean", question=Question.COMPOSITION)
+        }
+        fold = Fold({after_marks.address: after_marks}, turn=1).run()
+        assert fold.committed
+        decided = fold.decided[place.address]
+        assert decided.state is State.AGREED
+        assert decided.text == wrap_80
+        assert decided.owed == ()
+        decided_events = [e for e in fold.events if isinstance(e, events.Decided)]
+        assert len(decided_events) == 1
+        assert decided_events[0].stands == (
+            "block-context",
+            "function-context",
+            "module-context",
+        )
+
+    def test_representative_prefers_88_col_fit_and_fewer_lines_independently_of_order(
+        self,
+    ):
+        base = "# Old sentence here.\n"
+        wide_100 = (
+            "# Verify the stage checkout files match the starting manuscript "
+            "before opening the proof in full.\n"
+        )
+        fit_80 = (
+            "# Verify the stage checkout files match the starting manuscript "
+            "before\n# opening the proof in full.\n"
+        )
+        choppy_45 = (
+            "# Verify the stage checkout files\n"
+            "# match the starting manuscript\n"
+            "# before opening the proof\n"
+            "# in full.\n"
+        )
+        assert len(wide_100.rstrip("\n")) > 88
+        assert max(len(line) for line in fit_80.splitlines()) <= 88
+
+        # 80-col 2-line wrap beats both >88-col unwrapped and choppy 4-line wrap.
+        place_a = _place(base=base)
+        place_a.readers = ("a", "b", "c")
+        got_a = _from_sides(place_a, {"a": wide_100, "b": choppy_45, "c": fit_80})
+        assert got_a.state is State.AGREED and got_a.text == fit_80
+
+        place_b = _place(base=base)
+        place_b.readers = ("a", "b", "c")
+        got_b = _from_sides(place_b, {"c": fit_80, "a": choppy_45, "b": wide_100})
+        assert got_b.state is State.AGREED and got_b.text == fit_80
+
+        # When all exceed 88 columns, smaller max_width wins.
+        wider_110 = (
+            "# Verify the stage checkout files match the starting manuscript "
+            "before opening the proof in full detail now.\n"
+        )
+        narrower_95 = (
+            "# Verify the stage checkout files match the starting manuscript "
+            "before opening the proof in full\n# detail now.\n"
+        )
+        assert len(wider_110.rstrip("\n")) > 88
+        assert max(len(line) for line in narrower_95.splitlines()) > 88
+        assert max(len(line) for line in narrower_95.splitlines()) < len(
+            wider_110.rstrip("\n")
+        )
+        place_c = _place(base=base)
+        place_c.readers = ("a", "b")
+        got_c = _from_sides(place_c, {"a": wider_110, "b": narrower_95})
+        assert got_c.state is State.AGREED and got_c.text == narrower_95
+
+        # Equal width-tier and line-count tie-breaks deterministically on string.
+        tie_a = "# Alpha beta gamma\n# delta epsilon.\n"
+        tie_b = "# Alpha beta\n# gamma delta epsilon.\n"
+        assert len(tie_a.splitlines()) == len(tie_b.splitlines()) == 2
+        p1 = _place(base=base)
+        p1.readers = ("a", "b")
+        p2 = _place(base=base)
+        p2.readers = ("a", "b")
+        res1 = _from_sides(p1, {"a": tie_a, "b": tie_b}).text
+        res2 = _from_sides(p2, {"b": tie_b, "a": tie_a}).text
+        assert res1 == res2 == min(tie_a, tie_b)
+
+    def test_single_role_rewrap_keeps_exact_text_and_differs_from_base(self):
+        base = "# Verify the stage checkout files match the starting manuscript.\n"
+        rewrapped = (
+            "# Verify the stage checkout files\n# match the starting manuscript.\n"
+        )
+        place = _place(
+            Filed(
+                "a",
+                _mark(
+                    Instruction.CORRECT,
+                    change=rewrapped,
+                    raw_text=base,
+                    claim={"false": "files match", "true": "files\n# match"},
+                ),
+                Touch.OWN,
+            ),
+            base=base,
+        )
+        place.readers = ("a",)
+        got = marks_pass(place)
+        assert got.state is State.COMPOSED
+        assert got.text == rewrapped
+        assert got.changed
+
+    def test_python_docstring_summary_and_args_continuation_unify(self):
+        base = (
+            '    """Old summary.\n\n    Args:\n        x: old description.\n    """\n'
+        )
+        doc_a = (
+            '    """Summarize the folded place and record every role that\n'
+            "    answered it.\n\n"
+            "    Args:\n"
+            "        x: the place under review including every filed mark\n"
+            "            from this round.\n"
+            '    """\n'
+        )
+        doc_b = (
+            '    """Summarize the folded place and\n'
+            "    record every role that answered it.\n\n"
+            "    Args:\n"
+            "        x: the place under review including\n"
+            "            every filed mark from this round.\n"
+            '    """\n'
+        )
+        place = Place(
+            address="m.py@a1",
+            anchor="def summarize(x):",
+            base=base,
+            readers=("a", "b"),
+            filed=[
+                Filed(
+                    "a",
+                    _mark(
+                        Instruction.CORRECT,
+                        change=doc_a,
+                        raw_text=base,
+                        claim={"false": "Old", "true": "New"},
+                        address="m.py@a1",
+                    ),
+                    Touch.OWN,
+                ),
+                Filed(
+                    "b",
+                    _mark(
+                        Instruction.CORRECT,
+                        change=doc_b,
+                        raw_text=base,
+                        claim={"false": "Old", "true": "New"},
+                        address="m.py@a1",
+                    ),
+                    Touch.OWN,
+                ),
+            ],
+        )
+        got = marks_pass(place)
+        assert got.state is State.AGREED
+        assert sorted(got.sides) == ["a", "b"]
+        assert got.sides["a"] == got.sides["b"] == got.text
+
+    def test_rust_doc_comment_wrapped_at_two_widths_settles_agreed(self):
+        base = "/// Old rust doc.\n"
+        rust_80 = (
+            "/// Verify the stage checkout files match the run's starting\n"
+            "/// manuscript.\n"
+        )
+        rust_45 = (
+            "/// Verify the stage checkout files\n"
+            "/// match the run's starting\n"
+            "/// manuscript.\n"
+        )
+        place = Place(
+            address="lib.rs@a1",
+            anchor="pub fn check() {}",
+            base=base,
+            readers=("a", "b"),
+            filed=[
+                Filed(
+                    "a",
+                    _mark(
+                        Instruction.CORRECT,
+                        change=rust_45,
+                        raw_text=base,
+                        claim={"false": "Old", "true": "New"},
+                        address="lib.rs@a1",
+                    ),
+                    Touch.OWN,
+                ),
+                Filed(
+                    "b",
+                    _mark(
+                        Instruction.CORRECT,
+                        change=rust_80,
+                        raw_text=base,
+                        claim={"false": "Old", "true": "New"},
+                        address="lib.rs@a1",
+                    ),
+                    Touch.OWN,
+                ),
+            ],
+        )
+        got = marks_pass(place)
+        assert got.state is State.AGREED
+        assert got.text == rust_80
+        assert got.sides == {"a": rust_80, "b": rust_80}
+
+    def test_wrap_equivalent_pair_composes_with_disjoint_third_role_edit(self):
+        base = "# First sentence stays.\n# Second sentence old.\n"
+        a_side = (
+            "# First sentence revised and wrapped\n"
+            "# differently.\n"
+            "# Second sentence old.\n"
+        )
+        b_side = (
+            "# First sentence revised\n"
+            "# and wrapped differently.\n"
+            "# Second sentence old.\n"
+        )
+        c_side = "# First sentence stays.\n# Second sentence new.\n"
+        place = _place(base=base)
+        place.readers = ("a", "b", "c")
+        got = _from_sides(place, {"a": a_side, "b": b_side, "c": c_side})
+        assert got.state is State.COMPOSED
+        assert got.text == (
+            "# First sentence revised\n"
+            "# and wrapped differently.\n"
+            "# Second sentence new.\n"
+        )
+        assert got.owed == ("a", "b", "c")
+
+    @pytest.mark.parametrize(
+        "address, anchor, base, side_a, side_b",
+        [
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Returns value.\n",
+                "# Returns count.\n",
+                "# Returns total.\n",
+                id="different-words",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                "# First.\n#\n# Second.\n",
+                "# First. Second.\n",
+                id="paragraph-break-vs-single-paragraph",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                "# - first\n# - second\n",
+                "# - first - second\n",
+                id="bullet-list-vs-flattened",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                "# 1. first\n# 2. second\n",
+                "# 1. first 2. second\n",
+                id="numbered-list-vs-flattened",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f(x, y):",
+                '    """Old.\n    """\n',
+                (
+                    '    """Summary.\n\n'
+                    "    Args:\n"
+                    "        x: one.\n"
+                    "        y: two.\n"
+                    '    """\n'
+                ),
+                '    """Summary.\n\n    Args:\n        x: one. y: two.\n    """\n',
+                id="separate-args-vs-flattened",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old.\n    """\n',
+                '    """Summary.\n\n    Returns:\n        The value.\n    """\n',
+                '    """Summary.\n\n    Returns: The value.\n    """\n',
+                id="section-header-vs-inline",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old.\n    """\n',
+                '    """Summary.\n\n    >>> f()\n    1\n    """\n',
+                '    """Summary.\n\n    >>> f() 1\n    """\n',
+                id="doctest-vs-flattened",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                "# | a |\n# | b |\n",
+                "# | a | | b |\n",
+                id="table-rows-vs-flattened",
+            ),
+            pytest.param(
+                "m.py@a1",
+                "def f():",
+                '    """Old."""\n',
+                '    """Summary."""\n',
+                "    '''Summary.'''\n",
+                id="different-docstring-quotes",
+            ),
+            pytest.param(
+                "lib.rs@a1",
+                "pub fn f() {}",
+                "/// Old doc.\n",
+                "/// Doc\n/// text.\n",
+                "// Doc text.\n",
+                id="different-rust-comment-openers",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "    # Old.\n",
+                "    # Same\n    # words.\n",
+                "# Same words.\n",
+                id="different-leading-indent",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                "# ```python\n# x = 1\n# y = 2\n# ```\n",
+                "# ```python\n# x = 1 y = 2\n# ```\n",
+                id="code-fence-lines-vs-flattened",
+            ),
+            pytest.param(
+                "m.py@b1",
+                "x = 1",
+                "# Old.\n",
+                "",
+                "# \n",
+                id="empty-drop-vs-empty-comment-marker",
+            ),
+        ],
+    )
+    def test_structural_differences_are_not_unified_and_remain_contested(
+        self, address, anchor, base, side_a, side_b
+    ):
+        place = Place(
+            address=address,
+            anchor=anchor,
+            base=base,
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": side_a, "b": side_b})
+        assert got.state is State.CONTESTED
+        assert got.question is Question.ESCALATION
+        assert got.sides == {"a": side_a, "b": side_b}
