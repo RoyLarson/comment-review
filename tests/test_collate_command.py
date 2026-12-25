@@ -1308,3 +1308,153 @@ class TestACorrectionToTheMatterAsksTheHuman:
         )
         assert code == report.BROKEN, out
         assert "the human declined this matter change ('no') -- withdraw it" in out
+
+
+def test_sharded_collate_deals_per_shard_batches_and_turn_joins_them(
+    tmp_path, monkeypatch, capsys
+):
+    from comment_review.commands import check as check_command
+    from comment_review.commands import diff_mark as diff_mark_command
+    from comment_review.commands import turn as turn_command
+
+    root = tmp_path / "repo"
+    places = {"a.py@b1": BASE, "b.py@b1": BASE}
+    binder = a_real_binder_over(root, places)
+    sharded_topology = (
+        '[[stage]]\nname = "4c"\nkind = "editorial"\n'
+        '  [[stage.dispatch]]\n  role = "block-context"\n  paths = ["a.py"]\n'
+        '  [[stage.dispatch]]\n  role = "block-context"\n  paths = ["b.py"]\n'
+        '  [[stage.dispatch]]\n  role = "function-context"\n'
+    )
+    shard_a = copies_over(
+        binder,
+        {"block-context": {"a.py@b1": a_correct_setting("a.py@b1", "two", "# a\n")}},
+    )[0]
+    shard_a["sheets"] = [s for s in shard_a["sheets"] if s["path"] == "a.py"]
+    shard_b = copies_over(
+        binder,
+        {"block-context": {"b.py@b1": a_correct_setting("b.py@b1", "two", "# b\n")}},
+    )[0]
+    shard_b["sheets"] = [s for s in shard_b["sheets"] if s["path"] == "b.py"]
+    func = copies_over(
+        binder,
+        {
+            "function-context": {
+                "a.py@b1": a_correct_setting("a.py@b1", "two", "# fa\n"),
+                "b.py@b1": a_correct_setting("b.py@b1", "two", "# fb\n"),
+            }
+        },
+    )[0]
+    binder_a = {
+        **binder.serialize(),
+        "pages": [p for p in binder.serialize()["pages"] if p["path"] == "a.py"],
+    }
+    binder_b = {
+        **binder.serialize(),
+        "pages": [p for p in binder.serialize()["pages"] if p["path"] == "b.py"],
+    }
+    binder_path = tmp_path / "binder.json"
+    binder_path.write_text(json.dumps(binder.serialize()), encoding="utf-8")
+    recv_a = tmp_path / "recv_a.json"
+    recv_b = tmp_path / "recv_b.json"
+    recv_a.write_text(json.dumps(binder_a), encoding="utf-8")
+    recv_b.write_text(json.dumps(binder_b), encoding="utf-8")
+    copy_a = tmp_path / "copy_a.json"
+    copy_b = tmp_path / "copy_b.json"
+    copy_f = tmp_path / "copy_f.json"
+    copy_a.write_text(json.dumps(shard_a), encoding="utf-8")
+    copy_b.write_text(json.dumps(shard_b), encoding="utf-8")
+    copy_f.write_text(json.dumps(func), encoding="utf-8")
+    flags = a_jacket_naming(
+        binder_path,
+        [copy_a, copy_b, copy_f],
+        received=[recv_a, recv_b, binder_path],
+        topology=sharded_topology,
+        root=root,
+    )
+    proof_path = tmp_path / "proof0.json"
+    batch_path = tmp_path / "batch1.json"
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        command,
+        *flags,
+        "--proof-out",
+        str(proof_path),
+        "--batch-out",
+        str(batch_path),
+    )
+    assert code == report.ESCALATIONS, out
+    shard1_batch = tmp_path / "batch1_block-context_1.json"
+    shard2_batch = tmp_path / "batch1_block-context_2.json"
+    assert batch_path.exists()
+    assert shard1_batch.exists()
+    assert shard2_batch.exists()
+    assert not (tmp_path / "batch1_function-context_1.json").exists()
+    assert f"{shard1_batch}: turn 1's shard 1/2 for block-context -- 1 slot(s)" in out
+    assert f"{shard2_batch}: turn 1's shard 2/2 for block-context -- 1 slot(s)" in out
+
+    ans1 = tmp_path / "ans_b1.json"
+    ans2 = tmp_path / "ans_b2.json"
+    ans_f = tmp_path / "ans_f.json"
+    for sent, ans, role, addr, instr in (
+        (shard1_batch, ans1, "block-context", "a.py@b1", "hold"),
+        (shard2_batch, ans2, "block-context", "b.py@b1", "hold"),
+        (batch_path, ans_f, "function-context", "a.py@b1", "agree"),
+        (batch_path, ans_f, "function-context", "b.py@b1", "agree"),
+    ):
+        extra = ["--side", "block-context"] if instr == "agree" else []
+        c, o = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(sent),
+            "--answers",
+            str(ans),
+            "--role",
+            role,
+            "--address",
+            addr,
+            "--instruction",
+            instr,
+            *extra,
+            "--reason",
+            "settled",
+        )
+        assert c == report.OK, o
+    for sent, ans, role in (
+        (shard1_batch, ans1, "block-context"),
+        (shard2_batch, ans2, "block-context"),
+    ):
+        c, o = run_command(
+            monkeypatch,
+            capsys,
+            check_command,
+            "--answers",
+            str(ans),
+            "--sent",
+            str(sent),
+            "--role",
+            role,
+            "--repo",
+            str(root),
+        )
+        assert c == report.OK, o
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        turn_command,
+        "--proof",
+        str(proof_path),
+        "--answers",
+        f"block-context={ans1}",
+        "--answers",
+        f"block-context={ans2}",
+        "--answers",
+        f"function-context={ans_f}",
+        "--proof-out",
+        str(tmp_path / "proof1.json"),
+    )
+    assert code == report.OK, out

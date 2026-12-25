@@ -22,7 +22,13 @@ from comment_review.desk.proof.answer import (
     answer_type,
     read_answer,
 )
-from comment_review.flows.answers import Slot, answers_of, contracts
+from comment_review.flows.answers import (
+    Slot,
+    answers_of,
+    batch_slots_of,
+    returned_slots_of,
+    shard_batches,
+)
 
 EXPECTED_EFFECTS = {
     (Question.ESCALATION, "agree"): SideEffect.ADOPTS,
@@ -359,98 +365,6 @@ def test_an_answer_whose_row_owes_no_claim_keys_takes_any_claim():
         assert got is not None
 
 
-def test_the_contracts_are_the_tables_own_sets():
-    """Ported from `tests/test_turn.py`, which read the same three shapes off
-    the old escalation type's own names. They come off the answers table now,
-    so a row added to it reaches `check --contract` with no edit here or
-    there."""
-    got = contracts()
-    assert set(got) == {
-        "stage_4c_mark",
-        "escalation",
-        "composition",
-        "placement",
-        "chief",
-    }
-    assert got["chief"]["answer"] == ["recast", "taken_in"]
-    assert got["escalation"]["instruction"] == [
-        "agree",
-        "correct",
-        "hold",
-        "patch",
-        "withdraw",
-    ]
-    assert got["escalation"]["owes_change"] == ["correct", "patch"]
-    assert got["composition"]["instruction"] == ["clean", "correct", "patch", "query"]
-    assert got["composition"]["owes_change"] == ["correct", "patch"]
-    assert got["placement"]["instruction"] == ["agree", "query", "stet", "withdraw"]
-    assert got["placement"]["owes_change"] == []
-    assert got["placement"]["claim"]["query"] == ["shape", "attempted", "settles"]
-    assert got["stage_4c_mark"]["instruction"] == sorted(
-        ["add", "clean", "correct", "drop", "move", "patch", "query"]
-    )
-
-
-def test_the_mark_contract_names_who_writes_raw_text():
-    """A role following the contract writes an add's and a move's raw_text;
-    the parse refuses either without it (`decision-log.md Process: #175`,
-    `#176`)."""
-    got = contracts()["stage_4c_mark"]["raw_text"]
-    assert got["owed_by"] == ["add", "move"]
-    assert "as it will read" in got["is"]
-
-
-def test_the_contract_names_every_claim_key_the_parse_reads():
-    """The keys, and the closed set `shape` takes, published where the role
-    that must write them reads. The old contract carried both, off the mark's
-    own `allowed()`; this derives them from the answers table."""
-    got = contracts()
-    assert got["composition"]["claim"] == {
-        "clean": [],
-        "correct": [],
-        "patch": [],
-        "query": ["shape", "attempted", "settles"],
-    }
-    assert got["composition"]["values"] == {
-        "shape": ["outside-my-role", "unable-to-determine", "human-review-necessary"]
-    }
-    assert set(got["escalation"]["claim"]) == {
-        "agree",
-        "hold",
-        "withdraw",
-        "correct",
-        "patch",
-    }
-    assert got["escalation"]["claim"]["correct"] == []
-    assert got["escalation"]["values"] == {}
-    for question in ("escalation", "composition", "placement"):
-        assert "claim" in got[question]["fields"], question
-
-
-def test_every_claim_key_the_contract_names_is_one_the_parse_demands():
-    """The contract is the table's own, so a key it names is a key an answer
-    without it is refused for. Read off the contract rather than typed here,
-    so a row that gains a key is covered with no edit."""
-    given = {"address": "m.py@b1", "question": "composition", "reason": "r"}
-    published = contracts()["composition"]
-    for name, keys in published["claim"].items():
-        # A key whose value is a closed set takes the first the contract names.
-        claim = {key: published["values"].get(key, ["x"])[0] for key in keys}
-        entry = {**given, "instruction": name, "claim": claim}
-        if _kind(name).owes_change:
-            entry["change"] = "# x"
-        if name in published["owes_sources"]:
-            entry["sources"] = [{"cite": "m.py:1", "verbatim": "x = 1"}]
-        got, why = read_answer("m.py@b1", entry)
-        assert why == [], (name, why)
-        assert got is not None
-        for key in keys:
-            claim = {k: v for k, v in entry["claim"].items() if k != key}
-            got, why = read_answer("m.py@b1", {**entry, "claim": claim})
-            assert got is None, (name, key)
-            assert any(f"needs `claim.{key}`" in one for one in why), (name, key, why)
-
-
 def test_a_placement_and_a_composition_at_one_origin_are_two_answers(tmp_path):
     """Review Focus 1: both are asked of one role at one address in one turn."""
     from comment_review.flows.answers import answers_of, slot_key
@@ -475,46 +389,6 @@ def test_a_placement_and_a_composition_at_one_origin_are_two_answers(tmp_path):
     got, problems = answers_of("b", sent, returned, lambda a: "not sent", tmp_path, {})
     assert problems == []
     assert got["m.py@b1"].name == "clean"
-    assert got["m.py@b1 -> m.py@b5"].name == "agree"
-
-
-def test_a_placement_answer_built_from_the_contract_is_taken_at_its_move(tmp_path):
-    """A role copies from the slot the fields the contract says are copied
-    from it, and writes the rest. For a placement slot that has to include
-    `to`, or its answer keys at the origin and is refused."""
-    from comment_review.flows.answers import answers_of, slot_key
-
-    fields = contracts()["placement"]["fields"]
-    assert "to" in fields
-    slot = {
-        "address": "m.py@b1",
-        "to": "m.py@b5",
-        "anchor": "x = 1",
-        "question": "placement",
-        "movers": [
-            {
-                "role": "block-context",
-                "snippet": "# two\n",
-                "raw_text": "# four\n# two\n",
-            }
-        ],
-        "instruction": None,
-    }
-    copied = {
-        name: slot[name]
-        for name, meaning in fields.items()
-        if meaning.startswith("copied from the slot") and name in slot
-    }
-    answer = {**copied, "instruction": "agree", "reason": "it reads there"}
-    got, problems = answers_of(
-        "module-context",
-        {slot_key(slot): {"question": "placement", "anchor": "x = 1"}},
-        [answer],
-        lambda a: "not sent",
-        tmp_path,
-        {},
-    )
-    assert problems == []
     assert got["m.py@b1 -> m.py@b5"].name == "agree"
 
 
@@ -845,13 +719,6 @@ def test_an_answer_with_no_source_is_refused(question, name):
     assert why == [] and got is not None
 
 
-def test_the_contracts_name_the_answers_that_owe_sources():
-    got = contracts()
-    assert got["escalation"]["owes_sources"] == ["correct", "patch"]
-    assert got["composition"]["owes_sources"] == ["clean", "correct", "patch"]
-    assert got["placement"]["owes_sources"] == []
-
-
 @pytest.mark.parametrize(
     "claim", [None, {}, {"side": ""}, {"side": "   "}, {"side": 1}]
 )
@@ -976,3 +843,83 @@ def test_slot_includes_diff3_only_when_non_empty():
     )
     assert contested.answer_context()["diff3"] == rendered
     assert contested.serialize({"root": "."})["diff3"] == rendered
+
+
+def test_batch_slots_of_reads_only_dict_mapping_to_list():
+    batch = {"block-context": [{"address": "m.py@b1"}], "bad": "not a list"}
+    assert batch_slots_of(batch, "block-context") == [{"address": "m.py@b1"}]
+    assert batch_slots_of(batch, "bad") == []
+    assert batch_slots_of(batch, "missing") == []
+    assert batch_slots_of([{"address": "m.py@b1"}], "block-context") == []
+
+
+@pytest.mark.parametrize(
+    "loaded",
+    [
+        [{"address": "m.py@b1"}],
+        {"address": "m.py@b1", "instruction": "hold"},
+        {"other-role": []},
+        {"block-context": [], "other-role": []},
+        {"block-context": "not a list"},
+        {"block-context": ["not an object"]},
+    ],
+)
+def test_returned_slots_of_refuses_every_non_strict_envelope(loaded):
+    entries, err = returned_slots_of(loaded, "block-context")
+    assert entries is None
+    assert err
+
+
+def test_returned_slots_of_accepts_strict_single_key_envelope():
+    entries, err = returned_slots_of(
+        {"block-context": [{"address": "m.py@b1", "instruction": "hold"}]},
+        "block-context",
+    )
+    assert err == ""
+    assert entries == [{"address": "m.py@b1", "instruction": "hold"}]
+    empty, err = returned_slots_of({"block-context": []}, "block-context")
+    assert err == "" and empty == []
+
+
+def test_shard_batches_routes_by_origin_then_destination_then_first_shard():
+    from types import SimpleNamespace
+
+    copies = [
+        SimpleNamespace(
+            role="block-context", sheets=(SimpleNamespace(path="pkg/a.py"),)
+        ),
+        SimpleNamespace(
+            role="block-context", sheets=(SimpleNamespace(path="pkg/b.py"),)
+        ),
+        SimpleNamespace(
+            role="function-context",
+            sheets=(SimpleNamespace(path="pkg/a.py"), SimpleNamespace(path="pkg/b.py")),
+        ),
+    ]
+    batch = {
+        "block-context": [
+            {"address": "pkg:a.py@b1"},
+            {"address": "pkg:b.py@b1"},
+            {"address": "pkg:c.py@b1", "to": "pkg:b.py@b2"},
+            {"address": "pkg:z.py@b1"},
+        ],
+        "function-context": [{"address": "pkg:a.py@b1"}],
+    }
+    sharded = shard_batches(batch, copies)
+    assert sharded == [
+        (
+            "block-context",
+            1,
+            2,
+            [{"address": "pkg:a.py@b1"}, {"address": "pkg:z.py@b1"}],
+        ),
+        (
+            "block-context",
+            2,
+            2,
+            [
+                {"address": "pkg:b.py@b1"},
+                {"address": "pkg:c.py@b1", "to": "pkg:b.py@b2"},
+            ],
+        ),
+    ]

@@ -104,7 +104,7 @@ def test_resumed_context_refusal_precedes_addresses_without_mutation(
         "_moves_on",
         "moves_in",
         "turn_of",
-        "slots_of",
+        "answers_of",
         "read_disposition",
         "Fold",
     ):
@@ -891,6 +891,33 @@ def test_contested_turn_batch_slot_embeds_diff3_with_base_and_sides(tmp_path):
     composition = _collated(tmp_path, TWO_ROLES)
     assert composition.batch is not None
     assert "diff3" not in composition.batch["function-context"][0]
+
+
+def test_unterminated_paragraph_diff3_keeps_every_marker_on_its_own_line(tmp_path):
+    # Replace the final line of an unterminated paragraph so `diff3` emits
+    # `======= <role>` and `>>>>>>> end` right after the final content line.
+    by_role = {
+        "block-context": {
+            PLACE: a_correct_setting(PLACE, "three", "# one\n# two\n# THREE"),
+            "m.py@b2": a_clean("m.py@b2"),
+        },
+        "function-context": {
+            PLACE: a_correct_setting(PLACE, "three", "# one\n# two\n# tres"),
+            "m.py@b2": a_clean("m.py@b2"),
+        },
+    }
+    collated = _collated(tmp_path, by_role)
+    assert collated.batch is not None
+    rendered = collated.batch["block-context"][0]["diff3"]
+    for line in rendered.splitlines():
+        if any(
+            marker in line
+            for marker in ("<<<<<<< ", "||||||| ", "======= ", ">>>>>>> ")
+        ):
+            assert line.startswith(("<<<<<<< ", "||||||| ", "======= ", ">>>>>>> ")), (
+                rendered
+            )
+    assert rendered.endswith(">>>>>>> end\n")
 
 
 def test_escalation_agree_round_trips_through_bus(tmp_path):

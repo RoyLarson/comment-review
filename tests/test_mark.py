@@ -23,9 +23,8 @@ from helpers import a_binder_over
 from test_mark_brief import BRIEF
 
 from comment_review.constants import EMPTY_PATCH
-from comment_review.desk.marks.rules import allowed, derived_change
+from comment_review.desk.marks.rules import derived_change
 from comment_review.desk.marks.table import INSTRUCTIONS
-from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import (
     ANCHOR_EXAMPLE,
     QUERY_SHAPES,
@@ -184,12 +183,6 @@ class TestTheQueryShapes:
         for old in ("outside the checkout", "outside the code", "outside my role"):
             assert old not in QUERY_SHAPES
 
-    def test_the_scope_shape_is_outside_my_role(self):
-        """The literal is written here, not read from `OUT_OF_ROLE` --
-        `allowed()["scope_shape"]` is what a flow reads, and this pins what
-        it must equal without going through the same constant twice."""
-        assert allowed()["scope_shape"] == "outside-my-role"
-
 
 class TestWellFormedMarksAtRealAddresses:
     @pytest.mark.parametrize("instruction", sorted(BRIEF))
@@ -342,10 +335,7 @@ class TestUntouchedIsNotTheSameAsUnruled:
         assert any("instruction" in message for message in why)
 
 
-class TestWhatAllowedPublishes:
-    def test_the_seven_instructions_match_the_brief(self):
-        assert allowed()["instruction"] == sorted(BRIEF)
-
+class TestAnchorExample:
     def test_the_published_anchor_example_is_itself_backtick_delimited(self):
         """A literal check on the published string, not on `ANCHOR_NAME` --
         the pattern the gate enforces is checked separately, below, against
@@ -353,22 +343,6 @@ class TestWhatAllowedPublishes:
         assert ANCHOR_EXAMPLE.startswith("`")
         assert ANCHOR_EXAMPLE.endswith("`")
         assert ANCHOR_EXAMPLE.count("`") == 2
-
-    def test_it_names_the_source_keys_including_ran(self):
-        keys = allowed()["source_keys"]
-        assert keys["required"] == ["cite", "verbatim"]
-        assert "ran" in keys["optional"]
-
-    def test_the_header_names_every_key_a_seeded_copy_carries(self):
-        """A staged copy carries `stage` and `admits` beside `role` and
-        `read_from`, so the published header names all four."""
-        seeded = EditCopy.seed("r", {"root": "."}, [], stage="4c", admits=["clean"])
-        header = allowed()["edit_copy_header"]
-        assert sorted(header) == ["admits", "read_from", "role", "stage"]
-        assert sorted(header) == sorted(set(seeded) - {"sheets"})
-
-    def test_admits_is_published_as_a_closed_set_of_the_seven(self):
-        assert allowed()["values"]["admits"] == sorted(BRIEF)
 
 
 class TestTheRulesBite:

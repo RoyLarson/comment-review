@@ -1,10 +1,11 @@
 """One role's answers to a turn, read against the slots that went out to it.
 
-    slots_of(loaded, role)                -> the slots, whatever shape they came in
+    batch_slots_of(batch, role)           -> the sent slots from a batch object
+    returned_slots_of(loaded, role)       -> (entries, "") or (None, refusal)
     slot_key(entry)                       -> which slot an entry answers
+    shard_batches(batch, edit_copies)     -> per-shard slot slices for fanned roles
     answers_of(role, sent, returned, unsent, root, cache)
                                           -> (slot key -> Answer, the problems)
-    contracts()                           -> the shapes a role is handed
 
 `flows.bus` derives what a role was asked from the places the proof carries;
 `commands/check.py` reads the same question off the batch that went out. Both
@@ -18,13 +19,12 @@ the typed `Slot` the bus builds from the proof, or from the serialized slot
 `check --answers` reads from the batch.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
-from comment_review.desk.answers.table import ANSWERS
 from comment_review.desk.collator import Cache, Problem, cited_problems
-from comment_review.desk.marks.rules import allowed
 from comment_review.desk.proof.answer import (
     AgreeAnswer,
     Answer,
@@ -32,37 +32,25 @@ from comment_review.desk.proof.answer import (
     PatchAnswer,
     Question,
     Rewrite,
-    answer_type,
     read_answer,
 )
-from comment_review.desk.proof.disposition import contract as ruling_contract
-from comment_review.desk.proof.mark import QUERY_SHAPES, MoveMark, filled
+from comment_review.desk.proof.mark import MoveMark, filled
 from comment_review.desk.proof.move import key_of
-from comment_review.desk.proof.source import contract as source_contract
 from comment_review.differences import CannotCompose, compose
+from comment_review.reading.addresser import cue_of, flatten
 
-#: What each field of an answer is, in the words an answer's own read
-#: checks by. The check asks whether a field is filled and not what it means, so a
-#: role handed the names alone has been told half of the contract.
-ANSWER_FIELDS = {
-    "address": "copied from the slot",
-    "anchor": "copied from the slot",
-    "to": "copied from the slot where it carries one -- a placement slot's"
-    " destination; absent on the others",
-    "instruction": "one of the answers this question admits",
-    "reason": "owed, prose",
-    "change": "the whole updated paragraph as raw text; owed by the answers"
-    " `owes_change` names and absent for the others",
-    "claim": "the keys `claim` names for this answer, each filled",
-    "sources": "the evidence, each `{cite, verbatim}`, resolved against the tree"
-    " the slot was read from; at least one is owed by the answers"
-    " `owes_sources` names",
-}
 
-#: The field whose value is itself a closed set, and that set. The mark's own
-#: contract publishes the same one under the same name (`desk.marks.rules.
-#: allowed`), and both read `QUERY_SHAPES` rather than spelling it twice.
-ANSWER_VALUES = {"shape": [str(one) for one in QUERY_SHAPES]}
+class _SheetLike(Protocol):
+    @property
+    def path(self) -> str: ...
+
+
+class _CopyLike(Protocol):
+    @property
+    def role(self) -> str: ...
+
+    @property
+    def sheets(self) -> Sequence[_SheetLike]: ...
 
 
 @dataclass(frozen=True)
@@ -119,30 +107,75 @@ def slot_key(entry: dict) -> str:
     return key_of(address, str(to)) if address and to else address
 
 
-def slots_of(loaded: object, role: str) -> list:
-    """A role's slots, from any of the shapes a role has handed back.
+def batch_slots_of(batch: object, role: str) -> list:
+    """Return the sent slots for `role` from a multi-role batch object."""
+    if not isinstance(batch, dict):
+        return []
+    data: dict = batch
+    slots = data.get(role)
+    return list(slots) if isinstance(slots, list) else []
 
-    A role may hand back `{role: [slots]}`, the batch's own shape. It is that role's
-    slots, and this reads it as such rather than refusing the envelope.
 
-    Args:
-        loaded: the file as JSON -- a list of slots, `{role: [slots]}`, or a
-            lone slot.
-        role: whose answers these are, for the keyed shape.
+def returned_slots_of(loaded: object, role: str) -> tuple[list | None, str]:
+    """Read a returned answers file strictly as `{role: [entries]}`."""
+    if not isinstance(loaded, dict):
+        return (
+            None,
+            f"answers for {role} must be a JSON object {{{role!r}: [...]}}",
+        )
+    data: dict = loaded
+    if list(data) != [role]:
+        keys = ", ".join(repr(k) for k in sorted(data)) or "none"
+        return (
+            None,
+            f"answers for {role} must have the single key {role!r}, got {keys}",
+        )
+    entries = data[role]
+    if not isinstance(entries, list):
+        return None, f"answers for {role} must map {role!r} to a list of entries"
+    if not all(isinstance(entry, dict) for entry in entries):
+        return None, f"answers for {role} must contain only object entries"
+    return list(entries), ""
 
-    Returns:
-        The slots, or an empty list where the value is none of the three.
+
+def shard_batches(
+    batch: Mapping[str, list[dict]], edit_copies: Sequence[_CopyLike]
+) -> list[tuple[str, int, int, list[dict]]]:
+    """Partition multi-shard roles' batch slots across their edit copies.
+
+    Each fanned role's slots route to the shard holding the origin page, else
+    the destination page for a move, else shard 1. Empty shards are omitted.
     """
-    if isinstance(loaded, dict):
-        # Declared, not narrowed -- `ty` narrows an `object` to `Top[dict]`,
-        # whose `__getitem__` takes no key, and refuses the subscript.
-        data: dict = loaded
-        if role in data:
-            slots = data[role]
-            return list(slots) if isinstance(slots, list) else []
-        if "address" in data:
-            return [data]
-    return list(loaded) if isinstance(loaded, list) else []
+    by_role: dict[str, list[_CopyLike]] = {}
+    for copy in edit_copies:
+        by_role.setdefault(copy.role, []).append(copy)
+    out: list[tuple[str, int, int, list[dict]]] = []
+    for role, slots in sorted(batch.items()):
+        shards = by_role.get(role, ())
+        if len(shards) <= 1:
+            continue
+        total = len(shards)
+        sheet_sets = [{flatten(sheet.path) for sheet in copy.sheets} for copy in shards]
+        routed: list[list[dict]] = [[] for _ in range(total)]
+        for slot in slots:
+            origin_path = cue_of(str(slot.get("address") or "")).path
+            dest_path = cue_of(str(slot.get("to") or "")).path if slot.get("to") else ""
+            target = next(
+                (i for i, names in enumerate(sheet_sets) if origin_path in names),
+                next(
+                    (
+                        i
+                        for i, names in enumerate(sheet_sets)
+                        if dest_path and dest_path in names
+                    ),
+                    0,
+                ),
+            )
+            routed[target].append(slot)
+        for idx, shard_slots in enumerate(routed, 1):
+            if shard_slots:
+                out.append((role, idx, total, shard_slots))
+    return out
 
 
 def answers_of(
@@ -172,7 +205,7 @@ def answers_of(
         sent: slot key -> the slot that went out there (`slot_key`),
             carrying `question` and, where the caller has one, `anchor`, and
             the `raw_text` and `sides` that several rewrites compose against.
-        returned: the entries as they came back, through `slots_of`.
+        returned: the entries as they came back, through `returned_slots_of`.
         unsent: given an address outside `sent`, the reason an entry there is
             refused. Only the caller knows why the address is not this role's
             to answer, so only the caller can word it.
@@ -317,54 +350,3 @@ def _one_answer(
         ),
         "",
     )
-
-
-def contracts() -> dict:
-    """The shapes a role is handed, generated from the tables, never hand-typed.
-
-    A stage-4c `Mark`, from the marks table, the chief's rulings, and one entry
-    per question a turn asks, from the answers table and each answer's type --
-    the same facts an answer's own read holds it to, so the contract cannot say
-    a thing the check does not. `commands/check.py --contract` prints them;
-    publishing them in the brief is the agents lane's.
-
-    !! It publishes every key the parse reads, and that is the whole point.
-    `claim` is derived from each type's `claim_all`, so an answer whose effect
-    turns on a claim key -- a `query`'s `shape`, which decides whether the
-    place is held for a person -- is handed to the role that must write it. A
-    contract naming an answer without naming what it owes has published half
-    a rule, and the half it leaves out is the one a role cannot guess.
-
-    Returns:
-        `stage_4c_mark` -> the mark's own shape; `chief` -> the chief's
-        rulings, from `desk.proof.disposition.contract`; one entry per question,
-        naming the answers that question admits, which of them owe a `change`
-        and which a source, the `claim` keys each owes, the closed value
-        sets, and what each field is. An answer owing no claim keys carries an
-        empty list, so a reader can tell "none" from "not published".
-    """
-    out: dict = {"stage_4c_mark": allowed(), "chief": ruling_contract()}
-    for question in Question:
-        kinds = {
-            name: kind
-            for (asked, name) in ANSWERS
-            if asked is question and (kind := answer_type(name)) is not None
-        }
-        claims = {name: list(kind.claim_all) for name, kind in kinds.items()}
-        named = {key for keys in claims.values() for key in keys}
-        out[str(question)] = {
-            "instruction": sorted(kinds),
-            "owes_change": sorted(
-                name for name, kind in kinds.items() if kind.owes_change
-            ),
-            "owes_sources": sorted(
-                name for name, kind in kinds.items() if kind.owes_sources
-            ),
-            "claim": claims,
-            "values": {
-                key: value for key, value in ANSWER_VALUES.items() if key in named
-            },
-            "fields": ANSWER_FIELDS,
-            "source_keys": source_contract(),
-        }
-    return out

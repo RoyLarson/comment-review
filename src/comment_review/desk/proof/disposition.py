@@ -5,8 +5,7 @@
     Disposition         what every ruling carries, its wire entry and its read
     TakenInRuling       `taken_in`: one side's text, or the original, stands
     RecastRuling        `recast`: the chief's own prose stands
-    RULINGS             the ruling types, for `contract()` and the message naming them
-    contract()          the rulings as `check --contract` publishes them
+    RULINGS             the ruling types, for the message naming them
     disposition_type()  the type a ruling's name names -- the one dispatch
     read_disposition()  an entry read as the type its name names, or problems
 
@@ -162,46 +161,8 @@ class RecastRuling(Disposition):
         return {"prose": values["prose"]}
 
 
-#: The ruling types, for `contract()` and for the message that names what the
-#: chief may give.
+#: The ruling types, for the message that names what the chief may give.
 RULINGS: tuple[type[Disposition], ...] = (TakenInRuling, RecastRuling)
-
-
-def contract() -> dict:
-    """The chief's rulings as `check --contract` publishes them.
-
-    Returns:
-        `answer` -> the ruling names; `owes` -> the fields each must fill;
-        `owes_given` -> the fields each must give as text, which may be
-        empty; `default_side` -> the side a ruling takes where it names
-        none; `fields` -> what each wire field holds. A field a ruling does
-        not take is ignored when it is read.
-    """
-    return {
-        "answer": sorted(one.name for one in RULINGS),
-        "owes": {one.name: ["address", "reason", *one.owes] for one in RULINGS},
-        "owes_given": {one.name: list(one.owes_given) for one in RULINGS},
-        "default_side": {
-            one.name: one.default_side for one in RULINGS if one.default_side
-        },
-        "fields": {
-            "address": "the place, or a move's origin on a placement ruling",
-            "side": (
-                "the side whose text stands: a role, or `original` to keep the"
-                " paragraph as it was; on a placement ruling, the mover moves it"
-                " and `original` keeps it"
-            ),
-            "prose": (
-                "the chief's own paragraph, as raw text; empty drops the"
-                " paragraph whole"
-            ),
-            "reason": "why, in prose",
-            "to": (
-                "a move's destination, on a ruling of its placement; absent on a"
-                " ruling at a place"
-            ),
-        },
-    }
 
 
 def disposition_type(name: str) -> type[Disposition] | None:

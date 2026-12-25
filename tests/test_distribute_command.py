@@ -408,8 +408,7 @@ def test_a_seeded_copy_says_how_many_freeform_paths_its_binder_holds(
     assert "0 places for block-context to rule on; 2 freeform" in printed
 
 
-def test_two_modes_together_are_a_usage_error(tmp_path, monkeypatch, capsys):
+def test_shape_flag_is_rejected_by_argparse(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exited:
-        run_command(monkeypatch, capsys, distribute_command, "--shape", "--seed")
+        run_command(monkeypatch, capsys, distribute_command, "--shape")
     assert exited.value.code == 2
-    assert "not allowed with" in capsys.readouterr().err

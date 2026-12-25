@@ -1371,7 +1371,7 @@ def answer(tmp_path, n: int, role: str, address: str, **fields) -> str:
     path = tmp_path / f"answers{n}_{role}.json"
     owed = fields.get("instruction") in ("clean", "patch")
     entry = {**({"sources": a_source()} if owed else {}), **slot, **fields}
-    path.write_text(json.dumps([entry]), encoding="utf-8")
+    path.write_text(json.dumps({role: [entry]}), encoding="utf-8")
     return f"{role}={path}"
 
 

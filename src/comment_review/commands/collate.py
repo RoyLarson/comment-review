@@ -147,6 +147,6 @@ def _reported(args: argparse.Namespace, out: list, result: Result | None) -> int
 
     save_proof(Path(args.proof_out), result.proof)
     print(f"{args.proof_out}: the master proof -- {counted(result.proof.places)}")
-    save_next_batch(args.batch_out, result.batch, 1)
+    save_next_batch(args.batch_out, result.batch, 1, result.proof.edit_copies)
 
     return code_for(out)

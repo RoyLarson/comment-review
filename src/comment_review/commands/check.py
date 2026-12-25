@@ -4,17 +4,16 @@
         [--human answers.toml]
     comment_review check --answers answers.json --sent batch.json --role block-context
         [--human answers.toml]
-    comment_review check --contract
 
-A role fills its copy with `mark` or its file-write tool, or writes its batch
-answers with its file-write tool, and runs this over the file. It is the same
-boundaries the fold runs -- nothing here decides anything the fold would not
--- so a run that exits 0 here is a file the fold reads whole, but for the
-three questions below whose inputs this is not given.
+A role fills its copy with `mark` and its batch answers with `diff_mark`, and
+runs this over the file. It is the same boundaries the fold runs -- nothing
+here decides anything the fold would not -- so a run that exits 0 here is a
+file the fold reads whole, but for the three questions below whose inputs this
+is not given.
 
-!! It checks and does not write. A role places each ruling with `mark`, which
-reads any multi-line value from an `@path` file, or writes the copy with its
-file-write tool; either way this is the check run over the result.
+!! It checks and does not write. A role places each ruling with `mark` (or
+each turn answer with `diff_mark`), reading any multi-line value from an
+`@path` file; either way this is the check run over the result.
 
 For a copy: the envelope (`EditCopy.deserialize`), then `flows.verify.admit`
 -- the one admission `collate` runs, and its trial fold -- given the copy, its
@@ -37,8 +36,8 @@ name the checkout their citations resolve against; nothing is saved. A slot left
 unanswered, an answer at an address the batch never sent this role, an answer
 the question does not admit, and a `cite` that does not resolve are each named
 here, which is what the turn refuses the round for.
-The shape a role hands back is read the way the fold reads it
-(`flows.answers.slots_of`): a list of slots, `{role: [slots]}`, or a lone slot.
+The shape a role hands back is strictly `{role: [entries]}`
+(`flows.answers.returned_slots_of`).
 
 In either mode a human question -- a `human-review-necessary` query, filed as
 a mark or given as an answer -- is named and counted apart from what the fold
@@ -67,7 +66,12 @@ from comment_review.commands.report import (
     human_answers,
     refused,
 )
-from comment_review.flows.answers import answers_of, contracts, slot_key, slots_of
+from comment_review.flows.answers import (
+    answers_of,
+    batch_slots_of,
+    returned_slots_of,
+    slot_key,
+)
 from comment_review.flows.human import (
     HumanAnswer,
     HumanQuery,
@@ -76,7 +80,6 @@ from comment_review.flows.human import (
     queries_in_answers,
 )
 from comment_review.flows.proof_io import (
-    format_json,
     load_batch,
     load_binder,
     load_copy,
@@ -196,9 +199,13 @@ def _check_answers(
     batch, why = load_batch(Path(sent_path))
     if why:
         return refused(why)
-    slots = slots_of(batch, role)
+    slots = batch_slots_of(batch, role)
     if not slots:
         print(f"{sent_path}: no slots were sent to {role}")
+        return BROKEN
+    returned, err = returned_slots_of(loaded, role)
+    if returned is None:
+        print(refusal_line(role, "(the batch)", f"{path}: {err}"))
         return BROKEN
     sent = {
         slot_key(slot): slot
@@ -208,9 +215,7 @@ def _check_answers(
     root = repo_root_of(
         repo, (slot.get("read_from") for slot in sent.values())
     ) or Path(".")
-    answers, problems = answers_of(
-        role, sent, slots_of(loaded, role), _never_sent, root
-    )
+    answers, problems = answers_of(role, sent, returned, _never_sent, root)
     given = {role: answers}
     approvals, declined = corrections_in_answers(given, human)
     problems += declined
@@ -242,12 +247,9 @@ def main() -> int:
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("--edit-copy", metavar="PATH", help="a role's copy, as it stands")
     what.add_argument(
-        "--contract",
-        action="store_true",
-        help="print the three shapes a role is handed, generated from the code",
-    )
-    what.add_argument(
-        "--answers", metavar="PATH", help="a role's answered batch slots, as a list"
+        "--answers",
+        metavar="PATH",
+        help="a role's answered batch slots in `{role: [entries]}` shape",
     )
     ap.add_argument("--role", help="whose answers these are (with --answers)")
     ap.add_argument(
@@ -272,11 +274,6 @@ def main() -> int:
     )
     args = ap.parse_args()
 
-    if args.contract:
-        # ! Generated from `contracts()`, never hand-written: a contract typed
-        # by hand can disagree with the tables the checks read.
-        print(format_json(contracts()))
-        return OK
     human, why = human_answers(args.human)
     if why:
         return refused(why)

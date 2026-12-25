@@ -34,6 +34,7 @@ class Command(StrEnum):
     COLLATE = auto()
     COMPARE = auto()
     COMPOSITOR = auto()
+    DIFF_MARK = auto()
     DISPOSITION = auto()
     DISTRIBUTE = auto()
     GATHER = auto()

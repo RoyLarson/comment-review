@@ -60,7 +60,7 @@ from comment_review.desk.proof.state import CARRIED, DECIDED, State
 from comment_review.desk.stages import Stage
 from comment_review.desk.work.fold import Fold, asked, put_to
 from comment_review.differences import diff3
-from comment_review.flows.answers import Slot, answers_of, slots_of
+from comment_review.flows.answers import Slot, answers_of
 from comment_review.flows.human import (
     HumanAnswer,
     HumanQuery,
@@ -114,8 +114,9 @@ class AnswersReturned(NamedTuple):
         proof: the master proof as the last fold wrote it -- the copies as
             they stand and every place that fold decided. Its places say
             which are still carried forward and who each was put to.
-        answers: role -> what that role handed back, in any shape
-            `flows.answers.slots_of` reads. A role the batch named and that
+        answers: role -> that role's list of answer entries (`commands/turn.py`
+            reads and joins each file's `{role: [...]}` envelope through
+            `flows.answers.returned_slots_of`). A role the batch named and that
             returned nothing is absent, and every slot it owed is refused.
         root: the checkout an answer's `cite` is resolved against. Opening a
             cited file is not a page read: the places are still decided from
@@ -306,7 +307,13 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
     cache: Cache = {}
     for role in sorted(slots.keys() | message.answers.keys()):
         sent = {slot.key: slot for slot in slots.get(role, [])}
-        returned = slots_of(message.answers.get(role, []), role)
+        raw_returned = message.answers.get(role, [])
+        if not isinstance(raw_returned, list):
+            problems.append(
+                Problem(role, "", f"answers for {role} must be a list of entries")
+            )
+            continue
+        returned = raw_returned
         # A file handed in for a role this turn asked nothing of, holding
         # nothing: every other case names a place, and this one has none to
         # name, so it is reported against the file itself.
@@ -603,6 +610,14 @@ def _batch_of(
     }
 
 
+def _terminated(text: str) -> str:
+    """Normalize line breaks to LF and ensure non-empty text ends in LF."""
+    if not text:
+        return ""
+    normalized = constants.LINE_BREAK.sub("\n", text)
+    return normalized if normalized.endswith("\n") else f"{normalized}\n"
+
+
 def _turn_slots(
     carried: list[Place], moves: list[Move], places: dict[str, Place]
 ) -> dict[str, list[Slot]]:
@@ -610,7 +625,12 @@ def _turn_slots(
     slots: dict[str, list[Slot]] = {}
     for place in carried:
         rendered_diff3 = (
-            "".join(diff3(place.base, dict(place.sides)))
+            "".join(
+                diff3(
+                    _terminated(place.base),
+                    {role: _terminated(text) for role, text in place.sides.items()},
+                )
+            )
             if place.question == Question.ESCALATION and place.sides
             else ""
         )

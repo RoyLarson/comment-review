@@ -34,6 +34,7 @@ import argparse
 from pathlib import Path
 
 from comment_review.commands.report import (
+    BROKEN,
     code_for,
     counted,
     human_answers,
@@ -41,6 +42,7 @@ from comment_review.commands.report import (
     refused,
     save_next_batch,
 )
+from comment_review.flows.answers import returned_slots_of, slot_key
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
@@ -48,6 +50,7 @@ from comment_review.flows.proof_io import (
     repo_root_of,
     save_proof,
 )
+from comment_review.flows.report import refusal_line
 
 
 def main() -> int:
@@ -75,7 +78,8 @@ def main() -> int:
         action="append",
         default=[],
         metavar="ROLE=PATH",
-        help="one role's answered slots, in any shape the fold reads; repeat per role",
+        help="one role's answered slots in `{role: [entries]}` shape; repeat"
+        " per role or per shard",
     )
     ap.add_argument(
         "--proof-out", required=True, help="where to write the proof after this turn"
@@ -102,7 +106,8 @@ def main() -> int:
     proof, why = load_proof(Path(args.proof))
     if proof is None:
         return refused(why)
-    answers: dict[str, object] = {}
+    answers: dict[str, list] = {}
+    seen_keys: dict[str, dict[str, str]] = {}
     for spec in args.answers:
         role, sep, path = spec.partition("=")
         if not sep or not role or not path:
@@ -110,7 +115,26 @@ def main() -> int:
         value, why = load_value(Path(path))
         if why:
             return refused(why)
-        answers[role] = value
+        entries, err = returned_slots_of(value, role)
+        if entries is None:
+            print(refusal_line(role, "(the batch)", f"{path}: {err}"))
+            return BROKEN
+        file_keys = {key for entry in entries if (key := slot_key(entry))}
+        prior = seen_keys.setdefault(role, {})
+        overlap = sorted(file_keys & prior.keys())
+        if overlap:
+            for key in overlap:
+                print(
+                    refusal_line(
+                        role,
+                        key,
+                        f"answered in both {prior[key]} and {path}",
+                    )
+                )
+            return BROKEN
+        for key in file_keys:
+            prior[key] = path
+        answers.setdefault(role, []).extend(entries)
     human, why = human_answers(args.human)
     if why:
         return refused(why)
@@ -130,6 +154,6 @@ def main() -> int:
         f"{args.proof_out}: the master proof after turn {turn} --"
         f" {counted(result.proof.places)}"
     )
-    save_next_batch(args.batch_out, result.batch, turn + 1)
+    save_next_batch(args.batch_out, result.batch, turn + 1, result.proof.edit_copies)
 
     return code_for(out)

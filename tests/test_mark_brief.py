@@ -10,7 +10,6 @@ retyped. Every mark below is keyed `instruction`, which is what the brief
 publishes and what the code read as `mark` until 2026-08-29.
 """
 
-from comment_review.desk.marks.rules import allowed
 from comment_review.desk.proof.mark import Instruction, read_mark
 
 # The brief's published table, reviewer-brief.md:280-288, copied by hand.
@@ -23,10 +22,6 @@ BRIEF = {
     "add": ["missing", "anchor"],
     "move": ["from", "to"],
 }
-
-
-def test_every_instruction_owes_the_keys_the_brief_publishes():
-    assert allowed()["claim"] == BRIEF
 
 
 def test_an_add_written_from_the_brief_is_accepted():

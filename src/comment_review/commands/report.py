@@ -14,12 +14,13 @@ Not a command: `__main__.Command` does not name it.
 
 import io
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import TextIO
 
 from comment_review import constants
+from comment_review.flows.answers import shard_batches
 from comment_review.flows.human import HumanAnswer
 from comment_review.flows.proof_io import load_answers, save_batch, save_text
 from comment_review.flows.report import (
@@ -71,17 +72,27 @@ def run_with_out(out_path: str | None, fn: Callable[[], int]) -> int:
 
 
 def save_next_batch(
-    out_path: str | None, batch: dict[str, list[dict]] | None, next_turn: int
+    out_path: str | None,
+    batch: dict[str, list[dict]] | None,
+    next_turn: int,
+    edit_copies: Sequence = (),
 ) -> None:
-    """Write `batch` when `out_path` is set and `batch` is non-empty, then report."""
+    """Write `batch` and any per-shard turn batches when non-empty, then report."""
     # Nothing carried forward is no batch rather than an empty one: a file
     # holding `{}` would be handed to roles as a turn with nothing in it.
-    if out_path and batch:
-        save_batch(Path(out_path), batch)
-        sizes = ", ".join(
-            f"{role} {len(slots)}" for role, slots in sorted(batch.items())
+    if not out_path or not batch:
+        return
+    base = Path(out_path)
+    save_batch(base, batch)
+    sizes = ", ".join(f"{role} {len(slots)}" for role, slots in sorted(batch.items()))
+    print(f"{out_path}: turn {next_turn}'s batch -- {sizes}")
+    for role, idx, total, shard_slots in shard_batches(batch, edit_copies):
+        shard_path = base.parent / f"{base.stem}_{role}_{idx}{base.suffix}"
+        save_batch(shard_path, {role: shard_slots})
+        print(
+            f"{shard_path}: turn {next_turn}'s shard {idx}/{total}"
+            f" for {role} -- {len(shard_slots)} slot(s)"
         )
-        print(f"{out_path}: turn {next_turn}'s batch -- {sizes}")
 
 
 def human_answers(path: str | None) -> tuple[tuple[HumanAnswer, ...], list[str]]:

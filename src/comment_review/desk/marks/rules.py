@@ -1,7 +1,5 @@
-"""What a mark's claim implies, and the shape a role is handed.
+"""What a mark's claim implies.
 
-    allowed()            the shape a role is handed, generated from the types
-                         and the rows
     derived_change()     the `change` a claim implies, built from the paragraph,
                          so a role never types the paragraph out
     first_word_dropped() the keep-the-prose check the rows' `reads` ask
@@ -9,24 +7,17 @@
                          read here and by the marks table
 
 The mark itself -- its types, its fields and the checks reading an entry into
-its type asks -- is `desk.proof.mark`. This module reads `INSTRUCTIONS`
-through function-level imports, never a module-level one, which would cycle
-with `desk.marks.table`'s own import of `first_word_dropped` from here.
+its type asks -- is `desk.proof.mark`.
 """
 
 import re
 from pathlib import Path
 
-from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import (
-    ANCHOR_EXAMPLE,
-    QUERY_SHAPES,
     Instruction,
-    Shape,
     filled,
     mark_type,
 )
-from comment_review.desk.proof.source import contract as source_contract
 from comment_review.reading.addresser import cue_of
 from comment_review.reading.comment import Comment, comment_form
 from comment_review.reading.series import Series
@@ -151,51 +142,3 @@ def derived_change(
     if changed is None:
         return None, [f"`claim.{key}` cannot be removed within its comment form"]
     return changed, []
-
-
-def allowed() -> dict:
-    """The shape a role is handed -- generated, never hand-written.
-
-    Returns:
-        `instruction` -> the seven; `claim` -> the keys each instruction's claim must
-        carry; `values` -> the fields whose value is itself a closed set;
-        `scope_shape` -> the one shape that is a boundary report rather than
-        work; `anchor_form` -> the form an `add`'s anchor takes; `raw_text` ->
-        which instructions write it, and what it means where they do;
-        `source_keys` -> the required and optional keys of a `sources` entry;
-        `edit_copy_header` -> the keys an `edit_copy` carries beside its sheets.
-
-    ! What a role does with the `edit_copy` header's `read_from` is the `agents`
-    lane. This states the key and its shape, which `docs/conventions.md` puts on
-    this side; the instruction to read `read_from` before ruling belongs in the
-    reviewer brief and is not written here.
-    """
-    from comment_review.desk.marks.table import INSTRUCTIONS
-
-    claims = {name: list(mark_type(name).claim_all) for name in INSTRUCTIONS}
-    return {
-        "instruction": sorted(INSTRUCTIONS),
-        "claim": claims,
-        "values": {
-            "shape": list(QUERY_SHAPES),
-            "admits": sorted(str(member) for member in Instruction),
-        },
-        "scope_shape": Shape.OUTSIDE_MY_ROLE,
-        # ! A FORM, not a value set, and it is stated for the same reason the sets
-        # are: a template that constrains a field without saying what is allowed
-        # has only moved the guessing.
-        "anchor_form": f"the anchor NAMED in backticks, e.g. {ANCHOR_EXAMPLE}",
-        # Who writes `raw_text` rather than copying it: the rows whose
-        # `carries_raw_text` is set.
-        "raw_text": {
-            "owed_by": sorted(
-                name for name, spec in INSTRUCTIONS.items() if spec.carries_raw_text
-            ),
-            "is": (
-                "the paragraph as it will read, with your text in, in the"
-                " page's own form"
-            ),
-        },
-        "source_keys": source_contract(),
-        "edit_copy_header": EditCopy.header_contract(),
-    }

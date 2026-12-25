@@ -362,7 +362,7 @@ class TestRefusals:
         ]
         assert sorted(s["address"] for s in held) == ["m.py@b1", "m.py@b2"]
         block = tmp_path / "answers1_block-context.json"
-        block.write_text(json.dumps(held), encoding="utf-8")
+        block.write_text(json.dumps({"block-context": held}), encoding="utf-8")
         code, out = turn(
             tmp_path,
             monkeypatch,
@@ -401,6 +401,115 @@ class TestRefusals:
         # ! A bare path where `ROLE=PATH` is owed.
         code, _out = turn(tmp_path, monkeypatch, capsys, 1, str(tmp_path / "nope.json"))
         assert code == report.UNREADABLE
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            [{"address": "m.py@b1", "instruction": "hold", "reason": "mine"}],
+            {"address": "m.py@b1", "instruction": "hold", "reason": "mine"},
+            {"function-context": []},
+        ],
+        ids=("bare-list", "lone-object", "wrong-role"),
+    )
+    def test_non_strict_answer_envelope_is_refused(
+        self, tmp_path, monkeypatch, capsys, body
+    ):
+        deal(tmp_path, monkeypatch, capsys, contested("m.py@b1"))
+        bad = tmp_path / "bad.json"
+        bad.write_text(json.dumps(body), encoding="utf-8")
+        code, out = turn(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            1,
+            f"block-context={bad}",
+            answer(
+                tmp_path,
+                1,
+                "function-context",
+                "m.py@b1",
+                instruction="hold",
+                reason="mine",
+            ),
+        )
+        assert code == report.BROKEN, out
+        assert "block-context" in out
+        assert "unanswered" not in out
+        assert not (tmp_path / "proof1.json").exists()
+
+    def test_repeated_answers_for_one_role_join_and_refuse_overlap(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        texts = {"m.py@b1": BASE, "m.py@b2": "# four\n# five\n# six\n"}
+        by_role = merged(
+            contested("m.py@b1"),
+            contested("m.py@b2", "five", "# four\n# FIVE\n# six\n", "# four\n# 5\n"),
+        )
+        assert deal(tmp_path, monkeypatch, capsys, by_role, texts) == 4
+        batch = json.loads((tmp_path / "batch1.json").read_text(encoding="utf-8"))
+        slots = {s["address"]: s for s in batch["block-context"]}
+        a1 = tmp_path / "b1.json"
+        a2 = tmp_path / "b2.json"
+        a1.write_text(
+            json.dumps(
+                {
+                    "block-context": [
+                        {**slots["m.py@b1"], "instruction": "hold", "reason": "mine"}
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        a2.write_text(
+            json.dumps(
+                {
+                    "block-context": [
+                        {**slots["m.py@b2"], "instruction": "hold", "reason": "mine"}
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        func_all = tmp_path / "func.json"
+        func_all.write_text(
+            json.dumps(
+                {
+                    "function-context": [
+                        {**s, "instruction": "hold", "reason": "mine"}
+                        for s in batch["function-context"]
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, out = turn(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            1,
+            f"block-context={a1}",
+            f"block-context={a2}",
+            f"function-context={func_all}",
+        )
+        assert code == report.ESCALATIONS, out
+        assert (tmp_path / "proof1.json").exists()
+
+        # Overlapping slot key across two files for the same role is refused.
+        dup = tmp_path / "dup.json"
+        dup.write_text(a1.read_text(encoding="utf-8"), encoding="utf-8")
+        (tmp_path / "proof1.json").unlink()
+        code, out = turn(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            1,
+            f"block-context={a1}",
+            f"block-context={dup}",
+            f"function-context={func_all}",
+        )
+        assert code == report.BROKEN, out
+        assert "m.py@b1" in out
+        assert not (tmp_path / "proof1.json").exists()
 
 
 class TestAHumanQuestion:

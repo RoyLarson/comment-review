@@ -1,6 +1,5 @@
 """The `distribute` command: its argument parsing and its exit code.
 
-    comment_review distribute --shape
     comment_review distribute --seed --binder B.json --role block-context --out F.json
 
 The work is `flows.distribute` and `desk.marks`; this is only the console face
@@ -21,26 +20,20 @@ from comment_review.flows.distribute import (
     ROLES,
     IncompatibleBinder,
     admit_binder,
-    allowed,
     seed,
 )
-from comment_review.flows.proof_io import format_json, load_binder, save_json
+from comment_review.flows.proof_io import load_binder, save_json
 
 
 def main() -> int:
-    """Publish the shape, or seed one `edit_copy`.
+    """Seed one `edit_copy`.
 
     Returns:
-        0 when the shape printed or the copy was written; 2 when a required
-        flag is missing, no mode was given, or the binder could not be read or
-        was refused.
+        0 when the copy was written; 2 when a required flag is missing, no mode
+        was given, or the binder could not be read or was refused.
     """
     ap = argparse.ArgumentParser(description=__doc__)
-    mode = ap.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--shape", action="store_true", help="print what a mark may carry, as JSON"
-    )
-    mode.add_argument("--seed", action="store_true", help="write a fillable edit_copy")
+    ap.add_argument("--seed", action="store_true", help="write a fillable edit_copy")
     ap.add_argument("--binder", help="the binder to seed from (--seed only)")
     # `choices=` takes the string values, not the `Role` members themselves:
     # argparse's "invalid choice" message reprs each choice, and a `StrEnum`
@@ -53,10 +46,6 @@ def main() -> int:
     )
     ap.add_argument("--out", help="the file to write (--seed only)")
     args = ap.parse_args()
-
-    if args.shape:
-        print(format_json(allowed()))
-        return 0
 
     if args.seed:
         # ! Every one is required together: an edit_copy with no role cannot be

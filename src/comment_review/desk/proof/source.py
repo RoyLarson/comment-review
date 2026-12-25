@@ -24,11 +24,6 @@ class Source(TypedDict):
     ran: NotRequired[str]
 
 
-def contract() -> dict[str, list[str]]:
-    """The required and optional source keys published to a role."""
-    return {"required": list(REQUIRED), "optional": list(OPTIONAL)}
-
-
 def entry_problems(
     where: str, source: object, *, completing: bool = False
 ) -> list[str]:
