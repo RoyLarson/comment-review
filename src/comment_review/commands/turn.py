@@ -39,12 +39,12 @@ from comment_review.commands.report import (
     human_answers,
     print_report,
     refused,
+    save_next_batch,
 )
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
     load_value,
-    save_batch,
     save_proof,
 )
 
@@ -129,14 +129,6 @@ def main() -> int:
         f"{args.proof_out}: the master proof after turn {turn} --"
         f" {counted(result.proof.places)}"
     )
-    # Nothing carried forward is no batch rather than an empty one, as
-    # `collate` has it: a file holding `{}` would be handed to roles as a turn
-    # with nothing in it.
-    if args.batch_out and result.batch:
-        save_batch(Path(args.batch_out), result.batch)
-        sizes = ", ".join(
-            f"{role} {len(slots)}" for role, slots in sorted(result.batch.items())
-        )
-        print(f"{args.batch_out}: turn {turn + 1}'s batch -- {sizes}")
+    save_next_batch(args.batch_out, result.batch, turn + 1)
 
     return code_for(out)

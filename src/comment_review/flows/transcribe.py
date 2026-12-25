@@ -50,6 +50,7 @@ would put a middle type in `docket/docket.py`, which imports only the leaves
 `constants` and `reading`.
 """
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -106,19 +107,25 @@ class CannotApprove(CannotTranscribe):
     """
 
 
+def cue_order_key(address: str, order: Mapping[str, int]) -> tuple[int, str]:
+    """Cue position from `order`, sorting unknown cues after known ones."""
+    cue = cue_of(address).cue
+    return (order.get(cue, len(order)), address)
+
+
 def _touched_by_page(copy: EditCopy) -> dict[str, list[str]]:
     """The flattened page name -> every address this copy's marks write there.
 
     Sorted within a page, so two runs over one copy name them in one order.
     Where a mark writes is its row's answer (`desk.marks.table.Row.places`).
     """
-    out: dict[str, list[str]] = {}
+    out: dict[str, set[str]] = {}
     for sheet in copy.sheets:
         for mark in sheet.marks:
             for address, _touch in INSTRUCTIONS[mark.instruction].places(mark):
                 name = cue_of(address).path
-                if name and address not in out.setdefault(name, []):
-                    out[name].append(address)
+                if name:
+                    out.setdefault(name, set()).add(address)
     return {name: sorted(addresses) for name, addresses in out.items()}
 
 
@@ -208,14 +215,8 @@ def _schedules_of(
         # Set in the page's own place order. A cue the page does not carry
         # sorts last rather than raising: the write end is what refuses it,
         # by name, and a console face here would hand over a traceback.
-        order = list(page.cues.places)
-        here.sort(
-            key=lambda place: (
-                order.index(cue_of(place.address).cue)
-                if cue_of(place.address).cue in order
-                else len(order)
-            )
-        )
+        order = {cue: i for i, cue in enumerate(page.cues.places)}
+        here.sort(key=lambda place: cue_order_key(place.address, order)[0])
         schedules.append(
             Schedule(
                 path=rel,

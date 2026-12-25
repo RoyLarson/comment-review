@@ -230,6 +230,8 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
     # this set, and `_discard` removes nothing that is not in it.
     created: set[Path] = set()
     drafted_targets: set[Path] = set()
+    seen_folded: set[str] = set()
+    seen_ids: set[tuple[int, int]] = set()
 
     # !! NOTHING RESOLVES A PATH HERE ANY MORE. The flat docket keyed by the
     # FLATTENED path an address carries -- `pkg:a:util.py` -- so `run` read the
@@ -244,6 +246,8 @@ def run(docket: Docket, repo: Path, into: Path) -> tuple[list[Drafted], list[Ref
                 into,
                 created,
                 drafted_targets,
+                seen_folded,
+                seen_ids,
             )
         except Exception:
             # !! THE CLEANUP COVERS AN EXCEPTION, NOT ONLY A REFUSAL. Measured
@@ -297,7 +301,8 @@ def _doing(one: Alteration) -> str:
     """What one alteration would do to its place, in a few words."""
     if one.text is None:
         return "a delete"
-    first = one.text.splitlines()[0] if one.text else ""
+    lines = constants.text_lines(one.text) if one.text else []
+    first = lines[0] if lines else ""
     return f"text {first[:60]!r}"
 
 
@@ -349,9 +354,32 @@ def _discard(draft: Path, created: set[Path]) -> None:
         parent = parent.parent
 
 
-def _already_drafted(target: Path, drafted_targets: set[Path]) -> bool:
+def _file_id(path: Path) -> tuple[int, int] | None:
+    """Return `(st_dev, st_ino)` for an existing `path` when `st_ino` is nonzero."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if st.st_ino else None
+
+
+def _already_drafted(
+    target: Path,
+    drafted_targets: set[Path],
+    seen_folded: set[str] | None = None,
+    seen_ids: set[tuple[int, int]] | None = None,
+) -> bool:
     """Whether this resolved target was already drafted in this run."""
     folded_target = str(target).casefold()
+    if seen_folded is not None and seen_ids is not None:
+        if folded_target in seen_folded:
+            return True
+        target_id = _file_id(target)
+        if target_id is not None:
+            return target_id in seen_ids
+        return target.exists() and any(
+            prev.exists() and target.samefile(prev) for prev in drafted_targets
+        )
     for prev in drafted_targets:
         if str(prev).casefold() == folded_target:
             return True
@@ -366,6 +394,8 @@ def _one(
     into: Path,
     created: set[Path],
     drafted_targets: set[Path] | None = None,
+    seen_folded: set[str] | None = None,
+    seen_ids: set[tuple[int, int]] | None = None,
 ) -> tuple[Drafted | None, Refusal | None]:
     """One page through every step, or the first step that refused."""
     rel, recorded = schedule.path, schedule.sha
@@ -472,7 +502,9 @@ def _one(
         return None, Refusal(
             "draft", rel, "would be written outside the draft directory"
         )
-    if drafted_targets is not None and _already_drafted(target, drafted_targets):
+    if drafted_targets is not None and _already_drafted(
+        target, drafted_targets, seen_folded, seen_ids
+    ):
         return None, Refusal(
             "draft", rel, "this target was already drafted in this run"
         )
@@ -536,6 +568,12 @@ def _one(
         return None, unproven
     if drafted_targets is not None:
         drafted_targets.add(target)
+        if seen_folded is not None:
+            seen_folded.add(str(target).casefold())
+        if seen_ids is not None:
+            target_id = _file_id(target)
+            if target_id is not None:
+                seen_ids.add(target_id)
     cues = (cue_of(was.address).cue for was, _ in approved)
     documented = tuple(
         sorted(c for c in cues if Series.of(c) is Series.DECLARED or c == f"{COVERS}0")

@@ -85,14 +85,16 @@ from comment_review.flows.jacket import (
     Closed,
     Jacket,
     StageEntry,
+    exclude_paths,
     load_jacket,
     manuscript_deleted,
     resolved_path,
+    run_exclusion,
     save_jacket,
     snapshot_manuscript,
     stored_path,
 )
-from comment_review.flows.proof_io import load_proof
+from comment_review.flows.proof_io import decode_proof
 from comment_review.flows.proof_setter import Refusal
 from comment_review.flows.transcribe import (
     CannotAdmit,
@@ -101,7 +103,6 @@ from comment_review.flows.transcribe import (
     docket_of_proof,
     unclosed,
 )
-from comment_review.machine.digests import sha256_hex
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
     git_ls_files,
@@ -109,6 +110,7 @@ from comment_review.machine.repo import (
     git_worktree_add,
     git_worktree_remove,
     remove_tree,
+    sha256_hex,
     walk_files,
     write_raw,
 )
@@ -206,19 +208,17 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if name in jacket.stages:
         raise _Refused([f"stage {name!r} has already opened"])
     chain = _chain(rows, stage)
-    closed = {one.name: _closed(jacket, one.name) for one in chain}
-    waiting = [earlier for earlier, proof in closed.items() if proof is None]
-    if waiting:
-        raise _Refused(
-            [
+    proofs = [
+        proof
+        for _, proof in _load_closed(
+            jacket_file,
+            jacket,
+            [one.name for one in chain],
+            lambda waiting: (
                 f"stage {name!r} reads after {', '.join(waiting)}, which has not"
                 " closed -- close each earlier stage first"
-            ]
+            ),
         )
-    proofs = [
-        _closed_proof(jacket_file, earlier, proof)
-        for earlier, proof in closed.items()
-        if proof is not None
     ]
     run_dir = jacket_file.parent.resolve()
     if not (run_dir / MANUSCRIPT).exists():
@@ -244,18 +244,36 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
         raise
 
 
+def _load_closed(
+    jacket_file: Path,
+    jacket: Jacket,
+    names: list[str],
+    waiting_message: Callable[[list[str]], str],
+) -> list[tuple[str, MasterProof]]:
+    """Load each stage's closed proof in `names` order, or refuse any still open."""
+    closed = {one: _closed(jacket, one) for one in names}
+    waiting = [one for one, proof in closed.items() if proof is None]
+    if waiting:
+        raise _Refused([waiting_message(waiting)])
+    return [
+        (one, _closed_proof(jacket_file, one, proof))
+        for one, proof in closed.items()
+        if proof is not None
+    ]
+
+
 def _closed_proof(jacket_file: Path, name: str, closed: Closed) -> MasterProof:
     """Stage `name`'s closed proof, refused where its bytes changed since it closed."""
     path = resolved_path(closed.proof, jacket_file)
     try:
-        sha = sha256_hex(path.read_bytes())
+        raw = path.read_bytes()
     except OSError as err:
         raise UnreadableInput([f"stage {name!r}'s closed proof {path}: {err}"]) from err
-    if sha != closed.sha256:
+    if sha256_hex(raw) != closed.sha256:
         raise _Refused(
             [f"stage {name!r}'s closed proof {path} changed since it closed"]
         )
-    proof, problems = load_proof(path)
+    proof, problems = decode_proof(path, raw)
     if proof is None:
         raise UnreadableInput(problems)
     return proof
@@ -317,9 +335,7 @@ def _checkout_files(root: Path, *, exclude: Path | None = None) -> set[str] | No
         rel for rel in untracked if not EXCLUDED_DIRS.intersection(Path(rel).parts)
     )
     if exclude is not None:
-        rels = {
-            rel for rel in rels if not (root / rel).resolve().is_relative_to(exclude)
-        }
+        rels = exclude_paths(rels, root, exclude)
     return rels
 
 
@@ -328,10 +344,7 @@ def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
     repo_resolved = repo.resolve()
     tree_resolved = tree.resolve()
     run_resolved = run_dir.resolve()
-    within_repo = run_resolved != repo_resolved and run_resolved.is_relative_to(
-        repo_resolved
-    )
-    exclude = run_resolved if within_repo else None
+    exclude = run_exclusion(repo_resolved, run_resolved)
     expected = _checkout_files(tree_resolved)
     actual = _checkout_files(repo_resolved, exclude=exclude)
     if expected is None or actual is None:
@@ -344,11 +357,7 @@ def _verify_checkout_unchanged(repo: Path, tree: Path, run_dir: Path) -> None:
             path.relative_to(manuscript).as_posix() for path in walk_files(manuscript)
         )
     if exclude is not None:
-        expected = {
-            rel
-            for rel in expected
-            if not (repo_resolved / rel).resolve().is_relative_to(exclude)
-        }
+        expected = exclude_paths(expected, repo_resolved, exclude)
     problems: list[str] = []
     for rel in sorted(expected | actual):
         was_path = tree_resolved / rel
@@ -509,7 +518,7 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
             left.append(f"{path} ({err})")
     for folder in folders:
         try:
-            shutil.rmtree(folder)
+            remove_tree(folder)
         except FileNotFoundError:
             pass
         except OSError as err:
@@ -557,7 +566,11 @@ def _close(jacket_file: Path, name: str, proof_path: Path) -> None:
         raise _Refused([f"stage {name!r} has not opened"])
     if entry.closed is not None:
         raise _Refused([f"stage {name!r} has already closed"])
-    proof, problems = load_proof(proof_path)
+    try:
+        raw = proof_path.read_bytes()
+    except exceptions.READ_ERRORS as err:
+        raise UnreadableInput([f"cannot read {proof_path}: {err}"]) from err
+    proof, problems = decode_proof(proof_path, raw)
     if proof is None:
         raise UnreadableInput(problems)
     if proof.stage != name:
@@ -577,10 +590,7 @@ def _close(jacket_file: Path, name: str, proof_path: Path) -> None:
             ]
         )
     try:
-        closed = Closed(
-            stored_path(proof_path, jacket_file),
-            sha256_hex(proof_path.read_bytes()),
-        )
+        closed = Closed(stored_path(proof_path, jacket_file), sha256_hex(raw))
         save_jacket(
             jacket_file,
             replace(
@@ -650,20 +660,15 @@ def closed_proofs(
 
 def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, MasterProof]]:
     rows, _ = read(jacket.topology)
-    closed = {row.name: _closed(jacket, row.name) for row in rows}
-    waiting = [name for name, proof in closed.items() if proof is None]
-    if waiting:
-        raise _Refused(
-            [
-                f"stage {', '.join(waiting)} has not closed -- every stage of the"
-                " topology closes before the run is set"
-            ]
-        )
-    return [
-        (name, _closed_proof(jacket_file, name, proof))
-        for name, proof in closed.items()
-        if proof is not None
-    ]
+    return _load_closed(
+        jacket_file,
+        jacket,
+        [row.name for row in rows],
+        lambda waiting: (
+            f"stage {', '.join(waiting)} has not closed -- every stage of the"
+            " topology closes before the run is set"
+        ),
+    )
 
 
 def _replay(

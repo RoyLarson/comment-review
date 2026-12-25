@@ -269,6 +269,18 @@ def check_retired() -> int:
     fixtures after the format they exercise; neither is handed to an agent, and
     rewriting the record is how a record stops being one.
     """
+    compiled = [
+        (
+            word,
+            instead,
+            # ! NOT `\w`: `_` is a word character, and a retired noun inside an
+            # identifier -- `block_problem` -- is the retired noun. A hyphen
+            # still bounds a word, so `block-context`, a role name, is one.
+            re.compile(rf"(?<![A-Za-z0-9-]){word}(?![A-Za-z0-9-])", re.I),
+        )
+        for word, instead in RETIRED.items()
+    ]
+    exemptions = (*MENTION, *NOT_THE_TERM)
     bad = 0
     for path in sorted((REPO / "src").rglob("*")):
         if not path.is_file() or path.suffix not in (".md", ".py", ".toml"):
@@ -276,15 +288,11 @@ def check_retired() -> int:
         text = path.read_text(encoding="utf-8")
         if NOQA in text:
             continue
-        for word, instead in RETIRED.items():
-            hay = text
-            for allowed in (*MENTION, *NOT_THE_TERM):
-                hay = hay.replace(allowed, "")
-            # ! NOT `\w`: `_` is a word character, and a retired noun inside an
-            # identifier -- `block_problem` -- is the retired noun. A hyphen
-            # still bounds a word, so `block-context`, a role name, is one.
-            pattern = rf"(?<![A-Za-z0-9-]){word}(?![A-Za-z0-9-])"
-            hits = len(re.findall(pattern, hay, re.I))
+        hay = text
+        for allowed in exemptions:
+            hay = hay.replace(allowed, "")
+        for word, instead, pattern in compiled:
+            hits = len(pattern.findall(hay))
             if hits:
                 rel = path.relative_to(REPO).as_posix()
                 print(f"{rel}  RETIRED  {hits}x {word!r} -- say {instead!r}")

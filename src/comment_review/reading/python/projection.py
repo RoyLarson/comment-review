@@ -244,18 +244,20 @@ def _code(read: PythonRead) -> dict[int, str]:
     sections = read.source.sections
     code: dict[int, str] = {}
     offset = 0
+    cursor = 0
+    section_count = len(sections)
     for number, line in enumerate(constants.text_lines(text), 1):
         end = offset + len(line)
-        spans = [
-            section.span
-            for section in sections
-            if section.span.start < end and offset < section.span.end
-        ]
+        while cursor < section_count and sections[cursor].span.end <= offset:
+            cursor += 1
         chunks = []
         boundary = offset
-        for span in spans:
+        at = cursor
+        while at < section_count and sections[at].span.start < end:
+            span = sections[at].span
             chunks.append(text[boundary : max(boundary, span.start)])
             boundary = min(end, span.end)
+            at += 1
         chunks.append(text[boundary:end])
         anchor = "".join(chunks).rstrip()
         if anchor.strip(" \t\f" + constants.BYTE_ORDER_MARK):

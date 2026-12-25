@@ -24,7 +24,6 @@ place at most once, and nothing downstream needs extra identity to tell shards
 apart.
 """
 
-import json
 from dataclasses import replace
 from fnmatch import fnmatch
 from pathlib import Path
@@ -33,7 +32,7 @@ from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page, RedactedPage
 from comment_review.desk.stages import Dispatch, Role, Stage
 from comment_review.flows.distribute import admit_binder, assigned_binder, seed
-from comment_review.machine.repo import write_raw
+from comment_review.flows.proof_io import save_json
 
 
 class OverlappingShards(Exception):
@@ -109,9 +108,9 @@ def write_dealt(
     for dispatch, (received, copy) in zip(stage.dispatches, packets, strict=True):
         n = seen[dispatch.role] = seen.get(dispatch.role, 0) + 1
         where = out_dir / f"{stage.name}_{dispatch.role}_{n}.json"
-        write_raw(where, json.dumps(copy, indent=2))
+        save_json(where, copy)
         binder_path = received_binder_of(where)
-        write_raw(binder_path, json.dumps(received.serialize(), indent=2))
+        save_json(binder_path, received.serialize())
         places = sum(len(sheet["marks"]) for sheet in copy["sheets"])
         written.append(
             (
@@ -150,30 +149,26 @@ def _deal_arrivals(
     the shard holding the fewest total files and then dispatch order. Each
     shard's lists are restored to binder order once dealt.
     """
+    weights = [sum(len(p.paragraphs) for p in shard[1]) for shard in role_shards]
+    counts = [len(shard[1]) + len(shard[2]) for shard in role_shards]
+    order = range(len(role_shards))
     pages = sorted(
         (page for page in binder.pages if page.path in arrived),
         key=lambda page: (-len(page.paragraphs), page.path),
     )
     for page in pages:
-        _, matched, _ = min(
-            role_shards,
-            key=lambda shard: (
-                sum(len(p.paragraphs) for p in shard[1]),
-                len(shard[1]) + len(shard[2]),
-                shard[0],
-            ),
-        )
-        matched.append(page)
+        pos = min(order, key=lambda i: (weights[i], counts[i], role_shards[i][0]))
+        role_shards[pos][1].append(page)
+        weights[pos] += len(page.paragraphs)
+        counts[pos] += 1
     page_paths = {page.path for page in pages}
     arrived_freeform = sorted(
         path for path in freeform_dealt if path in arrived and path not in page_paths
     )
     for path in arrived_freeform:
-        _, _, freeform = min(
-            role_shards,
-            key=lambda shard: (len(shard[1]) + len(shard[2]), shard[0]),
-        )
-        freeform.append(path)
+        pos = min(order, key=lambda i: (counts[i], role_shards[i][0]))
+        role_shards[pos][2].append(path)
+        counts[pos] += 1
     page_order = {id(page): i for i, page in enumerate(binder.pages)}
     freeform_order = {path: i for i, path in enumerate(freeform_dealt)}
     for _, matched, freeform in role_shards:

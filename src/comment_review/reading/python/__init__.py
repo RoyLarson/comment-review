@@ -7,9 +7,10 @@ directives into one `PythonRead`; `paragraphs_for` is re-exported from
 
 from comment_review.reading.definitions import LanguageDefinition
 from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.python.definition import validate_python
 from comment_review.reading.python.directives import directives_in
 from comment_review.reading.python.documentation import (
-    decode_documentation,
+    _decode_validated,
     documentation_in,
 )
 from comment_review.reading.python.line_breaks import broken_lines
@@ -42,9 +43,13 @@ def read_python(
         if isinstance(recognized, ReadFailure):
             return recognized
     scan, structure, expressions = recognized
+    if expressions:
+        failure = validate_python(definition)
+        if failure is not None:
+            return failure
     payloads = []
     for expression in expressions:
-        payload = decode_documentation(scan, expression, definition)
+        payload = _decode_validated(scan, expression, definition)
         if isinstance(payload, ReadFailure):
             return payload
         payloads.append(payload)

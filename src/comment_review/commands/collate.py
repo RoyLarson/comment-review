@@ -32,6 +32,7 @@ from comment_review.commands.report import (
     human_answers,
     print_report,
     refused,
+    save_next_batch,
 )
 from comment_review.desk import report as events
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -39,7 +40,6 @@ from comment_review.flows.bus import CopiesReturned, Result, handle
 from comment_review.flows.proof_io import (
     load_binder,
     load_copy,
-    save_batch,
     save_proof,
 )
 from comment_review.flows.stage import UnreadableInput, stage_of
@@ -184,13 +184,6 @@ def _reported(args: argparse.Namespace, out: list, result: Result | None) -> int
 
     save_proof(Path(args.proof_out), result.proof)
     print(f"{args.proof_out}: the master proof -- {counted(result.proof.places)}")
-    # ! NOTHING CARRIED FORWARD IS NO BATCH, NOT AN EMPTY ONE. A file holding
-    # `{}` would be handed to roles as a turn with nothing in it.
-    if args.batch_out and result.batch:
-        save_batch(Path(args.batch_out), result.batch)
-        sizes = ", ".join(
-            f"{role} {len(slots)}" for role, slots in sorted(result.batch.items())
-        )
-        print(f"{args.batch_out}: turn 1's batch -- {sizes}")
+    save_next_batch(args.batch_out, result.batch, 1)
 
     return code_for(out)

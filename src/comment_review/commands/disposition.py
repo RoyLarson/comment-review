@@ -84,16 +84,13 @@ def main() -> int:
     # table's: a list of objects is what the flag promises, and what each
     # object owes is its ruling type's own read, which the fold
     # reports.
-    rows: list = (
-        [r for r in rulings if isinstance(r, dict)] if isinstance(rulings, list) else []
-    )
-    if not isinstance(rulings, list) or len(rows) != len(rulings):
+    if not isinstance(rulings, list) or not all(isinstance(r, dict) for r in rulings):
         return refused([f"{args.dispositions}: the dispositions are a list of objects"])
     human, why = human_answers(args.human)
     if why:
         return refused(why)
 
-    out, result = handle(DispositionsWritten(proof, rows, human))
+    out, result = handle(DispositionsWritten(proof, rulings, human))
     print_report(out)
     if result is None:
         return code_for(out)

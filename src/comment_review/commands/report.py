@@ -12,7 +12,10 @@ first three. What each code means for one command is in that command's
 Not a command: `__main__.Command` does not name it.
 """
 
+import io
 import sys
+from collections.abc import Callable
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import TextIO
 
@@ -23,6 +26,7 @@ from comment_review.desk.proof.move import Placement
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, DECIDED, State
 from comment_review.flows.human import HumanAnswer, read_answers
+from comment_review.flows.proof_io import save_batch
 
 #: Exit codes.
 OK = 0
@@ -41,7 +45,7 @@ NOT_RETURNED = 6
 def _safe_print(line: str, *, file: TextIO | None = None) -> None:
     """Print `line`, escaping unpaired UTF-16 surrogates so encoding cannot fail."""
     if constants.holds_surrogate(line):
-        line = line.encode("utf-8", "backslashreplace").decode("utf-8")
+        line = constants.escape_surrogates(line)
     print(line, file=file)
 
 
@@ -50,6 +54,32 @@ def refused(why: list[str]) -> int:
     for line in why:
         _safe_print(line, file=sys.stderr)
     return UNREADABLE
+
+
+def run_with_out(out_path: str | None, fn: Callable[[], int]) -> int:
+    """Run `fn`, writing its stdout to `out_path` only when it exits 0."""
+    if not out_path:
+        return fn()
+    printed = io.StringIO()
+    with redirect_stdout(printed):
+        code = fn()
+    if code == 0:
+        Path(out_path).write_text(printed.getvalue(), encoding="utf-8", newline="")
+    return code
+
+
+def save_next_batch(
+    out_path: str | None, batch: dict[str, list[dict]] | None, next_turn: int
+) -> None:
+    """Write `batch` when `out_path` is set and `batch` is non-empty, then report."""
+    # Nothing carried forward is no batch rather than an empty one: a file
+    # holding `{}` would be handed to roles as a turn with nothing in it.
+    if out_path and batch:
+        save_batch(Path(out_path), batch)
+        sizes = ", ".join(
+            f"{role} {len(slots)}" for role, slots in sorted(batch.items())
+        )
+        print(f"{out_path}: turn {next_turn}'s batch -- {sizes}")
 
 
 def human_answers(path: str | None) -> tuple[tuple[HumanAnswer, ...], list[str]]:

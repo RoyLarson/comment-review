@@ -22,15 +22,11 @@ placement, length -- and every change to what a sentence claims carries the line
 that settles it.
 
 A helper program does the mechanical work. `<skill>` is the directory holding this file;
-take it from the absolute path you were given. `<python>` is the resolved path of the Python
-3.11 or newer executable chosen once at stage 1, so every stage and every dispatched agent runs
-the same interpreter. Every command runs through `"<python>"` and
-`"<skill>/scripts/comment-review.py"`, and `--help` after a command's name gives its flags.
-Give each run its own `<run-dir>` outside the checkout on the checkout's own drive and
-filesystem -- for example, a unique temporary directory beside the checkout's parent directory
-rather than a system temporary directory on another drive -- since `proof` refuses an `--out`
-inside the repo and relative paths in `<run-dir>/jacket.json` share an anchor with the
-repository. Write every file with the command's output flag.
+take it from the absolute path you were given. `<python>` is the Python 3.11 or newer
+executable resolved once at stage 1 (see **Run setup** below). Every command runs through
+`"<python>"` and `"<skill>/scripts/comment-review.py"`, and `--help` after a command's name
+gives its flags. `<run-dir>` is the run's directory outside the checkout on the same drive
+and filesystem (see **Run setup** below); write every file with the command's output flag.
 `<run-dir>/jacket.json` is the jacket, the run's record; only the commands write it.
 `<stage-root>` is the stage's tree, the root `stage open` prints: the repo root for stage `4a`,
 and `<run-dir>/root<stage>` for each later stage, holding the manuscript with every earlier
@@ -118,7 +114,9 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
   immediately if none is 3.11 or newer. Pass `PYTHON` (`<python>`) in every dispatched agent's
   packet so every stage runs the same interpreter. Create `<run-dir>` outside the checkout on the
   checkout's own drive and filesystem (for example, a unique sibling temporary directory next to
-  the checkout's parent directory rather than a system temporary directory on another drive).
+  the checkout's parent directory rather than a system temporary directory on another drive),
+  since `proof` refuses an `--out` inside the repo and relative paths in `<run-dir>/jacket.json`
+  share an anchor with the repository.
 
 1. **Pre-edit ref.** Record the commit `git stash create` prints, or `HEAD` when it prints
    nothing, as it does when no tracked file has an uncommitted change. Stage 2's topology and

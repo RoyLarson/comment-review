@@ -1,10 +1,9 @@
 from importlib import import_module
-from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from helpers import rust_definition as load_rust_definition
 
-from comment_review.reading.definitions import LanguageDefinition, decode_definition
 from comment_review.reading.diagnostics import (
     DetachedDocumentation,
     ReadDiagnostic,
@@ -246,14 +245,7 @@ def test_records_read_protected_span_must_be_a_directive_region():
 
 @pytest.fixture
 def rust_definition():
-    text = (
-        files("comment_review")
-        .joinpath("references/languages/rust.toml")
-        .read_text(encoding="utf-8")
-    )
-    definition = decode_definition(text)
-    assert isinstance(definition, LanguageDefinition)
-    return definition
+    return load_rust_definition()
 
 
 def scan(text, definition):

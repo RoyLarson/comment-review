@@ -34,7 +34,6 @@ modifies. `pull` is what stage 7a reads, and its own `into.mkdir` requires
 """
 
 import argparse
-import json
 from pathlib import Path
 
 from comment_review import exceptions
@@ -42,9 +41,10 @@ from comment_review.commands import report
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.docket.docket import Docket
 from comment_review.flows import proof_views, revise, transcribe
+from comment_review.flows.proof_io import save_json
 from comment_review.flows.stage import UnreadableInput, replay
 from comment_review.machine.json_object import object_of
-from comment_review.machine.repo import remove_tree, undraftable, write_raw
+from comment_review.machine.repo import remove_tree, undraftable
 
 
 def main() -> int:
@@ -280,7 +280,7 @@ def main() -> int:
     if out is None:
         assert docket_out is not None
         try:
-            write_raw(docket_out, json.dumps(held.serialize(), indent=2))
+            save_json(docket_out, held.serialize())
         except exceptions.READ_ERRORS as e:
             print(f"CANNOT WRITE ({type(e).__name__}) -- nothing written")
             return 2

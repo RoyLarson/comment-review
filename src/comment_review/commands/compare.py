@@ -85,16 +85,11 @@ def main(argv: list[str] | None = None) -> int:
         context = context_for(original / rel)
         before_source = source_of(original / rel)
         after_source = source_of(revise / rel)
-        if isinstance(before_source, ReadFailure) or isinstance(
-            after_source, ReadFailure
-        ):
-            failure = (
-                before_source
-                if isinstance(before_source, ReadFailure)
-                else after_source
-            )
-            assert isinstance(failure, ReadFailure)
-            skipped.append(format_failure(failure, path=rel))
+        if isinstance(before_source, ReadFailure):
+            skipped.append(format_failure(before_source, path=rel))
+            continue
+        if isinstance(after_source, ReadFailure):
+            skipped.append(format_failure(after_source, path=rel))
             continue
         if isinstance(context, ReadFailure):
             before_page = after_page = context
@@ -102,18 +97,26 @@ def main(argv: list[str] | None = None) -> int:
             before_page = page_of(
                 original / rel, rel=rel, source=before_source, reading_context=context
             )
-            after_page = page_of(
-                revise / rel, rel=rel, source=after_source, reading_context=context
+            after_page = (
+                before_page
+                if before_source.text == after_source.text
+                else page_of(
+                    revise / rel,
+                    rel=rel,
+                    source=after_source,
+                    reading_context=context,
+                )
             )
         if before_source.text != after_source.text:
             _write_diff("".join(unified(before_source.text, after_source.text, rel)))
-        if isinstance(before_page, ReadFailure) or isinstance(after_page, ReadFailure):
-            failure = (
-                before_page if isinstance(before_page, ReadFailure) else after_page
-            )
-            assert isinstance(failure, ReadFailure)
+        if isinstance(before_page, ReadFailure):
             skipped.append(
-                f"{format_failure(failure, path=rel)} (addresses not compared)"
+                f"{format_failure(before_page, path=rel)} (addresses not compared)"
+            )
+            continue
+        if isinstance(after_page, ReadFailure):
+            skipped.append(
+                f"{format_failure(after_page, path=rel)} (addresses not compared)"
             )
             continue
         if before_source.text == after_source.text:
@@ -168,9 +171,10 @@ def _every_page(root: Path) -> list[str]:
 
     What a caller naming no `paths` at all gets compared instead.
     """
+    resolved_root = root.resolve()
     rels = []
     for path in walk_files(root):
         if INSTALLED_REGISTRY.for_path(path) is None:
             continue
-        rels.append(path.resolve().relative_to(root.resolve()).as_posix())
+        rels.append(path.resolve().relative_to(resolved_root).as_posix())
     return sorted(rels)

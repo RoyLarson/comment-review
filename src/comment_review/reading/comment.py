@@ -526,16 +526,31 @@ def comment_form(
         found = grammar.scanner(raw_text)
         return _scanned_form(grammar, series, raw_text, anchor, found, newline=newline)
     value = grammar.definition
+    first_string: str | None = None
+    scanned = False
     if value is not None and grammar.in_literals and series is Series.DECLARED:
         # Imported here: `docstring` imports this module for `Comment` and `Fragment`.
-        from comment_review.reading.docstring import concatenated
+        from comment_review.reading.docstring import _concatenated_or_first
 
-        docstring = concatenated(raw_text, value, newline=newline)
+        docstring, first_string = _concatenated_or_first(
+            raw_text, value, newline=newline
+        )
+        scanned = True
         if docstring is not None:
             return docstring
     return Comment(
         raw_text,
-        (_comment_fragment(grammar, series, raw_text, anchor, newline=newline),),
+        (
+            _comment_fragment(
+                grammar,
+                series,
+                raw_text,
+                anchor,
+                newline=newline,
+                first_string=first_string,
+                scanned=scanned,
+            ),
+        ),
         _grammar=grammar,
         _series=series,
         _anchor=anchor,
@@ -630,6 +645,8 @@ def _comment_fragment(
     marks: tuple[str, str, int] | None = None,
     *,
     newline: str = "\n",
+    first_string: str | None = None,
+    scanned: bool = False,
 ) -> Fragment:
     """One comment's prose and markers.
 
@@ -670,9 +687,12 @@ def _comment_fragment(
         and series is Series.DECLARED
         and re.match(r"(?i)[rub]*(\"\"\"|'''|\"|')", raw_text.lstrip())
     ):
-        from comment_review.reading.docstring import first_literal
+        if scanned:
+            spelling = first_string
+        else:
+            from comment_review.reading.docstring import first_literal
 
-        spelling = first_literal(raw_text.lstrip(), definition)
+            spelling = first_literal(raw_text.lstrip(), definition)
         if spelling is not None:
             opening = re.match(r"(?i)[rub]*(\"\"\"|'''|\"|')", spelling)
             if opening is not None:

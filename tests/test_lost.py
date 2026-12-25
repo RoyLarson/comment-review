@@ -17,8 +17,7 @@ from comment_review.flows.jacket import (
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import save_proof
 from comment_review.flows.source import source_of
-from comment_review.machine.digests import sha256_hex
-from comment_review.machine.repo import Source
+from comment_review.machine.repo import Source, sha256_hex
 
 TOPOLOGY = (
     '[[stage]]\nname = "4a"\nkind = "editorial"\n'

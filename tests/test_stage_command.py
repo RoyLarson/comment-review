@@ -695,12 +695,14 @@ def _moved_into(tmp_path) -> str:
 
 
 def _drafts(tmp_path) -> dict[str, bytes]:
-    """Each draft `proof` wrote into `drafts`, by repo path; not the imprimatur."""
+    """Each draft `proof` wrote into `drafts`, by repo path; not sidecars."""
     drafts = tmp_path / "drafts"
     return {
         path.relative_to(drafts).as_posix(): path.read_bytes()
         for path in drafts.rglob("*")
-        if path.is_file() and path != drafts / imprimatur.NAME
+        if path.is_file()
+        and path != drafts / imprimatur.NAME
+        and path.suffix not in {".diff", ".diff3"}
     }
 
 

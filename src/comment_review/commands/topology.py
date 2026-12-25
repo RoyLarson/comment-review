@@ -37,6 +37,7 @@ import sys
 from pathlib import Path
 
 from comment_review import exceptions
+from comment_review.commands.report import refused
 from comment_review.desk.topology import read
 from comment_review.flows.jacket import JACKET_FILE, put_topology
 from comment_review.flows.proof_io import load_binder
@@ -113,9 +114,7 @@ def main() -> int:
 
     binder, problems = load_binder(Path(args.binder))
     if binder is None:
-        for line in problems:
-            print(line, file=sys.stderr)
-        return 2
+        return refused(problems)
 
     if args.build:
         if not (args.out or args.run) or not args.stage:
@@ -148,13 +147,11 @@ def main() -> int:
     if misfits:
         return 1
     if args.build and args.run:
-        refused = put_topology(
+        problems = put_topology(
             Path(args.run), text, args.ref, tuple(args.paths), Path(args.repo)
         )
-        if refused:
-            for line in refused:
-                print(line, file=sys.stderr)
-            return 2
+        if problems:
+            return refused(problems)
     if args.build and args.out:
         Path(args.out).write_text(text, encoding="utf-8", newline="")
     print(f"{target} fits {args.binder}: {len(stages)} stages")

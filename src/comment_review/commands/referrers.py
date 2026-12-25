@@ -12,12 +12,11 @@ read, and stays outside what an instruction may target.
 """
 
 import argparse
-import io
 from collections import defaultdict
-from contextlib import redirect_stdout
 from pathlib import Path
 
 from comment_review import exceptions
+from comment_review.commands.report import run_with_out
 from comment_review.concordance.referrers import tokens_for
 from comment_review.constants import without_mark
 from comment_review.flows.referrers import files_naming
@@ -39,14 +38,7 @@ def main() -> int:
     # and the REFERENCE ONLY list is what stage 3 keeps -- so the only route to
     # holding it was unrunnable in the session type the skill is written for.
     # Written only on exit 0, so a refusal leaves no file for a later stage.
-    if args.out:
-        printed = io.StringIO()
-        with redirect_stdout(printed):
-            code = _report(args)
-        if code == 0:
-            Path(args.out).write_text(printed.getvalue(), encoding="utf-8", newline="")
-        return code
-    return _report(args)
+    return run_with_out(args.out, lambda: _report(args))
 
 
 def _report(args: argparse.Namespace) -> int:

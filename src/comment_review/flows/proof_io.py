@@ -3,9 +3,11 @@
     load_binder(path) -> (Binder | None, problems)
     load_copy(path)   -> (the edit_copy wire dict, problems)
     load_proof(path)  -> (MasterProof | None, problems)
+    decode_proof(path, raw) -> (MasterProof | None, problems)
     load_batch(path)  -> (role -> slots, problems)
     load_value(path)  -> (any JSON value, problems)      a role's answers, the rulings
     load_text(path)   -> (the text | None, problems)     the jacket's text
+    save_json(path, data)   two-space JSON through `write_raw`, endings untouched
     save_proof(path, proof), save_batch(path, batch)
     save_wire(path, copy)   a role's copy mid-fill, every slot kept
 
@@ -93,6 +95,18 @@ def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
     return MasterProof.deserialize(str(path), loaded)
 
 
+def decode_proof(path: Path, raw: bytes) -> tuple[MasterProof | None, list[str]]:
+    """Decode raw UTF-8 bytes as a master proof at `path`, or return problems."""
+    try:
+        text = raw.decode("utf-8")
+    except exceptions.READ_ERRORS as err:
+        return None, [f"cannot read {path}: {err}"]
+    loaded, problem = object_of(text, "master_proof")
+    if problem:
+        return None, [f"{path} is {problem}"]
+    return MasterProof.deserialize(str(path), loaded)
+
+
 def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:
     """A turn's batch off disk -- role -> its slots, as the fold wrote them.
 
@@ -111,19 +125,19 @@ def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:
     return batch, []
 
 
-def _dump(path: Path, data: object) -> None:
+def save_json(path: Path, data: object) -> None:
     """The one dump: two-space JSON through `write_raw`, endings untouched."""
     write_raw(path, json.dumps(data, indent=2))
 
 
 def save_proof(path: Path, proof: MasterProof) -> None:
     """The proof as JSON at `path` -- the container's own `serialize`, dumped here."""
-    _dump(path, proof.serialize())
+    save_json(path, proof.serialize())
 
 
 def save_batch(path: Path, batch: dict[str, list[dict]]) -> None:
     """A turn's batch as JSON at `path` -- role -> slots, as the fold shaped them."""
-    _dump(path, batch)
+    save_json(path, batch)
 
 
 def save_wire(path: Path, copy: dict) -> None:
@@ -135,4 +149,4 @@ def save_wire(path: Path, copy: dict) -> None:
     `commands/mark.py` writes the dict `load_copy` returned, with one ruling placed on
     it or withdrawn from it.
     """
-    _dump(path, copy)
+    save_json(path, copy)

@@ -6,12 +6,11 @@ flow's page step, and so must not find it here.
 """
 
 import argparse
-import io
 import json
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 
+from comment_review.commands.report import run_with_out
 from comment_review.flows.gather import Gathering, gather, not_gathered
 from comment_review.reading.readers import supported_definitions
 
@@ -68,14 +67,7 @@ def main() -> int:
     # the worktree" -- and the JSON binder is what the stage-5 collator reads, so
     # the only documented route to it was unrunnable there.
     # Written only on exit 0, so a refusal leaves no file for a later stage.
-    if args.out:
-        printed = io.StringIO()
-        with redirect_stdout(printed):
-            code = _report(args)
-        if code == 0:
-            Path(args.out).write_text(printed.getvalue(), encoding="utf-8", newline="")
-        return code
-    return _report(args)
+    return run_with_out(args.out, lambda: _report(args))
 
 
 def _report(args: argparse.Namespace) -> int:

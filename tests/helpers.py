@@ -27,6 +27,7 @@ what drive them now.
 
 import json
 import subprocess
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -87,7 +88,8 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import load_proof
 from comment_review.flows.source import source_of
 from comment_review.flows.transcribe import CannotTranscribe, docket_of_proof
-from comment_review.machine.digests import sha256_hex
+from comment_review.machine.repo import sha256_hex
+from comment_review.reading.definitions import LanguageDefinition, decode_definition
 from comment_review.reading.diagnostics import ReadFailure
 
 #: `src/comment_review/desk/` -- the source `a_small_real_tree` copies from.
@@ -121,6 +123,18 @@ _PLACEHOLDER_SENTENCE = "the paragraph's own claim"
 #: coincidence and diverge silently if the anchor ever moved.
 #: `tests/gates/test_vocabulary.py` already imports it this way.
 REPO = ROOT
+
+
+def rust_definition() -> LanguageDefinition:
+    """Decode and return the shipped Rust language definition."""
+    text = (
+        files("comment_review")
+        .joinpath("references/languages/rust.toml")
+        .read_text(encoding="utf-8")
+    )
+    result = decode_definition(text)
+    assert isinstance(result, LanguageDefinition)
+    return result
 
 
 def pages_of(root: Path) -> list:

@@ -45,6 +45,7 @@ from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import (
+    EXCLUDED_DIRS,
     git_ls_files,
     relative_to,
     tracked_paths,
@@ -235,9 +236,18 @@ def _name_corpus(repo: Path, tracked: set[Path] | None) -> tuple[list[str], list
     root = repo.resolve()
     unread = [WALKED_TREE_ROW] if tracked is None else []
     unharvested: list[str] = []
-    for path in walk_files(root):
-        if tracked is not None and path.resolve() not in tracked:
-            continue
+    candidates = (
+        (
+            path
+            for path in sorted(tracked)
+            if path.is_file()
+            and path.is_relative_to(root)
+            and not EXCLUDED_DIRS.intersection(path.relative_to(root).parts)
+        )
+        if tracked is not None
+        else walk_files(root)
+    )
+    for path in candidates:
         rel = _repo_relative(path, root)
         gap = no_harvester(Path(rel))
         if gap is not None:

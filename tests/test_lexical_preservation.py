@@ -2,6 +2,7 @@ from dataclasses import replace
 from importlib.resources import files
 
 import pytest
+from helpers import rust_definition as load_rust_definition
 
 from comment_review.reading.definitions import LanguageDefinition, decode_definition
 from comment_review.reading.diagnostics import ReadFailure
@@ -494,14 +495,7 @@ def test_selected_multiline_doc_keeps_executable_suffix_indentation(
 
 @pytest.fixture(scope="module")
 def rust_definition():
-    text = (
-        files("comment_review")
-        .joinpath("references/languages/rust.toml")
-        .read_text(encoding="utf-8")
-    )
-    result = decode_definition(text)
-    assert isinstance(result, LanguageDefinition)
-    return result
+    return load_rust_definition()
 
 
 def rust_read(text: str, rust_definition: LanguageDefinition) -> RustRead:

@@ -41,7 +41,7 @@ def test_context_refusal_precedes_address_lookup(
     def forbidden(*args):
         pytest.fail("saved address consulted before context refusal")
 
-    monkeypatch.setattr(flow, "_slot_at", forbidden)
+    monkeypatch.setattr(flow, "_slots_at", forbidden)
     monkeypatch.setattr(flow, "_sheet_for", forbidden)
     if operation == "fill":
         placed, why = fill(copy, _a_correct(), root)

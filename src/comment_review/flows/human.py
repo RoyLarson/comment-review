@@ -23,7 +23,6 @@ affirmative answer. `corrections_in_answers` asks it of a turn's rewriting answe
 and `corrections_in_rulings` of the chief's recasts.
 """
 
-import hashlib
 import tomllib
 from typing import NamedTuple
 
@@ -34,6 +33,7 @@ from comment_review.desk.proof.answer import Answer, QueryAnswer, Rewrite
 from comment_review.desk.proof.disposition import CHIEF, Disposition, RecastRuling
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Amendment, QueryMark, Touch
+from comment_review.machine.repo import sha_of
 from comment_review.reading.addresser import COVERS, cue_of
 
 
@@ -91,8 +91,8 @@ def queries_in_copies(copies: list[EditCopy]) -> list[HumanQuery]:
 
 def _in_matter(address: str) -> bool:
     """Whether `address` names an `f` place, the file's own matter."""
-    cue = cue_of(address).cue
-    return bool(cue) and cue_of(address).series == COVERS
+    addr = cue_of(address)
+    return bool(addr.cue) and addr.series == COVERS
 
 
 def corrections_to_matter(
@@ -175,7 +175,7 @@ def corrections_in_rulings(
 
 def _approval(role: str, at: str, name: str, reason: str, text: str) -> HumanQuery:
     """The question that puts one change to the file's matter to the human."""
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    digest = sha_of(text)[:12]
     question = f"{_MATTER_PREFIX}{name} [{digest}]{_MATTER_CLAUSE}{reason}"
     return HumanQuery(role, at, question)
 
@@ -297,18 +297,10 @@ def read_answers(text: str, where: str) -> tuple[list[HumanAnswer], list[str]]:
 
 def _code_concern_answer(
     query: HumanQuery,
-    answers: list[HumanAnswer],
+    candidates: list[HumanAnswer],
     concern_questions: set[str],
-    non_concern_keys: set[tuple[str, str, str]],
 ) -> HumanAnswer | None:
     """The human's answer to a code concern at `query.at`, matched by place."""
-    candidates = [
-        one
-        for one in answers
-        if one.at == query.at
-        and not _is_matter_approval(one.question)
-        and (one.role, one.at, one.question) not in non_concern_keys
-    ]
     for one in candidates:
         if one.question == query.question:
             return one
@@ -345,6 +337,14 @@ def answered(
     for q in queries:
         if q.code_concern:
             concerns_at.setdefault(q.at, set()).add(q.question)
+    by_at: dict[str, list[HumanAnswer]] = {}
+    if concerns_at:
+        for one in answers:
+            if (
+                not _is_matter_approval(one.question)
+                and (one.role, one.at, one.question) not in non_concern_keys
+            ):
+                by_at.setdefault(one.at, []).append(one)
     out: list[tuple[HumanQuery, HumanAnswer | None]] = []
     for query in queries:
         exact = by.get((query.role, query.at, query.question))
@@ -356,9 +356,8 @@ def answered(
                     query,
                     _code_concern_answer(
                         query,
-                        answers,
+                        by_at.get(query.at, []),
                         concerns_at.get(query.at, set()),
-                        non_concern_keys,
                     ),
                 )
             )

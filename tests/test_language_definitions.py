@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from helpers import rust_definition as load_rust_definition
 
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
 
@@ -680,10 +681,7 @@ def test_python_definition_rejects_invalid_prefix_groups() -> None:
 
 
 def rust_definition() -> Any:
-    path = (
-        Path(__file__).parents[1] / "src/comment_review/references/languages/rust.toml"
-    )
-    return decode(path.read_text(encoding="utf-8"))
+    return load_rust_definition()
 
 
 def validate_rust_definition(value: Any) -> Any:

@@ -67,7 +67,6 @@ the same splitter `desk.collator.source_problems` will check the result with.
 """
 
 from collections.abc import Mapping
-from copy import deepcopy
 from pathlib import Path
 
 from comment_review import constants
@@ -97,12 +96,8 @@ from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
 
 
-def _slot_at(copy: dict, address: str) -> tuple[list | None, int]:
-    """The sheet's `marks` list holding `address`, and where on it, or `(None, -1)`.
-
-    The index is the last entry at that address, so a second ruling lands
-    after every earlier one.
-    """
+def _slots_at(copy: dict, address: str) -> tuple[list | None, list[int]]:
+    """The sheet's `marks` list holding `address`, and all matching indices."""
     for sheet in copy.get("sheets", []):
         if not isinstance(sheet, dict):
             continue
@@ -115,8 +110,8 @@ def _slot_at(copy: dict, address: str) -> tuple[list | None, int]:
             if isinstance(entry, dict) and entry.get("address") == address
         ]
         if hits:
-            return marks, hits[-1]
-    return None, -1
+            return marks, hits
+    return None, []
 
 
 def _sheet_for(copy: dict, address: str) -> tuple[list | None, str]:
@@ -407,7 +402,8 @@ def fill(
     instruction = Instruction(named)
     row = INSTRUCTIONS[instruction]
 
-    marks, at = _slot_at(copy, address)
+    marks, hits = _slots_at(copy, address)
+    at = hits[-1] if hits else -1
     if marks is None:
         marks, seeded, why = place_on_the_page([copy], address, root, imprints)
         if marks is None:
@@ -465,13 +461,19 @@ def fill(
     # against a place no address names has nothing to say.
     if root is None:
         return None, [f"{address}: no checkout to admit the ruling against"]
-    scratch = deepcopy(copy)
     sheet = next(
         i
         for i, one in enumerate(copy["sheets"])
         if isinstance(one, dict) and one.get("marks") is marks
     )
-    _place(scratch["sheets"][sheet]["marks"], at, in_place, deepcopy(mark))
+    target_sheet = copy["sheets"][sheet]
+    scratch_marks = list(marks)
+    if in_place:
+        scratch_marks[at] = dict(marks[at])
+    _place(scratch_marks, at, in_place, mark)
+    scratch_sheets = list(copy["sheets"])
+    scratch_sheets[sheet] = {**target_sheet, "marks": scratch_marks}
+    scratch = {**copy, "sheets": scratch_sheets}
     placed, why = EditCopy.deserialize("edit_copy", scratch)
     if placed is None:
         return None, why
@@ -538,14 +540,9 @@ def withdraw(
         _, why, unadmitted = admitted(copy)
         if why or unadmitted:
             return None, [*why, *unadmitted]
-    marks, _ = _slot_at(copy, address)
+    marks, here = _slots_at(copy, address)
     if marks is None:
         return None, [f"{address}: this copy holds no slot there"]
-    here = [
-        i
-        for i, entry in enumerate(marks)
-        if isinstance(entry, dict) and entry.get("address") == address
-    ]
     if all(untouched(marks[i]) for i in here):
         return None, [f"{address}: nothing is placed there to withdraw"]
     named = [

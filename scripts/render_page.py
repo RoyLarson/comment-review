@@ -59,12 +59,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 
+from comment_review.constants import text_lines  # noqa: E402
+from comment_review.exceptions import READ_ERRORS  # noqa: E402
 from comment_review.flows.page_for import page_of  # noqa: E402
+from comment_review.flows.read_diagnostics import format_failure  # noqa: E402
 from comment_review.machine import repo as repo_mod  # noqa: E402
 from comment_review.reading.diagnostics import ReadFailure  # noqa: E402
 from comment_review.reading.language import INSTALLED_REGISTRY  # noqa: E402
 
-READ_ERRORS = (OSError, UnicodeDecodeError)
 # ! The margin is wide enough for a cue and a series letter; a page with more
 # than four digits of places is past the point this rendering answers anything.
 MARGIN = 8
@@ -128,7 +130,7 @@ def margin(pg, text: str) -> str:
     """The file with every place in the margin, gaps included."""
     at_line, gap_above = _places(pg)
     out = []
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in enumerate(text_lines(text), 1):
         for cue in gap_above.get(n, []):
             out.append(f"{'':>{MARGIN}} .. {cue}")
         out.append(f"{' '.join(at_line.get(n, [])):>{MARGIN}} | {line}")
@@ -155,7 +157,7 @@ def prose_only(pg, text: str) -> str:
     )
     body = "\n".join(
         f"{held.get(n, ''):>{MARGIN}} | {line}"
-        for n, line in enumerate(text.splitlines(), 1)
+        for n, line in enumerate(text_lines(text), 1)
     )
     return f"{body}\n\nEMPTY PLACES ({len(empty)}): {' '.join(empty)}"
 
@@ -193,17 +195,14 @@ def render(path: Path, show: str | None) -> None:
         return
     pg = page_of(path, rel=path.as_posix(), source=src)
     if isinstance(pg, ReadFailure):
-        reason = "; ".join(
-            f"{d.stage.value}/{d.code}: {d.message}" for d in pg.diagnostics
-        )
-        print(f"  SKIP {path} -- {reason}")
+        print(f"  SKIP {path} -- {format_failure(pg, path=path.as_posix())}")
         return
     built = {
         "rows": rows(path),
         "margin": margin(pg, text),
         "prose": prose_only(pg, text),
     }
-    lines = len(text.splitlines())
+    lines = len(text_lines(text))
     print(
         f"\n== {path}  --  {definition.language}, {lines} lines,"
         f" {len(pg.paragraphs)} places"

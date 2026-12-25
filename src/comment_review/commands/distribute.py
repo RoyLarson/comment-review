@@ -17,10 +17,11 @@ import json
 import sys
 from pathlib import Path
 
+from comment_review.commands.report import refused
 from comment_review.desk.marks.rules import allowed
 from comment_review.desk.stages import ROLES
 from comment_review.flows.distribute import IncompatibleBinder, admit_binder, seed
-from comment_review.flows.proof_io import load_binder
+from comment_review.flows.proof_io import load_binder, save_json
 
 
 def _as_json(payload: dict) -> str:
@@ -77,16 +78,14 @@ def main() -> int:
             return 2
         binder, problems = load_binder(Path(args.binder))
         if binder is None:
-            for line in problems:
-                print(line, file=sys.stderr)
-            return 2
+            return refused(problems)
         try:
             admit_binder(binder)
         except IncompatibleBinder as exc:
             print(str(exc), file=sys.stderr)
             return 2
         edit_copy = seed(binder, args.role)
-        Path(args.out).write_text(_as_json(edit_copy), encoding="utf-8", newline="")
+        save_json(Path(args.out), edit_copy)
         places = sum(len(sheet["marks"]) for sheet in edit_copy["sheets"])
         print(
             f"{args.out}: {places} places for {args.role} to rule on; "

@@ -35,7 +35,7 @@ from comment_review.flows.jacket import (
     stored_path,
 )
 from comment_review.flows.proof_io import load_proof
-from comment_review.machine.digests import sha256_hex
+from comment_review.machine.repo import sha256_hex
 
 
 def _write_copy(tmp_path: Path, name: str, wire: dict) -> Path:

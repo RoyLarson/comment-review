@@ -407,15 +407,8 @@ def identity(original: str, rendered: str) -> str | None:
     """
     if original.encode("utf-8") == rendered.encode("utf-8"):
         return None
-    was: list[str] = []
-    now: list[str] = []
-    for text, lines in ((original, was), (rendered, now)):
-        start = 0
-        for ending in constants.LINE_BREAK.finditer(text):
-            lines.append(text[start : ending.end()])
-            start = ending.end()
-        if start < len(text):
-            lines.append(text[start:])
+    was = [original[s:b] for s, _, b in constants.line_spans(original)]
+    now = [rendered[s:b] for s, _, b in constants.line_spans(rendered)]
     for n, (a, b) in enumerate(zip(was, now, strict=False), 1):
         if a != b:
             return f"line {n}: was {a!r}, set {b!r}"

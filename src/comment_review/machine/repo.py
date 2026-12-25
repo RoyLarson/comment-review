@@ -191,6 +191,11 @@ def line_ending_of(
     return ending, None
 
 
+def sha256_hex(data: bytes) -> str:
+    """Return the lowercase SHA-256 digest of the exact supplied bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
 def sha_of(text: str) -> str:
     """The identity of a text, truncated to 16 hex characters.
 
@@ -203,7 +208,7 @@ def sha_of(text: str) -> str:
     Returns:
         The first 16 hex characters of its UTF-8 SHA-256.
     """
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    return sha256_hex(text.encode("utf-8"))[:16]
 
 
 def source_from_bytes_checked(

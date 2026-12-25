@@ -40,6 +40,7 @@ import json
 import re
 import shutil
 import tempfile
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
@@ -47,8 +48,7 @@ from typing import cast
 from comment_review import exceptions
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
-from comment_review.flows.proof_io import load_text
-from comment_review.machine.json_object import object_of
+from comment_review.flows.proof_io import _object, load_text, save_json
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
     can_escape,
@@ -60,7 +60,6 @@ from comment_review.machine.repo import (
     relative_to,
     remove_tree,
     walk_files,
-    write_raw,
 )
 
 #: The jacket's file name under a run directory.
@@ -271,12 +270,9 @@ def _stored(value: object, what: str) -> str:
 
 def load_jacket(path: Path) -> tuple[Jacket | None, list[str]]:
     """The jacket at `path`, or every reason it is not one."""
-    text, why = load_text(path)
-    if text is None:
+    loaded, why = _object(path, "jacket")
+    if loaded is None:
         return None, why
-    loaded, problem = object_of(text, "jacket")
-    if problem:
-        return None, [f"{path} is {problem}"]
     return jacket_from_wire(str(path), loaded)
 
 
@@ -290,7 +286,7 @@ def save_jacket(path: Path, jacket: Jacket) -> None:
     _, problems = jacket_from_wire(str(path), wire)
     if problems:
         raise exceptions.Refused("; ".join(problems))
-    write_raw(path, json.dumps(wire, indent=2))
+    save_json(path, wire)
 
 
 def stored_path(path: Path, jacket_file: Path) -> str:
@@ -362,6 +358,22 @@ def put_topology(
     return []
 
 
+def run_exclusion(repo: Path, run_dir: Path) -> Path | None:
+    """The resolved run directory when it sits strictly inside `repo`, else None."""
+    repo_resolved = repo.resolve()
+    run_resolved = run_dir.resolve()
+    if run_resolved != repo_resolved and run_resolved.is_relative_to(repo_resolved):
+        return run_resolved
+    return None
+
+
+def exclude_paths(rels: Iterable[str], root: Path, exclude: Path | None) -> set[str]:
+    """Return `root`-relative paths that do not resolve inside `exclude`."""
+    if exclude is None:
+        return set(rels)
+    return {rel for rel in rels if not (root / rel).resolve().is_relative_to(exclude)}
+
+
 def snapshot_manuscript(
     repo: Path, scope: tuple[str, ...], run_dir: Path, ref: str
 ) -> tuple[list[str], list[str]]:
@@ -397,22 +409,16 @@ def snapshot_manuscript(
         problems.append(f"git could not list the untracked files in {repo}")
     if problems:
         return [], problems
-    run_resolved = run_dir.resolve()
-    exclude_run = (
-        run_resolved
-        if (run_resolved != repo and run_resolved.is_relative_to(repo))
-        else None
-    )
-    rels.update(
+    exclude_run = run_exclusion(repo, run_dir)
+    untracked_kept = (
         rel
         for rel in cast(list[str], untracked)
         if not EXCLUDED_DIRS.intersection(Path(rel).parts)
-        and (
-            exclude_run is None
-            or not (repo / rel).resolve().is_relative_to(exclude_run)
-        )
     )
-    present, deleted, problems = _differs_from_ref(repo, run_dir, ref)
+    rels.update(exclude_paths(untracked_kept, repo, exclude_run))
+    present, deleted, problems = _differs_from_ref(
+        repo, run_dir, ref, already_copied=rels
+    )
     if problems:
         return [], problems
     rels.update(present)
@@ -421,7 +427,7 @@ def snapshot_manuscript(
         for rel in copied:
             (into / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(repo / rel, into / rel)
-        write_raw(run_dir / MANUSCRIPT_DELETED, json.dumps(sorted(deleted), indent=2))
+        save_json(run_dir / MANUSCRIPT_DELETED, sorted(deleted))
     except OSError as err:
         remove_tree(into, ignore_errors=True)
         return [], [f"cannot copy the manuscript into {into}: {err}"]
@@ -429,7 +435,11 @@ def snapshot_manuscript(
 
 
 def _differs_from_ref(
-    repo: Path, run_dir: Path, ref: str
+    repo: Path,
+    run_dir: Path,
+    ref: str,
+    *,
+    already_copied: Collection[str] = (),
 ) -> tuple[list[str], list[str], list[str]]:
     """The tracked paths whose checkout bytes differ from a checkout of `ref`.
 
@@ -462,6 +472,8 @@ def _differs_from_ref(
                 # A tracked directory -- a submodule -- is not a file to copy.
                 if not mine.exists():
                     deleted.append(rel)
+                continue
+            if rel in already_copied:
                 continue
             theirs = fresh / rel
             if not theirs.is_file() or not _same_bytes(mine, theirs):

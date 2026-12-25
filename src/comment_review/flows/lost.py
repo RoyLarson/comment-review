@@ -126,14 +126,15 @@ def lost_sentences(
                 changed.append(rel)
 
     removed = []
+    sources: dict[str, tuple[Source, str] | None] = {}
     for rel in sorted(changed):
         before = _source(repo / rel)
         after = _source(written[rel])
+        sources[rel] = (after, _normal(after.text)) if after is not None else None
         if before is None or (after is not None and before.text == after.text):
             continue
         removed.extend((rel, s) for s in _lines(repo / rel, rel, before))
 
-    sources: dict[str, tuple[Source, str] | None] = {}
     proses: dict[str, str] = {}
 
     def holds(rel: str, sentence: str) -> bool:
@@ -164,18 +165,14 @@ def lost_sentences(
             (rel, s)
             for rel, s in removed
             if not holds(rel, s)
-            and not any(
-                holds(to, s)
-                for origin, base, to in moves
-                if origin == rel and s in base
-            )
+            and not any(holds(to, s) for base, to in moves.get(rel, ()) if s in base)
         )
     )
 
 
-def _moves(proofs: Sequence[MasterProof]) -> list[tuple[str, str, str]]:
-    """Each agreed move: its origin's path and base prose, its destination's path."""
-    out = []
+def _moves(proofs: Sequence[MasterProof]) -> dict[str, list[tuple[str, str]]]:
+    """Each agreed move, keyed by origin path to `(base_prose, destination)` pairs."""
+    out: dict[str, list[tuple[str, str]]] = {}
     for proof in proofs:
         paths = list(proof.page_readings)
         bases = {place.address: place.base for place in proof.places}
@@ -193,7 +190,7 @@ def _moves(proofs: Sequence[MasterProof]) -> list[tuple[str, str, str]]:
                 combined = "\0".join(
                     part for part in (_normal(prose_base), _normal(raw_base)) if part
                 )
-                out.append((origin, combined, to))
+                out.setdefault(origin, []).append((combined, to))
     return out
 
 
@@ -290,23 +287,17 @@ def _fold_entries(
             prev_header = False
             hanging = allow_first_hanging and index == 0 and not is_item
             continue
-        if indent < para_indent:
+        if indent > para_indent and not in_item and hanging:
+            paragraphs[-1].append(text)
+            para_indent = indent
+            hanging = False
+            continue
+        if indent < para_indent or (indent > para_indent and not in_item):
             paragraphs.append([text])
             para_indent = indent
             in_item = False
             prev_header = False
             hanging = False
-            continue
-        if indent > para_indent and not in_item:
-            if hanging:
-                paragraphs[-1].append(text)
-                para_indent = indent
-                hanging = False
-                continue
-            paragraphs.append([text])
-            para_indent = indent
-            in_item = False
-            prev_header = False
             continue
         paragraphs[-1].append(text)
         hanging = False
@@ -327,12 +318,7 @@ def _fragment_paragraphs(fragment: Fragment) -> list[str]:
     if len(at) != len(text):
         return [text]
 
-    bounds: list[tuple[int, int]] = []
-    pos = 0
-    for match in constants.LINE_BREAK.finditer(raw):
-        bounds.append((pos, match.start()))
-        pos = match.end()
-    bounds.append((pos, len(raw)))
+    bounds = [(s, e) for s, e, _ in constants.line_spans(raw)]
 
     line_spans: dict[int, tuple[int, int]] = {}
     line_idx = 0
@@ -366,31 +352,39 @@ def _fragment_paragraphs(fragment: Fragment) -> list[str]:
         lo, hi = line_spans[idx]
         prefix = raw[bounds[idx][0] : lo]
         content = _normal(raw[lo : hi + 1])
-        if opened_match is not None:
-            if idx == 0:
-                indent = _indent_width(prefix[opened_match.end() :])
-            elif is_delimited:
-                star = _DELIMITED_STAR.match(prefix)
-                if star is not None:
-                    indent = _indent_width(prefix[star.end() :])
-                else:
-                    indent = _indent_width(prefix) - base_indent
-            else:
-                indent = _indent_width(prefix) - base_indent
-        else:
-            lc = _LINE_COMMENT.match(prefix)
-            if lc is not None:
-                after = lc.group(3)
-                if after.startswith((" ", "\t")):
-                    after = after[1:]
-                indent = _indent_width(after)
-            else:
-                indent = _indent_width(prefix)
+        indent = _fragment_line_indent(
+            idx, prefix, opened_match, is_delimited, base_indent
+        )
         entries.append((indent, content, False))
 
     return _fold_entries(
         entries, allow_first_hanging=(opened_match is not None and first_line == 0)
     )
+
+
+def _fragment_line_indent(
+    idx: int,
+    prefix: str,
+    opened_match: re.Match[str] | None,
+    is_delimited: bool,
+    base_indent: int,
+) -> int:
+    """Compute column indent for one raw line prefix within a fragment."""
+    if opened_match is not None:
+        if idx == 0:
+            return _indent_width(prefix[opened_match.end() :])
+        if is_delimited:
+            star = _DELIMITED_STAR.match(prefix)
+            if star is not None:
+                return _indent_width(prefix[star.end() :])
+        return _indent_width(prefix) - base_indent
+    lc = _LINE_COMMENT.match(prefix)
+    if lc is not None:
+        after = lc.group(3)
+        if after.startswith((" ", "\t")):
+            after = after[1:]
+        return _indent_width(after)
+    return _indent_width(prefix)
 
 
 def _line_leaders_for(suffix: str) -> frozenset[str]:
@@ -432,6 +426,12 @@ def _freeform_paragraphs(rel: str, text: str) -> list[str]:
     if suffix in _PROSE_SUFFIXES or path.name.upper() in _PROSE_NAMES:
         return _prose_file_paragraphs(lines, is_markdown=(suffix in _MARKDOWN_SUFFIXES))
     return _freeform_code_paragraphs(lines, _line_leaders_for(suffix))
+
+
+def _heading_entry(heading: re.Match[str]) -> tuple[int, str, bool]:
+    """One markdown heading match as an entry, or a blank marker if empty."""
+    title = (heading.group(2) or "").strip()
+    return (0, title, True) if title else (0, "", False)
 
 
 def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
@@ -478,8 +478,7 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
         if is_markdown:
             heading = _MD_HEADING.match(stripped)
             if heading is not None:
-                title = (heading.group(2) or "").strip()
-                entries.append((0, title, True) if title else (0, "", False))
+                entries.append(_heading_entry(heading))
                 i += 1
                 continue
             quote = _QUOTE_PREFIX.match(line)
@@ -497,10 +496,7 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
                     else:
                         hm = _MD_HEADING.match(q_stripped)
                         if hm is not None:
-                            title = (hm.group(2) or "").strip()
-                            quote_entries.append(
-                                (0, title, True) if title else (0, "", False)
-                            )
+                            quote_entries.append(_heading_entry(hm))
                         else:
                             quote_entries.append(_entry_from(rest))
                     i += 1

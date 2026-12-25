@@ -45,6 +45,7 @@ from typing import Any, ClassVar, Self, TypeGuard, TypeVar
 from comment_review import constants
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
+from comment_review.desk.proof.wire import surrogate_problems
 from comment_review.reading.addresser import (
     cue_of,
     folded,
@@ -288,26 +289,17 @@ class Mark:
         written = data.get("change")
         change = written if isinstance(written, str) else None
 
-        out: list[str] = []
-        for key, value in (
-            ("address", address),
-            ("anchor", anchor),
-            ("raw_text", raw_text),
-            ("reason", reason),
-            ("change", change if change is not None else ""),
-        ):
-            if constants.holds_surrogate(value):
-                out.append(
-                    f"{where}: `{key}` holds a lone UTF-16 surrogate and cannot be"
-                    " encoded as UTF-8"
-                )
-        for key in cls.claim_all:
-            value = claim.get(key)
-            if isinstance(value, str) and constants.holds_surrogate(value):
-                out.append(
-                    f"{where}: `claim.{key}` holds a lone UTF-16 surrogate and cannot"
-                    " be encoded as UTF-8"
-                )
+        out = surrogate_problems(
+            where,
+            (
+                ("address", address),
+                ("anchor", anchor),
+                ("raw_text", raw_text),
+                ("reason", reason),
+                ("change", change),
+                *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
+            ),
+        )
         if cls.substantive and not filled(address):
             out.append(
                 f"{where}: {cls.instruction} needs the `address`, copied from the row"

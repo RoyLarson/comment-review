@@ -79,7 +79,7 @@ def test_mark_context_refusal_leaves_exact_file_bytes(
     def forbidden(*args):
         pytest.fail("address lookup before context admission")
 
-    monkeypatch.setattr(flow, "_slot_at", forbidden)
+    monkeypatch.setattr(flow, "_slots_at", forbidden)
     withdrawing = ("--address", "m.py@b1", "--withdraw", "--instruction", "correct")
     flags = withdrawing if withdraw else CORRECT
     if reading == "incompatible":

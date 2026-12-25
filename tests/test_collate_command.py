@@ -7,6 +7,7 @@ way the rest of this suite asks a question it can ask directly.
 import json
 
 import pytest
+from conftest import run_command
 from helpers import (
     MISSPELLINGS,
     REPO,
@@ -119,17 +120,16 @@ def run(
         path = tmp_path / f"copy{i}.json"
         path.write_text(json.dumps({**copy, **(on_copy or {})}), encoding="utf-8")
         paths.append(path)
-    argv = [
-        "collate",
+    return run_command(
+        monkeypatch,
+        capsys,
+        command,
         *a_jacket_naming(binder_path, paths, topology=topology),
         "--proof-out",
         str(tmp_path / "proof.json"),
         *extra,
-    ]
-    monkeypatch.setattr("sys.argv", argv)
-    code = command.main()
-    got = capsys.readouterr()
-    return code, got.out + got.err if with_stderr else got.out
+        with_stderr=with_stderr,
+    )
 
 
 TWO_ROLES = (

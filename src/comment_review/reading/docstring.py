@@ -66,36 +66,39 @@ def _scan_line(raw: str, definition: LanguageDefinition) -> PythonScan | ReadFai
     return scan_python(raw + "\n", definition)
 
 
+def _first_string(source: str, tokens: tuple[PythonToken, ...]) -> str | None:
+    """The spelling of the first string token in `tokens`."""
+    token = next((one for one in tokens if one.kind == "string"), None)
+    return None if token is None else source[token.span.start : token.span.end]
+
+
 def first_literal(raw: str, definition: LanguageDefinition) -> str | None:
     """The spelling of the first string literal in `raw`, or None where none scans."""
     scan = _scan_line(raw, definition)
     if isinstance(scan, ReadFailure):
         return None
-    token = next((one for one in scan.tokens if one.kind == "string"), None)
-    return None if token is None else raw[token.span.start : token.span.end]
+    return _first_string(raw, scan.tokens)
 
 
-def concatenated(
+def _concatenated_or_first(
     raw: str, definition: LanguageDefinition, *, newline: str = "\n"
-) -> Docstring | None:
-    """Read the first statement when it is parenthesised or holds adjacent literals.
+) -> tuple[Docstring | None, str | None]:
+    """Read a concatenated/parenthesised docstring, or return the first string token.
 
-    The statement is the literals alone, in parentheses or not, followed by
-    nothing, a line break, a comment or a statement separator. None where it
-    is anything else, holds one literal outside parentheses, or does not scan
-    or decode.
+    Scans the stripped source once so a caller falling back to single-literal
+    comment parsing reuses the first string token spelling without rescanning.
     """
     indent = raw[: len(raw) - len(raw.lstrip())]
     source = raw[len(indent) :]
     scan = _scan_line(source, definition)
     if isinstance(scan, ReadFailure):
-        return None
+        return None, None
     expression = _expression(source, scan.tokens, definition)
     if expression is None:
-        return None
+        return None, _first_string(source, scan.tokens)
     strings, last = expression
     if len(strings) < 2 and not source.startswith("("):
-        return None
+        return None, _first_string(source, scan.tokens)
     literals = cast(Mapping[str, object], definition.rules["literals"])
     decoding = cast(Mapping[str, object], literals["decoding"])
     prefixes = cast(Mapping[str, tuple[str, ...]], literals["prefixes"])
@@ -125,7 +128,7 @@ def concatenated(
             elif not raw_literal and source.startswith(escape, at):
                 result = decode_escape(source, at, end, escape, decoding)
                 if isinstance(result, ReadFailure):
-                    return None
+                    return None, _first_string(source, scan.tokens)
                 chars, following = result
             else:
                 following = at + 1
@@ -153,7 +156,23 @@ def concatenated(
         suffix = newline if re.search(r"[\r\n]", source[:last]) else ""
         suffix += indent + tail + (ending.group() if ending else "")
     fragment = Fragment(raw, prose, (prose,), "", newline=newline)
-    return Docstring(raw, (fragment,), tuple(payloads), suffix, definition, newline)
+    return (
+        Docstring(raw, (fragment,), tuple(payloads), suffix, definition, newline),
+        None,
+    )
+
+
+def concatenated(
+    raw: str, definition: LanguageDefinition, *, newline: str = "\n"
+) -> Docstring | None:
+    """Read the first statement when it is parenthesised or holds adjacent literals.
+
+    The statement is the literals alone, in parentheses or not, followed by
+    nothing, a line break, a comment or a statement separator. None where it
+    is anything else, holds one literal outside parentheses, or does not scan
+    or decode.
+    """
+    return _concatenated_or_first(raw, definition, newline=newline)[0]
 
 
 def _expression(

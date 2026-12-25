@@ -391,7 +391,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     for i, entry in enumerate(message.dispositions, 1):
         named = str(entry.get("address") or "") if isinstance(entry, dict) else ""
         if constants.holds_surrogate(named):
-            named = named.encode("utf-8", "backslashreplace").decode("utf-8")
+            named = constants.escape_surrogates(named)
         where = named or f"ruling {i}"
         disposition, why = read_disposition(where, entry)
         if disposition is None:

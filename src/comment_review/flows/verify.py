@@ -25,6 +25,7 @@ Every finding is a `desk.collator.Problem` -- reported, never raised, so the
 findings stack and each can be sent back to the role that owes it.
 """
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -176,7 +177,7 @@ def admit(
             if problem := _gathered_tree_problem(copy, binder):
                 problems.append(problem)
     if binder is not None:
-        problems += _gathered_sha_problems(binder, root)
+        problems += _gathered_sha_problems(binder, root, pages)
     if stage is not None:
         problems += _dealt_problems(copies, stage)
     problems += _admitted_problems(copies, row)
@@ -268,7 +269,9 @@ def _without_queries(copy: EditCopy) -> EditCopy:
     )
 
 
-def _gathered_sha_problems(binder: Binder, root: Path) -> list[Problem]:
+def _gathered_sha_problems(
+    binder: Binder, root: Path, pages: PageCache
+) -> list[Problem]:
     """Refuse any gathered page in `root` whose bytes changed since gather."""
     root_resolved = root.resolve()
     problems: list[Problem] = []
@@ -284,7 +287,12 @@ def _gathered_sha_problems(binder: Binder, root: Path) -> list[Problem]:
                 Problem("", page.path, "gathered page resolves outside the repository")
             )
             continue
-        held = source_of(target)
+        cached = pages.get(page.path)
+        held = (
+            cached.source
+            if cached is not None and cached.source is not None
+            else source_of(target)
+        )
         if isinstance(held, ReadFailure):
             problems.append(
                 Problem(
@@ -360,11 +368,15 @@ def _resolution_problems(
         it out, and `clean` is the one row that may carry none.
     """
     out: list[Problem] = []
+    names: dict[str, str] = {}
+    cues_by_path: dict[str, dict[str, str]] = {}
     for sheet in copy.sheets:
         for mark in sheet.marks:
             row = INSTRUCTIONS[mark.instruction]
             for where, touch in row.places(mark):
-                why = _unresolved(where, paths, root, cache, imprints)
+                why = _unresolved(
+                    where, paths, root, cache, imprints, names, cues_by_path
+                )
                 if not why:
                     continue
                 if touch is Touch.DESTINATION:
@@ -389,6 +401,8 @@ def _unresolved(
     root: Path,
     cache: PageCache,
     imprints: Mapping[str, Imprint],
+    names: dict[str, str] | None = None,
+    cues_by_path: dict[str, dict[str, str]] | None = None,
 ) -> str:
     """Why `address` resolves against no page, or "" where it resolves.
 
@@ -402,17 +416,30 @@ def _unresolved(
         root: the checkout every page is read from.
         cache: shared across the stage's copies, keyed by real path.
         imprints: the identity table admitted for this load.
+        names: optional cache of `addr.path -> printed_name` lookups.
+        cues_by_path: optional cache of `real -> {folded(cue): cue}` maps.
     """
     if holds_carriage_return(address):
         return "it holds a carriage return"
     addr = cue_of(address)
     if not addr.path or not addr.cue:
         return "it is not a `path@cue` address"
-    name = printed_name(addr.path, paths, root) or addr.path
+    name = names.get(addr.path) if names is not None else None
+    if name is None:
+        name = printed_name(addr.path, paths, root) or addr.path
+        if names is not None:
+            names[addr.path] = name
     real, page = page_named(name, paths, root, cache, imprints=imprints)
     if isinstance(page, ReadFailure):
         return no_page(real) + ": " + "; ".join(d.message for d in page.diagnostics)
-    cue = next((c for c in page.cues.places if folded(c) == folded(addr.cue)), "")
+    folded_cues = cues_by_path.get(real) if cues_by_path is not None else None
+    if folded_cues is None:
+        folded_cues = {}
+        for c in page.cues.places:
+            folded_cues.setdefault(folded(c), c)
+        if cues_by_path is not None:
+            cues_by_path[real] = folded_cues
+    cue = folded_cues.get(folded(addr.cue), "")
     if not cue:
         return f"{real} carries no place {addr.cue!r}"
     printed = address_for(name, cue)
@@ -613,12 +640,8 @@ def _stage_problems(dispatches: Stage, edit_copies: list[EditCopy]) -> list[Prob
     dispatched twice under fan-out that returned once leaves nothing behind to
     be short -- only the topology knows a second copy was owed.
     """
-    returned: dict[str, int] = {}
-    for copy in edit_copies:
-        returned[copy.role] = returned.get(copy.role, 0) + 1
-    owed: dict[str, int] = {}
-    for dispatch in dispatches.dispatches:
-        owed[str(dispatch.role)] = owed.get(str(dispatch.role), 0) + 1
+    returned = Counter(copy.role for copy in edit_copies)
+    owed = Counter(str(dispatch.role) for dispatch in dispatches.dispatches)
     return [
         Problem(
             role,

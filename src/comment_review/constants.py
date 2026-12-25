@@ -44,6 +44,11 @@ def holds_surrogate(text: str) -> bool:
     return _SURROGATE.search(text) is not None
 
 
+def escape_surrogates(text: str) -> str:
+    """Return `text` with unpaired UTF-16 surrogates escaped for UTF-8 output."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def holds_text(text: str) -> bool:
     """Whether any character is left once this text's white space is removed."""
     return bool(text.strip())
@@ -53,6 +58,22 @@ def line_ending_at(text: str, at: int) -> str:
     """The line ending that starts at `at`: CRLF, CR, LF, or "" at none."""
     match = LINE_BREAK.match(text, at)
     return match.group() if match else ""
+
+
+def line_spans(text: str) -> list[tuple[int, int, int]]:
+    """Each physical line as `(line_start, content_end, break_end)` offsets.
+
+    Splits only on `LINE_BREAK`. A trailing break ends the last line and does
+    not start another; an empty string yields an empty list.
+    """
+    spans: list[tuple[int, int, int]] = []
+    start = 0
+    for match in LINE_BREAK.finditer(text):
+        spans.append((start, match.start(), match.end()))
+        start = match.end()
+    if start < len(text):
+        spans.append((start, len(text), len(text)))
+    return spans
 
 
 def text_lines(text: str) -> list[str]:

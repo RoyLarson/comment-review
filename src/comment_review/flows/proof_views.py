@@ -11,11 +11,12 @@ Each view is written beside its drafted source page at `<out>/<rel>.diff` and
 inside `flows.revise.pull`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import differences
+from comment_review.binder.page import Page
 from comment_review.desk.evaluate.passes import proposing
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.master_proof import MasterProof
@@ -25,7 +26,7 @@ from comment_review.flows.human import HumanQuery
 from comment_review.flows.on_the_page import real_path
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
-from comment_review.flows.transcribe import CopyTranscription
+from comment_review.flows.transcribe import CopyTranscription, cue_order_key
 from comment_review.machine.repo import write_raw
 from comment_review.reading.addresser import address_for, cue_of
 from comment_review.reading.context import ReadingContext
@@ -51,11 +52,9 @@ def _terminate(text: str) -> str:
     return text
 
 
-def _order_key(address: str, order: list[str]) -> tuple[int, str]:
+def _order_key(address: str, order: Mapping[str, int]) -> tuple[int, str]:
     """Cue position on its page, sorting unknown cues after known ones."""
-    cue = cue_of(address.split(" -> ", 1)[0]).cue
-    index = order.index(cue) if cue in order else len(order)
-    return (index, address)
+    return (cue_order_key(address.split(" -> ", 1)[0], order)[0], address)
 
 
 def _render_pending(query: HumanQuery) -> str:
@@ -94,7 +93,7 @@ def _write_diff_entries(
     out: Path,
     rel: str,
     entries: list[tuple[str, int, str]],
-    order: list[str],
+    order: Mapping[str, int],
 ) -> None:
     """Write `<out>/<rel>.diff` when `entries` is non-empty."""
     if not entries:
@@ -107,7 +106,7 @@ def _write_diff3_entries(
     out: Path,
     rel: str,
     records: list[_Diff3Record],
-    order: list[str],
+    order: Mapping[str, int],
 ) -> None:
     """Write `<out>/<rel>.diff3` when `records` is non-empty."""
     if not records:
@@ -120,12 +119,26 @@ def _write_diff3_entries(
     write_raw(out / f"{rel}.diff3", body)
 
 
-def _cue_order(repo: Path, rel: str, reading: ReadingContext | None) -> list[str]:
-    """Read `rel` in `repo` and return its cue order, raising OSError on failure."""
+def _load_page(repo: Path, rel: str, reading: ReadingContext | None) -> Page:
+    """Read `rel` in `repo`, raising OSError with the formatted failure."""
     page = page_of(repo / rel, rel=rel, reading_context=reading)
     if isinstance(page, ReadFailure):
         raise OSError(format_failure(page, path=rel))
-    return list(page.cues.places)
+    return page
+
+
+def _cue_order(page: Page) -> dict[str, int]:
+    """Mapping from cue to its place index on `page`."""
+    return {cue: i for i, cue in enumerate(page.cues.places)}
+
+
+def _origin_rel(
+    address: str, pages: Mapping[str, tuple[str, Page]], known: list[str]
+) -> str:
+    """Repository-relative path for the origin half of `address`."""
+    name = cue_of(address.split(" -> ", 1)[0]).path
+    held = pages.get(name)
+    return held[0] if held is not None else real_path(name, known)
 
 
 def save_copy(out: Path, transcription: CopyTranscription) -> None:
@@ -133,14 +146,12 @@ def save_copy(out: Path, transcription: CopyTranscription) -> None:
     known = [rel for rel, _page in transcription.pages.values()]
     diffs_by_rel: dict[str, list[tuple[str, int, str]]] = {}
     diff3_by_rel: dict[str, list[_Diff3Record]] = {}
-    orders: dict[str, list[str]] = {
-        rel: list(page.cues.places) for rel, page in transcription.pages.values()
+    orders: dict[str, dict[str, int]] = {
+        rel: _cue_order(page) for rel, page in transcription.pages.values()
     }
 
     for address, place in transcription.places.items():
-        name = cue_of(address).path
-        held = transcription.pages.get(name)
-        rel = held[0] if held is not None else real_path(name, known)
+        rel = _origin_rel(address, transcription.pages, known)
         if place.text is not None and place.base != place.text:
             rendered = "".join(differences.unified(place.base, place.text, address))
             diffs_by_rel.setdefault(rel, []).append((address, 1, rendered))
@@ -151,14 +162,11 @@ def save_copy(out: Path, transcription: CopyTranscription) -> None:
             )
 
     for query in transcription.pending:
-        origin = query.at.split(" -> ", 1)[0]
-        name = cue_of(origin).path
-        held = transcription.pages.get(name)
-        rel = held[0] if held is not None else real_path(name, known)
+        rel = _origin_rel(query.at, transcription.pages, known)
         diffs_by_rel.setdefault(rel, []).append((query.at, 0, _render_pending(query)))
 
     for rel in sorted(set(diffs_by_rel) | set(diff3_by_rel)):
-        order = orders.get(rel, [])
+        order = orders.get(rel, {})
         _write_diff_entries(out, rel, diffs_by_rel.get(rel, []), order)
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)
 
@@ -166,11 +174,7 @@ def save_copy(out: Path, transcription: CopyTranscription) -> None:
 def save_docket(out: Path, docket: Docket, repo: Path) -> None:
     """Write `.diff` views for each changed paragraph in `docket`."""
     for schedule in sorted(docket.schedules, key=lambda s: s.path):
-        page = page_of(
-            repo / schedule.path, rel=schedule.path, reading_context=schedule.reading
-        )
-        if isinstance(page, ReadFailure):
-            raise OSError(format_failure(page, path=schedule.path))
+        page = _load_page(repo, schedule.path, schedule.reading)
         texts = {
             cue_of(p.address).cue: p.raw_text for p in page.paragraphs if p.address
         }
@@ -182,7 +186,7 @@ def save_docket(out: Path, docket: Docket, repo: Path) -> None:
                 address = address_for(schedule.path, alteration.cue)
                 rendered = "".join(differences.unified(base, after, address))
                 entries.append((address, 1, rendered))
-        _write_diff_entries(out, schedule.path, entries, list(page.cues.places))
+        _write_diff_entries(out, schedule.path, entries, _cue_order(page))
 
 
 def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
@@ -221,6 +225,6 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
             diffs_by_rel.setdefault(rel, []).append((address, 1, rendered))
 
     for rel in sorted(set(diffs_by_rel) | set(diff3_by_rel)):
-        order = _cue_order(repo, rel, readings.get(rel))
+        order = _cue_order(_load_page(repo, rel, readings.get(rel)))
         _write_diff_entries(out, rel, diffs_by_rel.get(rel, []), order)
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)

@@ -21,6 +21,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from comment_review.commands.report import refused
 from comment_review.flows.stage import (
     UnreadableInput,
     close_stage,
@@ -55,9 +56,7 @@ def main() -> int:
         else:
             lines, problems = [], close_stage(jacket, args.stage, Path(args.proof))
     except UnreadableInput as unread:
-        for line in unread.reasons:
-            print(line, file=sys.stderr)
-        return 2
+        return refused(unread.reasons)
     for line in problems:
         print(line, file=sys.stderr)
     if problems:

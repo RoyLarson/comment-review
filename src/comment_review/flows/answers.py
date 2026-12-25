@@ -284,6 +284,10 @@ def _one_answer(
     except CannotCompose as refused:
         return None, f"the rewrites contradict each other: {refused}"
     cited = [source for _, one in rewrites for source in one.sources]
+    seen_sources: list = []
+    for source in cited:
+        if source not in seen_sources:
+            seen_sources.append(source)
     kind = CorrectAnswer if "correct" in names else PatchAnswer
     first = rewrites[0][1]
     return (
@@ -292,7 +296,7 @@ def _one_answer(
             anchor=first.anchor,
             question=first.question,
             reason="; ".join(one.reason for _, one in rewrites),
-            sources=tuple(s for i, s in enumerate(cited) if s not in cited[:i]),
+            sources=tuple(seen_sources),
             change=change,
         ),
         "",

@@ -56,7 +56,8 @@ import sys
 from pathlib import Path
 
 from comment_review import constants, exceptions
-from comment_review.commands.report import BROKEN, OK, UNREADABLE, refused
+from comment_review.commands.report import BROKEN, OK, refused
+from comment_review.commands.report import UNREADABLE as UNREADABLE
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.mark import Instruction, mark_type
 from comment_review.flows.fill import admitted, fill, withdraw
@@ -233,9 +234,7 @@ def main() -> int:
     )
     argv, why = _expanded(sys.argv[1:])
     if why:
-        for line in why:
-            print(line, file=sys.stderr)
-        return UNREADABLE
+        return refused(why)
     args = ap.parse_args(argv)
     if not args.instruction:
         ap.error("--instruction is required, and with --withdraw names what goes")
@@ -253,9 +252,7 @@ def main() -> int:
     copy_path = Path(args.edit_copy)
     copy, why = load_copy(copy_path)
     if why:
-        for line in why:
-            print(line, file=sys.stderr)
-        return UNREADABLE
+        return refused(why)
     # The copy's pages are admitted once, here: a page identity that will not
     # admit is an input that cannot be read, not a ruling to send back.
     imprints, why, unadmitted = admitted(copy)

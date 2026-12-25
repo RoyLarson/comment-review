@@ -1,6 +1,7 @@
 """Protect Python directive comments and their retained source attachments."""
 
 import re
+from bisect import bisect_left
 from codecs import lookup
 from collections.abc import Mapping
 from typing import cast
@@ -14,9 +15,10 @@ from comment_review.reading.python.records import (
     ProtectedSource,
     PythonPlacement,
     PythonScan,
+    PythonToken,
 )
 from comment_review.reading.python.structure import outer_boundaries
-from comment_review.reading.source import SourceSpan
+from comment_review.reading.source import SourceDeclaration, SourceSpan
 
 
 def directives_in(
@@ -53,6 +55,13 @@ def directives_in(
     ] == "comment-or-blank-first-line" and (
         not first_line or first_line.startswith(cast(str, comment_marker))
     )
+    significant = [
+        token
+        for token in scan.tokens
+        if token.kind not in {"comment", "newline", "continuation"}
+    ]
+    starts = [token.span.start for token in significant]
+    declarations = tuple(zip(structure.declarations, structure.insertions, strict=True))
     for token in scan.tokens:
         if token.kind != "comment":
             continue
@@ -115,7 +124,16 @@ def directives_in(
         ignored = payload.startswith("ignore") and (
             not suffix or (ord(suffix[0]) < 128 and not suffix[0].isalnum())
         )
-        attachment = _type_attachment(scan, structure, span, line_start, ignored)
+        attachment = _type_attachment(
+            scan,
+            structure,
+            significant,
+            starts,
+            declarations,
+            span,
+            line_start,
+            ignored,
+        )
         protected.append(
             ProtectedSource(
                 span, "type-ignore" if ignored else "type-comment", attachment
@@ -127,19 +145,21 @@ def directives_in(
 def _type_attachment(
     scan: PythonScan,
     structure: PythonPlacement,
+    significant: list[PythonToken],
+    starts: list[int],
+    declarations: tuple[tuple[SourceDeclaration, int], ...],
     comment: SourceSpan,
     line_start: int,
     ignored: bool,
 ) -> SourceSpan:
-    significant = [
-        token
-        for token in scan.tokens
-        if token.kind not in {"comment", "newline", "continuation"}
-    ]
+    first = bisect_left(starts, line_start)
+    if first > 0 and significant[first - 1].span.end > line_start:
+        first -= 1
+    end_idx = bisect_left(starts, comment.start)
     on_line = [
         token.span
-        for token in significant
-        if token.span.end > line_start and token.span.start < comment.start
+        for token in significant[first:end_idx]
+        if token.span.end > line_start
     ]
     if on_line:
         physical = SourceSpan(max(line_start, on_line[0].start), on_line[-1].end)
@@ -180,16 +200,16 @@ def _type_attachment(
             )
         return physical
     if not ignored:
-        for declaration, insertion in reversed(
-            tuple(zip(structure.declarations, structure.insertions, strict=True))
-        ):
+        for declaration, insertion in reversed(declarations):
             if (
                 declaration.kind in {"function", "async-function"}
                 and declaration.header.end <= comment.start < insertion
             ):
                 return declaration.header
-    boundary = min(
-        (token.span.start for token in significant if token.span.start >= comment.end),
-        default=len(scan.text),
+    next_idx = bisect_left(starts, comment.end)
+    boundary = (
+        significant[next_idx].span.start
+        if next_idx < len(significant)
+        else len(scan.text)
     )
     return SourceSpan(boundary, boundary)
