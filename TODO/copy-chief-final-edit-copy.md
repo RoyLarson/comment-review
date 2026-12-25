@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 0 of 13 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -61,3 +61,17 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
         > 2026-12-25 Related: diffmark-and-diff3-turn-view.md T2 (DiffMark CLI)
 - [ ] T6 | Add a CLI command for recording human answers without raw TOML
         > 2026-12-25 Check: task agent records human answers via CLI into human.toml
+- [ ] T7 | Set stage-open proof roots with diff views against original root
+        > 2026-12-25 Check: stage open writes .diff plus .diff3 views in root<stage>
+- [ ] T8 | Set Stage 5 proof_<stage> pages on closed chief edit_copy folds
+        > 2026-12-25 Check: stage close --chief verifies proof_<stage> code preservation
+- [ ] T9 | Remove docket_of_proof with Docket JSON wire flags from proof
+        > 2026-12-25 Check: proof drops --from-docket plus --to-docket wire options
+- [ ] T10 | Remove wire-schema contract flags with multi-shape slots_of
+        > 2026-12-25 Check: check drops --contract while slots_of reads one envelope
+- [ ] T11 | Remove standalone distribute CLI subcommand
+        > 2026-12-25 Check: __main__.py drops distribute while stage open seeds copies
+- [ ] T12 | Remove standalone compare CLI subcommand
+        > 2026-12-25 Check: __main__.py drops compare along with commands/compare.py
+- [ ] T13 | Gate flows/transcribe.py against importing MasterProof
+        > 2026-12-25 Check: gate fails if flows/transcribe.py references MasterProof

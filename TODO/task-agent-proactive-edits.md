@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 5 tasks closed
+Progress: 0 of 8 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -40,3 +40,9 @@ across 749 lines without an upfront summary of:
         > 2026-12-25 Check: SKILL.md routes role-file repairs back to the owning role
 - [ ] T5 | Update SKILL.md Stages 5-7a to use the copy-chief edit_copy CLI
         > 2026-12-25 Check: SKILL.md uses the chief copy CLI without dispositions.json
+- [ ] T6 | Scope an unmodified branch with no upstream against default branch
+        > 2026-12-25 Check: SKILL.md Stage 1 diffs default branch when upstream lacks
+- [ ] T7 | Hand ORIGINAL ROOT with PROOF ROOT in dispatched reviewer packets
+        > 2026-12-25 Check: SKILL.md passes ORIGINAL ROOT plus PROOF ROOT without MASTER
+- [ ] T8 | Hand Stage 7a authors direct git diff --no-index commands
+        > 2026-12-25 Check: SKILL.md drops grouped summary for git diff --no-index

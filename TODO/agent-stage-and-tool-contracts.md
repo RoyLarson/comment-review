@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 5 tasks closed
+Progress: 0 of 6 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -39,3 +39,5 @@ and `docs/decision-log.md` surfaced five agent-facing contract drifts:
         > 2026-12-25 Check: .claude/rules/agents.md drops deleted residue-check.md
 - [ ] T5 | Point SKILL.md instruction summary at one generated table source
         > 2026-12-25 Check: SKILL.md avoids a divergent hand-maintained table
+- [ ] T6 | Define when a reviewer role files an outside-my-role query
+        > 2026-12-25 Check: reviewer-brief.md states deterministic outside-my-role rules

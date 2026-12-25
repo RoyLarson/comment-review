@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 10 tasks closed
+Progress: 3 of 10 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -62,7 +62,9 @@ text, and `mark-defects.md` T4 the ambiguous `--withdraw`.
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty
 - [ ] T8 | Split a role's turn batch between several agents
         > 2026-12-25 Check: `stage` deals a batch by page, and `turn` joins the answers
-- [ ] T9 | Define when a role files an `outside-my-role` query
+- [-] T9 | Process #441: moved to agent-stage-and-tool-contracts.md T6 (Owner: agents) | 84435953 | Define
+      when a role files an `outside-my-role` query
         > 2026-12-25 Check: two agents of one role read the rule the same way
-- [ ] T10 | State the scope of a clean branch with no upstream in SKILL.md
+- [-] T10 | Process #441: moved to task-agent-proactive-edits.md T6 (Owner: agents) | 84435953 | State
+      the scope of a clean branch with no upstream in SKILL.md
         > 2026-12-25 Check: that branch is scoped from the default branch, not empty

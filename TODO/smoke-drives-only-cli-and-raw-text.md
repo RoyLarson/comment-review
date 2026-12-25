@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 5 tasks closed
+Progress: 0 of 6 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -47,3 +47,5 @@ fixture writes happy-path JSON or TOML containers directly.
         > 2026-12-25 Check: smoke_fixture writes no raw human.toml tables
 - [ ] T5 | Run mark CLI calls in the ungathered smoke sub-plant
         > 2026-12-25 Check: ungathered plant invokes mark instead of json.dumps
+- [ ] T6 | Extend smoke_middle to a 4a -> 4c -> 6 set-proof topology
+        > 2026-12-25 Check: smoke exercises diff3, sharded turn, set proofs, ruff format
