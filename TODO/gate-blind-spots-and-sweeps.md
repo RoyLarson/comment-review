@@ -1,0 +1,62 @@
+# Close gate blind spots across shipped syntax, frontmatter, and sweeps
+
+```
+Status:   open
+Progress: 0 of 11 tasks closed
+Owner:    systems
+Requires-Roy: false
+Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
+```
+
+## Objective
+
+Audit of `tests/gates/` and `scripts/` against `docs/gates.md` (Modes 1 and 3)
+found eleven checks that pass green over defects they exist to catch:
+
+1. `scripts/check_shipped_syntax.py` does not inspect `ast.ExceptHandler` for the
+   tuple-literal ban in `.claude/rules/shipped.md:20-25`, and `defined_at` skips
+   module-level `Assign`/`AnnAssign` type aliases.
+2. `tests/gates/test_skill_commands.py` omits `src/plugin/agents/*.md` (where
+   `comment-review-ownership-context.md:88` invokes `addresses find`).
+3. `tests/gates/test_frontmatter.py` splits lines on `": "` instead of parsing
+   YAML, passing unclosed quotes and invalid plain scalars.
+4. `tests/gates/test_brief_table.py` checks `_fresh_render().strip() in
+   _committed_block()`, passing extra stale rows inside the generated markers.
+5. `tests/gates/test_shipped_cli_encoding.py` regex-matches `utf8_console()` over
+   raw source text including comments.
+6. `tests/gates/test_mark_shape.py` inspects `Mark` without its seven subclasses.
+7. `scripts/check_vocabulary.py` applies `[[mention]]` exemptions globally across
+   all files rather than scoping each mention to the file named in its `why`.
+8. `tests/gates/test_vocabulary.py` skips any line mentioning `page`/`pages` in
+   `sheet_as_role_container_offenders` and any line mentioning `decision-log` in
+   its `verdict` check.
+9. `scripts/vocabulary_sweep.py` scrapes `## Retired` and bold prose from
+   `docs/vocabulary.md`, suppressing 169 extra words beyond `vocabulary.toml`.
+10. `tests/gates/test_agent_tools.py` forces `Write` and `Edit` onto the
+    read-only proofreader (`comment-review-review.md`).
+
+## Tasks
+
+- [ ] T1 | Refuse tuple literals in shipped except clauses in
+      check_shipped_syntax
+        > 2026-12-25 Check: planted except (OSError, ValueError) fails syntax check
+- [ ] T2 | Track module-level type-alias assignments in check_shipped_syntax
+        > 2026-12-25 Check: forward ref above an Assign alias fails syntax check
+- [ ] T3 | Add src/plugin/agents/*.md to test_skill_commands.py inputs
+        > 2026-12-25 Check: bogus flag in an agent markdown file fails gate
+- [ ] T4 | Validate shipped frontmatter blocks as YAML in test_frontmatter
+        > 2026-12-25 Check: unclosed quote in frontmatter fails test_frontmatter
+- [ ] T5 | Require exact generated table match in test_brief_table.py
+        > 2026-12-25 Check: extra text inside generated markers fails test_brief_table
+- [ ] T6 | Detect utf8_console calls via AST in test_shipped_cli_encoding
+        > 2026-12-25 Check: utf8_console() only in a comment fails encoding gate
+- [ ] T7 | Audit Mark subclasses in test_mark_shape.py prose-field checks
+        > 2026-12-25 Check: ClassVar[str] added on MoveMark fails test_mark_shape
+- [ ] T8 | Scope retired-word mention exemptions by file in check_vocabulary
+        > 2026-12-25 Check: backticked retired word outside its target file fails
+- [ ] T9 | Narrow line exemptions in test_vocabulary.py container checks
+        > 2026-12-25 Check: role-sheet misuse on a line mentioning page fails gate
+- [ ] T10 | Read known_terms from vocabulary.toml in vocabulary_sweep.py
+        > 2026-12-25 Check: vocabulary_sweep stops suppressing 169 retired/prose words
+- [ ] T11 | Scope test_agent_tools.py write tools to roles that write files
+        > 2026-12-25 Check: test_agent_tools forbids Write plus Edit on proofreader

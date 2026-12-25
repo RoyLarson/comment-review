@@ -58,5 +58,6 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
         > 2026-12-25 Check: Stage 4a avoids manual chief JSON entries before Stage 4c
 - [ ] T5 | Add a CLI command for filing turn answers without raw JSON files
         > 2026-12-25 Check: roles file turn answers via CLI with no raw JSON editing
+        > 2026-12-25 Related: diffmark-and-diff3-turn-view.md T2 (DiffMark CLI)
 - [ ] T6 | Add a CLI command for recording human answers without raw TOML
         > 2026-12-25 Check: task agent records human answers via CLI into human.toml

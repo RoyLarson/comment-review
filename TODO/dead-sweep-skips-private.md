@@ -2,7 +2,7 @@
 
 ```
 Status:   decision-needed
-Progress: 5 of 6 tasks closed
+Progress: 5 of 7 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-08-22 (found while collapsing the Cues fields 2026-08-22:
@@ -72,3 +72,5 @@ has not changed.
 - [ ] T6 | Drop scripts/dead_sweep.py:217's _private skip, exempting _x_ hook
       names
         > 2026-11-22 Check: the sweep reports an unused _private module name
+- [ ] T7 | Scope scripts/dead_sweep.py name matching by module qualification
+        > 2026-12-25 Check: unimported function matching a local name reports dead

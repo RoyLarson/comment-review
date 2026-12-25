@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 17 of 19 tasks closed
+Progress: 17 of 21 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-17, by the session that ran all eight stages and rolled its own work back.
@@ -232,3 +232,7 @@ answered. A rail read and not run is a shape problem, and it was measured twice 
       the copy chief's style sweep to every place whose text changed
         > 2026-11-23 Scope: text != base, whoever's mark; this run swept recasts only
         > 2026-11-23 ~25 stage-8 findings on 2026-11-23 came from the gap
+- [ ] T20 | Give copy-chief recasts an independent reader before Stage 7a
+        > 2026-12-25 Check: no chief recast reaches Stage 7a without a second reader
+- [ ] T21 | Give Stage 5 freeform drafts an independent reader before Stage 7a
+        > 2026-12-25 Check: no chief freeform draft reaches Stage 7a self-audited

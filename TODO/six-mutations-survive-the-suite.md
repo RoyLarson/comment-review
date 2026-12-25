@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 7 of 10 tasks closed
+Progress: 7 of 11 tasks closed
 Owner:    testing
 Requires-Roy: false
 Raised:   2026-08-20 (the branch review of 2026-08-20)
@@ -110,3 +110,5 @@ header -- and it left 720 tests OK.
 - [ ] T10 | Make master_proof.py:367 ask the instruction table which claim keys
       carry an address
         > 2026-11-22 Check: master_proof.py compares no instruction by name
+- [ ] T11 | Make flows/answers.py derive merged rewrite kind from ANSWERS
+        > 2026-12-25 Check: flows/answers.py compares no answer instruction string

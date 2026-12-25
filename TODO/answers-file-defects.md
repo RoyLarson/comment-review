@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 4 tasks closed
+Progress: 2 of 5 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-22 (code review 2026-11-22, merged findings)
@@ -34,3 +34,5 @@ Found by the code review of 2026-11-22 (M29, M48, M51, M85).
 - [x] T4 | An answers file with no [[answer]] table is refused | 407b933e | Refuse
       an answers TOML that holds no [[answer]] table at flows/human.py:192
         > 2026-11-22 Check (M85): an [[answers]] typo is refused, not read as no answers
+- [ ] T5 | Refuse blank instruction entries paired with a valid turn answer
+        > 2026-12-25 Check: check --answers exits 1 on blank non-null instruction

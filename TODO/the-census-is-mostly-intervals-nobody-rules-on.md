@@ -2,7 +2,7 @@
 
 ```
 Status:   in-progress
-Progress: 27 of 29 tasks closed
+Progress: 27 of 31 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-18, from measuring what a reviewer is handed before it works
@@ -305,6 +305,10 @@ mock-up and matches nothing in the tree.
 - [ ] T29 | Remove the path+tier envelope cut from scripts/measure_binder.py,
       since binder rows carry neither field
         > 2026-11-22 Check: grep ENVELOPE scripts/measure_binder.py is empty
+- [ ] T30 | Update scripts/measure_binder.py CARRIES keys to live gather keys
+        > 2026-12-25 Check: measure_binder.py CARRIES matches gather place fields
+- [ ] T31 | Update scripts/measure_binder.py holds_prose for kind-less places
+        > 2026-12-25 Check: measure_binder.py prose ratio distinguishes empty places
 ## Related
 
 - [`verdicts-py-announces-one-subject-and-holds-four`](completed/verdicts-py-announces-one-subject-and-holds-four.md)

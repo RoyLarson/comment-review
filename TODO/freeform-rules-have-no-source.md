@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 3 tasks closed
+Progress: 1 of 8 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-11-23 (broken review, 2026-11-23)
@@ -33,3 +33,13 @@ no source [A-F5, W-F6, D-D6; V33]
 - [-] T3 | Not wanted: #411 excludes a freeform-read check | 52ca7d9bb89ade8f8f05e427420286480890f17d | Make
       check report a role that left its freeform file unread
         > 2026-11-23 check is backend Python; owner set to agents for the prose rules
+- [ ] T4 | Pass LANGUAGE SERVERS in freeform-only Stage 4 packets
+        > 2026-12-25 Check: SKILL.md freeform-only packet includes LANGUAGE SERVERS
+- [ ] T5 | Pass CODEGRAPH in freeform-only Stage 4 packets
+        > 2026-12-25 Check: SKILL.md freeform-only packet includes CODEGRAPH
+- [ ] T6 | Require validating the seeded edit copy on freeform-only shards
+        > 2026-12-25 Check: freeform.md runs check on its seeded edit copy
+- [ ] T7 | Reconcile SKILL.md Stage 7a freeform draft repair with line audit
+        > 2026-12-25 Check: Stage 7a audit accounts for formatter draft rewrites
+- [ ] T8 | Update SKILL.md default code-concern choice for external trackers
+        > 2026-12-25 Check: SKILL.md adapts add-a-TODO default for external trackers

@@ -2,7 +2,7 @@
 
 ```
 Status:   decision-needed
-Progress: 14 of 15 tasks closed
+Progress: 14 of 17 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-08-23 (2026-08-23, Roy: 'we can't tell the agents to review all of this
@@ -209,3 +209,7 @@ is open, so *"effectiveness unchanged"* has no grader.
 - [x] T15 | Named correct/patch and code-concern query for partial summary line | 7f44386f6736fd0712b495587a1631a04a5a6298 | Say
       what verdict module-context.md:50's half-the-file summary line earns
         > 2026-11-22 Check: that trigger names its verdict
+- [ ] T16 | Stop module-context.md instructing multi-subject summary widening
+        > 2026-12-25 Check: module-context.md raises concern without widening summary
+- [ ] T17 | Exclude multi-line TODO continuation lines in compact.md cap rules
+        > 2026-12-25 Check: compact.md exempts multi-line TODO continuation lines
