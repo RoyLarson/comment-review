@@ -269,7 +269,7 @@ that changed a published name or rule:
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [task-agent-proactive-edits](task-agent-proactive-edits.md) | agents | -- | 0/8 | Keep the task agent out of code and reviewer outputs |
-| [copy-chief-final-edit-copy](copy-chief-final-edit-copy.md) | backend | -- | 0/14 | Restore the copy-chief final edit_copy and CLI workflow |
+| [copy-chief-final-edit-copy](copy-chief-final-edit-copy.md) | backend | -- | 0/15 | Restore the copy-chief final edit_copy and CLI workflow |
 | [smoke-drives-only-cli-and-raw-text](smoke-drives-only-cli-and-raw-text.md) | systems | -- | 0/7 | Restrict smoke_middle to CLI commands and raw text inputs |
 | [large-run-findings](large-run-findings.md) | backend | -- | 7/10 | What a 98-page run showed |
 | [diffmark-and-diff3-turn-view](diffmark-and-diff3-turn-view.md) | backend | -- | 0/3 | Restore DiffMark CLI answers with base-included diff3 turn views |

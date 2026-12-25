@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 14 tasks closed
+Progress: 0 of 15 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -77,3 +77,5 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
         > 2026-12-25 Check: gate fails if flows/transcribe.py references MasterProof
 - [ ] T14 | Move compositor round-trip diagnostic from CLI into tests
         > 2026-12-25 Check: __main__.py drops compositor while round-trip tests stay
+- [ ] T15 | Match checkout files against stored original binder hashes
+        > 2026-12-25 Check: stage verifies original binder shas; refuses EOL drift
