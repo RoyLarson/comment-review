@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 15 tasks closed
+Progress: 4 of 15 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (live run observation (2026-12-25))
@@ -60,7 +60,8 @@ a JSON container, Stage 7a and `proof` consume one `edit_copy` shape, and Stage
       a CLI command for filing turn answers without raw JSON files
         > 2026-12-25 Check: roles file turn answers via CLI with no raw JSON editing
         > 2026-12-25 Related: diffmark-and-diff3-turn-view.md T2 (DiffMark CLI)
-- [ ] T6 | Add a CLI command for recording human answers without raw TOML
+- [x] T6 | Added human CLI subcommand (--show and recording/updating [[answer]] in human.toml with TOML round-trip check and sibling code-concern collapse); test_human_command passed | aac785cd44fc834a3d63e57e37fceb7a2a5f555c | Add
+      a CLI command for recording human answers without raw TOML
         > 2026-12-25 Check: task agent records human answers via CLI into human.toml
 - [ ] T7 | Set stage-open proof roots with diff views against original root
         > 2026-12-25 Check: stage open writes .diff plus .diff3 views in root<stage>
