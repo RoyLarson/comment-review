@@ -33,8 +33,8 @@ unchanged, runs the repo's own check on the drafts, and writes them into the wor
   The same sentence marked in two files is one finding. When the author accepted it in one
   file and left the other, ask which they want in both.
 - **Freeform files.** An accepted file's draft is `<run-dir>/freeform/draft/<path>`, as the author
-  left it. Any author line-edit made after the pre-7a Proofreader read invalidates that blanket
-  read for that file and triggers the re-read below; step 1 checks the draft unchecked as freeform.
+  left it. Any edit made to the draft after the last Proofreader read invalidates that read for
+  that file and triggers the re-read below; step 1 checks the draft unchecked as freeform.
 - **A `drop` and an `add` that name each other** are approved as a whole. When a selection holds
   one half, show the author both and ask.
 - **None.** Remove any remaining `"<run-dir>/root<stage>"` worktrees with
@@ -42,16 +42,19 @@ unchanged, runs the repo's own check on the drafts, and writes them into the wor
 
 ## Re-read on selective approval
 
-Under blanket approval with no post-read freeform edits, skip to Step 1.
+Under blanket approval with no edits to any freeform draft after the last Proofreader read, skip
+to Step 1.
 
-When selective approval ran `proof --jacket` into `<run-dir>/accepted` or the author edited a
-freeform draft after the pre-7a read, dispatch `comment-review:comment-review-review` (read-only,
-pasting `references/review.md` whole) with `PYTHON` (`<python>`), `VOCABULARY`
+When selective approval ran `proof --jacket` into `<run-dir>/accepted` or any edit was made to a
+freeform draft after the last Proofreader read, dispatch `comment-review:comment-review-review`
+(read-only, pasting `references/review.md` whole) with `PYTHON` (`<python>`), `VOCABULARY`
 (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`),
-`ORIGINAL ROOT` (`.`), `PROOF DIR` (`"<run-dir>/accepted"`), any edited `FREEFORM DRAFTS`
-(`"<run-dir>/freeform/draft/<path>"`), `<skill>`, and the style sheet. Scope the re-read to the
-pages in `<run-dir>/accepted` whose accepted places differ from `<run-dir>/proof` and any
-freeform draft edited after the pre-7a read.
+`ORIGINAL ROOT` (`.`), `PROOF DIR` (`"<run-dir>/accepted"` when selective `--only` approval
+created it; omit when only freeform drafts were edited after the last Proofreader read), any
+edited `FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), `<skill>`, and the style sheet.
+Scope the re-read to the pages in `<run-dir>/accepted` whose accepted places differ from
+`<run-dir>/proof` (when `<run-dir>/accepted` exists) and any freeform draft edited after the last
+Proofreader read.
 
 If that re-read reports any finding on the selectively set pages or edited drafts, bring it to the
 author for acceptance before copying anything into the working tree. Nothing is written to the

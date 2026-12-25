@@ -7,7 +7,7 @@ when selective approval differs from `<run-dir>/proof`. You read each set page e
 to end, as a reader meets it, and report whether it is done -- catching anything
 the stages let through together.
 
-**You are handed** `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`), `ORIGINAL ROOT` (the untouched repo root holding the manuscript), `PROOF DIR` (`<run-dir>/proof`, or `<run-dir>/accepted` on a selective-approval re-read), any changed `FREEFORM DRAFTS` (`<run-dir>/freeform/draft/<path>`), `<skill>`, and the style sheet. The code beside or below each comment is on the set page with it. A freeform draft is read as a page from `FREEFORM DRAFTS`, with no binder.
+**You are handed** `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`), `ORIGINAL ROOT` (the untouched repo root holding the manuscript), `PROOF DIR` (`<run-dir>/proof`, or `<run-dir>/accepted` when selective `--only` approval created it; omitted when re-reading only edited freeform drafts), any changed `FREEFORM DRAFTS` (`<run-dir>/freeform/draft/<path>`), `<skill>`, and the style sheet. The code beside or below each comment is on the set page with it. A freeform draft is read as a page from `FREEFORM DRAFTS`, with no binder.
 
 ## What you ask
 

@@ -49,9 +49,10 @@ that sets the scope in place of the diff. `style` is the style sheet from an ear
    and `5` for `4c` -> Stage `6` (`compact`, when a cap applies) -> Stage `7a` (`proof --jacket`
    into `<run-dir>/proof`, freeform check and audit, `lost`, pre-presentation Proofreader read via
    Stage `8`'s `comment-review:comment-review-review`, and author presentation) -> Stage `7b` (on
-   selective `--only` approval or post-read freeform edits, set `<run-dir>/accepted` via
-   `proof --jacket --only` and re-run the Proofreader on changed pages before writing; then
-   `prove_unchanged`, local validation, and copy-back into the working tree plus style sheet).
+   selective `--only` approval, set `<run-dir>/accepted` via `proof --jacket --only`; re-run the
+   Proofreader on selectively changed pages and any freeform drafts edited after the pre-7a read
+   before writing; then `prove_unchanged`, local validation, and copy-back into the working tree
+   plus style sheet).
 2. **Where the task agent provides input.**
    - `<run-dir>/human.toml`, written solely through the `human` command from the author's
      `AskUserQuestion` answers;
@@ -97,7 +98,7 @@ Each stage hands the next one of these; your vocabulary defines each one:
 | structure | made by | read by |
 |---|---|---|
 | **binder** | `gather`, `stage open` | `topology`, `check`, `collate` |
-| **jacket**, holding the topology | `topology --run`, `stage open`, `stage close` | `stage open`, `collate`, `human`, `proof`, `lost` |
+| **jacket**, holding the topology | `topology --run`, `stage open`, `stage close` | `stage open`, `stage close`, `collate`, `human`, `proof`, `lost` |
 | **edit copy**, one per dispatch | `stage open`, filled with `mark` | `check`, `collate`, `human` |
 | **master proof** | `collate`, `turn`, `disposition` | `turn`, `disposition`, `human`, you when presenting |
 | **batch** (and per-dispatch shards `<stage>_batch<t>_<role>_<n>.json` when a role ran across multiple dispatches) | `collate`, `turn` | the roles, in a turn, `check --answers`, `human --sent` |
@@ -489,9 +490,11 @@ place):
   --human "<run-dir>/human.toml" --at <place or move> --answer '<the human answer>' [--role <role>]
 ```
 
-For questions raised in a turn, pass `--from-proof "<last proof>" --sent "<batch>" --from-answers <role>="<file>"`
-(repeatable across sharded role answer files) in place of `--jacket` and `--stage`. For an
-`f`-place chief `recast`, pass `--at <f-place> --recast-prose '@<file>' --reason '<why>' --human "<run-dir>/human.toml" --answer '<the human answer>'`.
+For questions raised in a turn, pass `--from-proof "<last proof>" --sent "<run-dir>/<stage>_batch<t>.json" --from-answers <role>="<file>"`
+(the combined stage batch file; `--from-answers` is repeatable across sharded role answer files)
+with `--human "<run-dir>/human.toml" --at <place or move> --answer '<the human answer>'` in place
+of `--jacket` and `--stage`. For an `f`-place chief `recast`, pass
+`--at <f-place> --recast-prose '@<file>' --reason '<why>' --human "<run-dir>/human.toml" --answer '<the human answer>'`.
 
 A question reading `approve this <instruction> ... [<12-hex>] to the file's matter: <reason>`
 asks for approval of a real mark (or turn rewrite) that changes an `f` place, moves text out of
@@ -763,12 +766,13 @@ every copy-chief `recast`), the freeform check and audit finish on `<run-dir>/fr
 and `lost` runs, dispatch `comment-review:comment-review-review` (read-only; see **Stage 8 --
 review** below) over `PROOF DIR` (`"<run-dir>/proof"`), any `FREEFORM DRAFTS`
 (`"<run-dir>/freeform/draft/<path>"`), and `ORIGINAL ROOT` (`.`). If it flags a defect introduced
-by a stage 5 freeform draft, repair the draft and re-run its check and audit before presenting;
-present every Proofreader finding alongside the proposal below so no copy-chief `recast` or
-freeform draft reaches the author or disk without an independent fresh reader. This read covers
-**blanket approval** of `<run-dir>/proof` and `<run-dir>/freeform/draft`; selective approval
-(`--only`) or author line-edits to a freeform draft invalidate it on the affected files and
-trigger a re-read at stage 7b before anything is written.
+by a stage 5 freeform draft, repair the draft, re-run its check and audit, and re-run
+`comment-review:comment-review-review` on the repaired draft before presenting. Present every
+Proofreader finding alongside the proposal below so no copy-chief `recast` or freeform draft
+reaches the author or disk without an independent fresh reader. This read covers **blanket
+approval** of `<run-dir>/proof` and `<run-dir>/freeform/draft`; selective approval (`--only`) or
+any edit to a freeform draft after the last Proofreader read invalidates it on the affected files
+and triggers a re-read at stage 7b before anything is written.
 
 Present directly to the author:
 
@@ -796,25 +800,26 @@ drafts), or accept none.
 ### Stage 7b -- write
 
 Load [`references/write.md`](references/write.md) and follow it. On selective approval (`--only`)
-or author edits to a freeform draft, it re-runs the Proofreader on changed pages in
-`<run-dir>/accepted` and edited drafts before writing anything into the working tree; then it runs
-`prove_unchanged`, validates locally, and writes the accepted drafts and style sheet into the
-working tree.
+or any edit to a freeform draft after the last Proofreader read, it re-runs the Proofreader on
+changed pages in `<run-dir>/accepted` (when created) and edited drafts before writing anything
+into the working tree; then it runs `prove_unchanged`, validates locally, and writes the accepted
+drafts and style sheet into the working tree.
 
 ### Stage 8 -- review
 
 The proofreader runs read-only **before** anything is written into the working tree: at stage 7a
-over `<run-dir>/proof` and `<run-dir>/freeform/draft` before author presentation, and again at
-stage 7b over changed pages in `<run-dir>/accepted` (and any freeform draft edited after the
-pre-7a read) when selective approval invalidates the blanket read.
+over `<run-dir>/proof` and `<run-dir>/freeform/draft` before author presentation (and again on
+any freeform draft repaired during stage 7a), and again at stage 7b over changed pages in
+`<run-dir>/accepted` (when selective `--only` approval created it) and any freeform draft edited
+after the last Proofreader read.
 
 Dispatch `comment-review:comment-review-review` with `VOCABULARY`
 (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus
 `all`), `PYTHON` (`<python>`), `ORIGINAL ROOT` (absolute repo root holding the untouched
-manuscript), `PROOF DIR` (`"<run-dir>/proof"`, or `"<run-dir>/accepted"` on a selective-approval
-re-read), any changed `FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), the style sheet,
-the absolute path of `<skill>`, and [`references/review.md`](references/review.md) pasted into its
-prompt whole.
+manuscript), `PROOF DIR` (`"<run-dir>/proof"`, or `"<run-dir>/accepted"` when selective `--only`
+approval created it; omit when re-reading only edited freeform drafts), any changed
+`FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), the style sheet, the absolute path of
+`<skill>`, and [`references/review.md`](references/review.md) pasted into its prompt whole.
 
 At stage 7a, bring its findings to the author alongside the proposal (with pre-existing defects
 listed separately). At stage 7b, bring any selective-approval re-read finding to the author for

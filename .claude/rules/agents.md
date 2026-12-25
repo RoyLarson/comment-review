@@ -9,10 +9,10 @@ paths:
 `src/plugin/skills/comment-review/SKILL.md` is the task agent's own instructions --
 read it before touching the skill.
 
-The seven instructions (`clean`, `query`, `drop`, `correct`, `patch`, `add`,
-`move`) and the checkable/necessary matrix that resolves them are defined in SKILL.md -- read it
-rather than re-deriving the rules here, since it is the single source and this file must not
-restate it.
+The seven instructions (`clean`, `query`, `drop`, `correct`, `patch`, `add`, `move`) have their
+generated table and the checkable/necessary matrix in `references/reviewer-brief.md` (with
+definitions in `vocabulary.toml`); orchestration lives in `SKILL.md`. Read those single sources
+rather than restating them here.
 
 ## The four editorial roles
 
