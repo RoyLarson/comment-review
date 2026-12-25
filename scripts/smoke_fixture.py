@@ -2877,24 +2877,10 @@ PARTIAL_EXPECTED = (
 #: The compacting stage: a third stage reading the revise the first stage's
 #: proof pulled, dealt the `b` and `c` places whose text runs over a cap of
 #: two lines, and admitting the edit instructions and `clean`
-#: (`decision-log.md Process: #193`). Its row is appended to the topology the
-#: `topology --build` call writes, which is where a run's author would type
-#: it.
+#: (`decision-log.md Process: #193`).
 COMPACTING_STAGE = "6"
 COMPACTING_ROLE = "block-context"
 COMPACTING_CAP = 2
-COMPACTING_ROW = (
-    "\n"
-    "[[stage]]\n"
-    f'name = "{COMPACTING_STAGE}"\n'
-    'kind = "editorial"\n'
-    'reads = "revise:4"\n'
-    f"cap = {COMPACTING_CAP}\n"
-    'series = ["b", "c"]\n'
-    'admits = ["patch", "drop", "add", "clean"]\n'
-    "  [[stage.dispatch]]\n"
-    f'  role = "{COMPACTING_ROLE}"\n'
-)
 
 #: `summary`'s five places, which the first stage's four roles clean and the
 #: compacting stage reads out of the revise. They carry the same addresses in
@@ -3338,15 +3324,6 @@ NOTES_PARAGRAPH = "# The count is kept here for the report."
 UNGATHERED_DESTINATION = "notes.py@b1"
 #: A line of `store.py`'s whose paragraph the planted move takes.
 UNGATHERED_SNIPPET_LINE = "    # True when the store has answered nothing at all."
-#: The line `collate` must print for the planted move (`decision-log.md
-#: Process: #187`): its destination text drops the last word of the paragraph
-#: already there. The copy is the only one folded, so no other role read
-#: either page and the fold agrees the move at once; the move stays filed at
-#: its destination (`Process: #205`), and its own row refuses the text there.
-UNGATHERED_REFUSAL = (
-    f"block-context {UNGATHERED_DESTINATION}: the destination text does not keep"
-    " 'report'"
-)
 
 
 def write_ungathered_notes(root: Path, run_dir: Path) -> dict[str, Path]:

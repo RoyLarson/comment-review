@@ -189,7 +189,7 @@ def _scope_to_only(
     for sheet in copy.sheets:
         for mark in sheet.marks:
             row = INSTRUCTIONS[mark.instruction]
-            if row.pairs(mark) is Stance.UNSETTLABLE:
+            if row.pairs(mark) in (Stance.UNSETTLABLE, Stance.DEFERS):
                 continue
             for address, _touch in row.places(mark):
                 carried.add(address)

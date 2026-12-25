@@ -2631,7 +2631,20 @@ $Stages = [ordered]@{
             '--chief', $SetProof4cChief
         ))
         Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path $SetProofRun 'proof_4c')
-        Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'alpha.py.diff')
+        $alphaDiff4c = Join-Path (Join-Path $SetProofRun 'proof_4c') 'alpha.py.diff'
+        Assert-Exists -Stage 'set_proof stage close 4c' -Path $alphaDiff4c
+        $alphaDiffText = Get-Content -LiteralPath $alphaDiff4c -Raw
+        foreach ($expectedDiffLine in @(
+            '#!/usr/bin/env python3 -s',
+            '# Negative values are ignored here.',
+            '# scalar scaling'
+        )) {
+            if (-not $alphaDiffText.Contains($expectedDiffLine)) {
+                Write-Host 'stage failed: set_proof stage close 4c'
+                Write-Host "expected cumulative diff proof_4c/alpha.py.diff to contain '$expectedDiffLine'"
+                exit 1
+            }
+        }
         Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'beta.py.diff')
         # Stage 6: open, mark dealt places clean, auto-close via collate --chief-out.
         Invoke-Checked -Stage 'set_proof stage open 6' -CommandLine ($Launcher + @(
@@ -2639,8 +2652,10 @@ $Stages = [ordered]@{
             '--repo', $SetProofRepo
         ))
         $entry6 = Get-StageEntry -Name '6' -Jacket $SetProofJacket
+        Assert-Exists -Stage 'set_proof stage open 6' -Path $entry6.Root
         $copy6 = $entry6.Copies[0]
         $doc6 = Get-Content -LiteralPath $copy6 -Raw | ConvertFrom-Json
+        $marked6 = 0
         foreach ($sheet in $doc6.sheets) {
             foreach ($slot in $sheet.marks) {
                 Invoke-Checked -Stage "set_proof 6 clean $($slot.address)" -CommandLine ($Launcher + @(
@@ -2648,7 +2663,13 @@ $Stages = [ordered]@{
                     '--instruction', 'clean', '--reason', 'each line states a distinct constraint',
                     '--cite', "$($sheet.path):1", '--repo', $entry6.Root
                 ))
+                $marked6++
             }
+        }
+        if ($marked6 -le 0) {
+            Write-Host 'stage failed: set_proof stage open 6'
+            Write-Host 'expected stage 6 to deal at least one place, got 0'
+            exit 1
         }
         Invoke-Checked -Stage 'set_proof check 6' -CommandLine ($Launcher + @(
             $Cmd.check, '--edit-copy', $copy6, '--binder', $entry6.Received[0]

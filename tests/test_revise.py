@@ -57,6 +57,7 @@ from comment_review.flows.revise import (
     pull,
 )
 from comment_review.flows.transcribe import (
+    CannotApprove,
     CannotTranscribe,
     transcribe_copy,
 )
@@ -1206,6 +1207,22 @@ class TestOnlyTheApprovedPlaces:
             transcribe_copy(copy, root, only=("n.py@b1", "n.py@b2"))
         assert any("m.py:1" in one or "v0 = 0" in one for one in raised.value.reasons)
 
+    def test_only_refuses_defers_query_address(self, tmp_path):
+        root = tmp_path / "repo"
+        copy = a_copy(
+            root,
+            "module-context",
+            {"m.py@b1": BASE, "m.py@b2": "# gamma\n# delta\n"},
+            {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "m.py@b2": a_query("m.py@b2", Shape.OUTSIDE_MY_ROLE),
+            },
+        )
+        with pytest.raises(CannotApprove) as raised:
+            transcribe_copy(copy, root, only=("m.py@b2",))
+        assert "m.py@b2" in str(raised.value)
+        assert "carries no place here" in str(raised.value)
+
 
 def test_the_revise_holds_only_the_docket_page_as_drafted(tmp_path):
     """A pull holds each page the docket schedules, as drafted, and no other file.
@@ -1424,8 +1441,6 @@ def test_transcribe_copy_handles_at_sign_in_filename(tmp_path):
 
 def test_transcribe_copy_only_refuses_wrong_case_path_half(tmp_path):
     from helpers import a_master_proof
-
-    from comment_review.flows.transcribe import CannotApprove
 
     root = tmp_path / "repo"
     proof = a_master_proof(
