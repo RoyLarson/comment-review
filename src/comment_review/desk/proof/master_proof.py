@@ -40,9 +40,9 @@ class MasterProof:
         dispatched: the copies the stage dispatched, as the run's jacket
             names them; empty for a proof folded without a jacket.
         returned: the copies folded into this proof, named the same way.
-
-    Each place carries its answers, state and owed readers. Each move carries
-    its placement answers. These records determine the proof's turn and rulings.
+        downstream_readers: whether a later non-compaction multi-role stage
+            reads this stage's settled tree, allowing lone non-drop changes to
+            auto-settle across turns and dispositions of this stage.
     """
 
     stage: str
@@ -54,6 +54,7 @@ class MasterProof:
     page_shas: dict[str, str] = field(default_factory=dict)
     dispatched: tuple[str, ...] = ()
     returned: tuple[str, ...] = ()
+    downstream_readers: bool = False
 
     def __post_init__(self) -> None:
         """Detach caller-owned metadata mappings."""
@@ -248,6 +249,12 @@ class MasterProof:
                 problems.append(f"{where}: master_proof's `{key}` must list copies")
         raw_shas = data.get("page_shas", {})
         page_shas: dict = raw_shas if isinstance(raw_shas, dict) else {}
+        raw_downstream = data.get("downstream_readers", False)
+        if not isinstance(raw_downstream, bool):
+            problems.append(
+                f"{where}: master_proof's `downstream_readers` must be a boolean"
+            )
+            raw_downstream = False
         if problems:
             return None, problems
         return (
@@ -261,13 +268,14 @@ class MasterProof:
                 page_shas=dict(page_shas),
                 dispatched=tuple(cast(list[str], named["dispatched"])),
                 returned=tuple(cast(list[str], named["returned"])),
+                downstream_readers=raw_downstream,
             ),
             [],
         )
 
     def serialize(self) -> dict:
         """This master_proof as the wire dict `deserialize` reads back."""
-        return {
+        wire = {
             "stage": self.stage,
             "read_from": {**self.read_from},
             "edit_copies": [copy.serialize() for copy in self.edit_copies],
@@ -281,6 +289,9 @@ class MasterProof:
                 for path, context in self.page_readings.items()
             },
         }
+        if self.downstream_readers:
+            wire["downstream_readers"] = True
+        return wire
 
 
 def referenced_reading_problems(data: dict, where: str) -> list[str]:

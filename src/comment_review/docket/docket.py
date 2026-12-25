@@ -1,8 +1,8 @@
 """The docket: every alteration the write chain is asked to make.
 
 `Docket` is an in-memory container built by `flows.transcribe.transcribe_copy`
-(and `flows.transcribe.docket_of_proof`) and consumed by `flows.revise.pull`
-and `flows.proof_setter.run`. It is never written to disk.
+and consumed by `flows.revise.pull` and `flows.proof_setter.run`. It is never
+written to disk.
 
 Its three levels mirror the binder's:
 

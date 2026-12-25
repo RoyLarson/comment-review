@@ -547,17 +547,10 @@ def test_recast_prose_and_reason_approves_disposition(tmp_path, monkeypatch, cap
 
     proof_path = tmp_path / "proof.json"
     save_proof(proof_path, result.proof)
-    dispositions_path = _write_json(
-        tmp_path / "dispositions.json",
-        [
-            {
-                "address": F0,
-                "answer": "recast",
-                "prose": RECAST,
-                "reason": "house phrasing",
-            }
-        ],
-    )
+    prose_file = tmp_path / "prose.txt"
+    reason_file = tmp_path / "reason.txt"
+    prose_file.write_text(f"{RECAST}\n", encoding="utf-8")
+    reason_file.write_text("house phrasing\n", encoding="utf-8")
     final_path = tmp_path / "final.json"
     code, out = run_command(
         monkeypatch,
@@ -565,18 +558,20 @@ def test_recast_prose_and_reason_approves_disposition(tmp_path, monkeypatch, cap
         disposition_command,
         "--proof",
         str(proof_path),
-        "--dispositions",
-        str(dispositions_path),
+        "--address",
+        F0,
+        "--ruling",
+        "recast",
+        "--prose",
+        f"@{prose_file}",
+        "--reason",
+        f"@{reason_file}",
         "--proof-out",
         str(final_path),
     )
     assert code == report.ASKS_THE_HUMAN, out
     assert CHIEF in out
 
-    prose_file = tmp_path / "prose.txt"
-    reason_file = tmp_path / "reason.txt"
-    prose_file.write_text(f"{RECAST}\n", encoding="utf-8")
-    reason_file.write_text("house phrasing\n", encoding="utf-8")
     human_path = tmp_path / "human.toml"
 
     code, out = run_command(
@@ -620,8 +615,14 @@ def test_recast_prose_and_reason_approves_disposition(tmp_path, monkeypatch, cap
         disposition_command,
         "--proof",
         str(proof_path),
-        "--dispositions",
-        str(dispositions_path),
+        "--address",
+        F0,
+        "--ruling",
+        "recast",
+        "--prose",
+        f"@{prose_file}",
+        "--reason",
+        f"@{reason_file}",
         "--proof-out",
         str(final_path),
         "--human",

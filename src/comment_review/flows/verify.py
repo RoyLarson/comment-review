@@ -107,6 +107,7 @@ def admit(
     human: tuple[HumanAnswer, ...] = (),
     only: frozenset[str] | None = None,
     imprints: Mapping[str, Imprint] | None = None,
+    downstream_readers: bool = False,
 ) -> Admission:
     """Every rule the inputs allow, then the trial fold over the copies.
 
@@ -129,6 +130,9 @@ def admit(
             copies' sheets in this load, given with no binder -- `flows.fill`
             admits a copy before it places a ruling. Given, the pages are not
             admitted again; None admits every input's pages here.
+        downstream_readers: when True, lone non-drop changes and lone moves
+            auto-settle because a later non-compaction multi-role stage reads
+            the stage's result.
 
     Returns:
         The `Admission`.
@@ -206,7 +210,9 @@ def admit(
                 for d in held.diagnostics
             ]
     else:
-        fold = Fold(places_of(folding, *held)).run()
+        fold = Fold(
+            places_of(folding, *held), downstream_readers=downstream_readers
+        ).run()
         problems += [
             Problem(one.role, one.address, reason)
             for one in fold.events

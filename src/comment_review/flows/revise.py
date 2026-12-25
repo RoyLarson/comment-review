@@ -54,8 +54,8 @@ class Pulled(NamedTuple):
         set_by: address -> the role that set it, over every alteration the
             docket named. `role` is one per page of the docket and optional
             -- `flows.transcribe.transcribe_copy` writes the source copy's own
-            role and `docket_of_proof` writes the copy chief's; a page with
-            none maps every one of its addresses to `""`.
+            role (including `copy-chief`); a page with none maps every one of
+            its addresses to `""`.
         refusals: every `proof_setter.Refusal`, or `[]` on success. Non-empty
             means `root` was discarded and does not exist.
         documented: each drafted page's path -> the `a` places whose

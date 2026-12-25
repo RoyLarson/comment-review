@@ -7,19 +7,20 @@ stripped from delimited comments and contiguous line-comment runs, and prose fil
 fold paragraphs, headings, and blockquotes under the same boundaries.
 
 A removed sentence survives when it appears, whitespace-normalized, in its own
-file's raw text or folded prose as written, or when a move a closed proof
-agreed took it from its place and it appears in the file the move's destination
-names. The match is at file granularity: an address holds for one reading of a
-file, and the drafts are read afresh. A sentence removed any other way -- a
-drop, a correct, a patch -- is listed, so the author can give it a home.
+file's raw text or folded prose as written, or when a move in a closed chief
+edit copy took it from its place and it appears in the file the move's
+destination names. The match is at file granularity: an address holds for one
+reading of a file, and the drafts are read afresh. A sentence removed any other
+way -- a drop, a correct, a patch -- is listed, so the author can give it a
+home.
 """
 
 from collections.abc import Sequence
 from pathlib import Path
 
 from comment_review.binder.page import Page
-from comment_review.desk.proof.master_proof import MasterProof
-from comment_review.desk.proof.move import Placement
+from comment_review.desk.proof.edit_copy import EditCopy
+from comment_review.desk.proof.mark import MoveMark
 from comment_review.flows.page_for import page_of
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import Source, git_ls_files
@@ -36,7 +37,7 @@ from comment_review.reading.series import Series
 
 
 def lost_sentences(
-    repo: Path, overlays: list[Path], proofs: Sequence[MasterProof] = ()
+    repo: Path, overlays: list[Path], copies: Sequence[EditCopy] = ()
 ) -> list[tuple[str, str]] | None:
     """Each removed sentence found neither in its own file nor where a move sent it.
 
@@ -44,7 +45,7 @@ def lost_sentences(
         repo: the checkout as it stands before the write.
         overlays: directories holding drafts at their repo paths. A file in
             one that the checkout does not hold is not a draft and is skipped.
-        proofs: the run's closed proofs, read for the moves they agreed.
+        copies: the run's closed chief edit copies, read for their moves.
 
     Returns:
         `(path, sentence)` pairs in path order, each sentence normalized; or
@@ -98,7 +99,7 @@ def lost_sentences(
             )
         return sentence in proses[rel]
 
-    moves = _moves(proofs)
+    moves = _moves(copies)
     return list(
         dict.fromkeys(
             (rel, s)
@@ -109,20 +110,21 @@ def lost_sentences(
     )
 
 
-def _moves(proofs: Sequence[MasterProof]) -> dict[str, list[tuple[str, str]]]:
-    """Each agreed move, keyed by origin path to `(base_prose, destination)` pairs."""
+def _moves(copies: Sequence[EditCopy]) -> dict[str, list[tuple[str, str]]]:
+    """Each agreed move, keyed by origin path to `(moved_prose, destination)` pairs."""
     out: dict[str, list[tuple[str, str]]] = {}
-    for proof in proofs:
-        paths = list(proof.page_readings)
-        bases = {place.address: place.base for place in proof.places}
-        for move in proof.moves:
-            if move.placement is not Placement.AGREED:
-                continue
-            origin_addr = cue_of(move.origin)
-            origin = unflatten(origin_addr.path, paths)
-            to = unflatten(cue_of(move.destination).path, paths)
-            if origin and to:
-                raw_base = bases.get(move.origin, "")
+    for copy in copies:
+        paths = [sheet.path for sheet in copy.sheets]
+        for sheet in copy.sheets:
+            for mark in sheet.marks:
+                if not isinstance(mark, MoveMark):
+                    continue
+                origin_addr = cue_of(mark.address)
+                origin = unflatten(origin_addr.path, paths)
+                to = unflatten(cue_of(mark.destination).path, paths)
+                if not origin or not to:
+                    continue
+                raw_base = mark.change
                 prose_base = comment_form(
                     Path(origin), Series.of(origin_addr.cue), raw_base
                 ).text

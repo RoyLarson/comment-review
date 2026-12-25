@@ -2,16 +2,17 @@
 
     open_stage(jacket_file, name, repo) -> (lines, problems)
     reopen_stage(jacket_file, name, repo) -> (lines, problems)
-    close_stage(jacket_file, name, proof) -> problems
+    close_stage(jacket_file, name, chief_path) -> problems
     stage_of(jacket_file, name) -> (OpenStage | None, problems)
-                            an open stage's row, root, binder and copies,
-                            which `collate --jacket` folds
+                            an open stage's row, root, binder, copies and
+                            downstream-reader flag, which `collate --jacket`
+                            folds
     replay(jacket_file, repo, out, only) -> (lines, problems)
-                            every closed proof set over the manuscript, which
-                            `proof --jacket` drafts
-    closed_proofs(jacket_file) -> (proofs, problems)
-                            every stage's closed proof, which `lost --jacket`
-                            reads for its agreed moves
+                            every closed chief edit copy set over the
+                            manuscript, which `proof --jacket` drafts
+    closed_copies(jacket_file) -> (copies, problems)
+                            every stage's closed chief edit copy, which
+                            `lost --jacket` reads for its agreed moves
 
 A stage opens once every stage its `reads` chain names has closed. The first
 open copies the manuscript and writes `<run-dir>/original_binder.json` as the
@@ -49,7 +50,7 @@ stages form one chain and a stage opens only once the one before it closed,
 so one stage is open at a time.
 
 The jacket records the proof's path and the sha256 of its bytes, and
-`open_stage`, `reopen_stage`, `replay` and `closed_proofs` each refuse a proof
+`open_stage`, `reopen_stage`, `replay` and `closed_copies` each refuse a proof
 whose bytes changed since.
 
 A run is set once every stage has closed. `replay` builds a tree as a root is
@@ -73,7 +74,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import exceptions
-from comment_review.desk.proof.master_proof import MasterProof
+from comment_review.desk.proof.disposition import CHIEF
+from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
 from comment_review.docket.docket import Docket
@@ -101,7 +103,7 @@ from comment_review.flows.jacket import (
     snapshot_manuscript,
     stored_path,
 )
-from comment_review.flows.proof_io import decode_proof, load_binder
+from comment_review.flows.proof_io import decode_copy, load_binder
 from comment_review.flows.proof_setter import Refusal
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.source import source_of
@@ -109,8 +111,7 @@ from comment_review.flows.transcribe import (
     CannotAdmit,
     CannotApprove,
     CannotTranscribe,
-    docket_of_proof,
-    unclosed,
+    transcribe_copy,
 )
 from comment_review.machine.repo import (
     can_escape,
@@ -219,9 +220,9 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if name in jacket.stages:
         raise _Refused([f"stage {name!r} has already opened"])
     chain = _chain(rows, stage)
-    proofs = [
-        proof
-        for _, proof in _load_closed(
+    copies = [
+        copy
+        for _, copy in _load_closed(
             jacket_file,
             jacket,
             [one.name for one in chain],
@@ -239,7 +240,7 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if not chain:
         if (run_dir / ORIGINAL_BINDER).exists():
             _verify_checkout_unchanged(repo, run_dir, jacket, jacket_file=jacket_file)
-        return _gather_and_seed(jacket_file, jacket, stage, repo, [])
+        return _gather_and_seed(jacket_file, jacket, stage, repo, repo, [])
     root = (run_dir / f"root{name}").resolve()
     if root.exists() or root.is_symlink():
         raise _Refused(
@@ -249,8 +250,10 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if why:
         raise _Refused([why])
     try:
-        written = _build(root, run_dir, proofs, repo, jacket, jacket_file)
-        return _gather_and_seed(jacket_file, jacket, stage, root.resolve(), written)
+        written = _build(root, run_dir, copies, repo, jacket, jacket_file)
+        return _gather_and_seed(
+            jacket_file, jacket, stage, repo, root.resolve(), written
+        )
     except BaseException:
         # An unrecorded root would be a leftover the next `stage open` refuses.
         git_worktree_remove(repo, root)
@@ -262,50 +265,56 @@ def _load_closed(
     jacket: Jacket,
     names: list[str],
     waiting_message: Callable[[list[str]], str],
-) -> list[tuple[str, MasterProof]]:
-    """Load each stage's closed proof in `names` order, or refuse any still open."""
+) -> list[tuple[str, EditCopy]]:
+    """Load each stage's closed chief edit copy in `names` order."""
     closed = {one: _closed(jacket, one) for one in names}
-    waiting = [one for one, proof in closed.items() if proof is None]
+    waiting = [one for one, entry in closed.items() if entry is None]
     if waiting:
         raise _Refused([waiting_message(waiting)])
     return [
-        (one, _closed_proof(jacket_file, one, proof))
-        for one, proof in closed.items()
-        if proof is not None
+        (one, _closed_copy(jacket_file, one, entry))
+        for one, entry in closed.items()
+        if entry is not None
     ]
 
 
-def _closed_proof(jacket_file: Path, name: str, closed: Closed) -> MasterProof:
-    """Stage `name`'s closed proof, refused where its bytes changed since it closed."""
+def _closed_copy(jacket_file: Path, name: str, closed: Closed) -> EditCopy:
+    """Stage `name`'s closed chief edit copy, refused if bytes changed."""
     path = resolved_path(closed.proof, jacket_file)
     try:
         raw = path.read_bytes()
     except OSError as err:
-        raise UnreadableInput([f"stage {name!r}'s closed proof {path}: {err}"]) from err
+        raise UnreadableInput(
+            [f"stage {name!r}'s closed chief copy {path}: {err}"]
+        ) from err
     if sha256_hex(raw) != closed.sha256:
         raise _Refused(
-            [f"stage {name!r}'s closed proof {path} changed since it closed"]
+            [f"stage {name!r}'s closed chief copy {path} changed since it closed"]
         )
-    proof, problems = decode_proof(path, raw)
-    if proof is None:
+    copy, problems = decode_copy(path, raw)
+    if copy is None:
         raise UnreadableInput(problems)
-    return proof
+    if copy.role != CHIEF:
+        raise UnreadableInput(
+            [
+                f"stage {name!r}'s closed chief copy {path} has role {copy.role!r},"
+                f" expected {CHIEF!r}"
+            ]
+        )
+    return copy
 
 
 def _build(
     root: Path,
     run_dir: Path,
-    proofs: list[MasterProof],
+    copies: list[EditCopy],
     repo: Path,
     jacket: Jacket,
     jacket_file: Path,
 ) -> list[str]:
-    """Set the manuscript, each proof and the freeform drafts over `root`.
-
-    Returns:
-        Every page an earlier docket wrote, repo-relative posix, sorted.
-    """
+    """Set the manuscript, each chief copy, comparison views, and freeform drafts."""
     written: set[str] = set()
+    views: list[proof_views.StageView] = []
     with _setting(root):
         _start(root, run_dir)
         known = _verify_checkout_unchanged(
@@ -313,10 +322,11 @@ def _build(
             run_dir,
             jacket,
             jacket_file=jacket_file,
-            proofs=proofs,
+            copies=copies,
         )
-        for proof in proofs:
-            docket = docket_of_proof(proof, root)
+        for copy in copies:
+            transcription = transcribe_copy(copy, root)
+            docket = transcription.docket
             _verify_unseen(
                 repo,
                 run_dir,
@@ -324,12 +334,21 @@ def _build(
                 docket,
                 known,
                 jacket_file=jacket_file,
-                proofs=proofs,
+                copies=copies,
             )
             refusals, _ = _set(docket, root, run_dir)
             if refusals:
-                raise _Refused(_refusal_lines(proof.stage, refusals))
+                raise _Refused(_refusal_lines(copy.stage, refusals))
             written.update(schedule.path for schedule in docket.schedules)
+            views.append(
+                proof_views.StageView(
+                    places=tuple(transcription.places.values()),
+                    only=None,
+                    paths={flatten(s.path): s.path for s in docket.schedules},
+                    readings={s.path: s.reading for s in docket.schedules},
+                )
+            )
+        proof_views.save_replay(root, repo, views)
         _overlay(run_dir.joinpath(*FREEFORM_DRAFTS), root)
     return sorted(written)
 
@@ -384,35 +403,27 @@ def _load_original_baseline(
     jacket: Jacket,
     *,
     jacket_file: Path | None = None,
-    proofs: Iterable[MasterProof] = (),
+    copies: Iterable[EditCopy] = (),
 ) -> tuple[dict[str, str], set[str]]:
     """Load `(page_shas, freeform)` from the run's original baseline.
 
     Reads `<run-dir>/original_binder.json` when present; otherwise falls back
     to the first topology stage's recorded binder, or to the first stage's
-    closed proof when a pre-built jacket carries no binder file.
+    closed chief edit copy when a pre-built jacket carries no binder file.
     """
     original_path = run_dir / ORIGINAL_BINDER
     if original_path.exists():
         return _load_binder_baseline(original_path)
     rows, _ = read(jacket.topology)
     resolved_jacket = jacket_file if jacket_file is not None else run_dir / JACKET_FILE
-    proof_list = tuple(proofs)
+    copy_list = tuple(copies)
     if rows and rows[0].name in jacket.stages:
         binder_path = resolved_path(jacket.stages[rows[0].name].binder, resolved_jacket)
-        if binder_path.is_file() or not proof_list:
+        if binder_path.is_file() or not copy_list:
             return _load_binder_baseline(binder_path)
-    if proof_list:
-        first = proof_list[0]
-        page_shas = {
-            **first.page_shas,
-            **{
-                sheet.path: sheet.sha
-                for copy in first.edit_copies
-                for sheet in copy.sheets
-            },
-        }
-        return page_shas, set()
+    if copy_list:
+        first = copy_list[0]
+        return {sheet.path: sheet.sha for sheet in first.sheets}, set()
     return _load_binder_baseline(original_path)
 
 
@@ -440,14 +451,14 @@ def _verify_checkout_unchanged(
     jacket: Jacket,
     *,
     jacket_file: Path | None = None,
-    proofs: Iterable[MasterProof] = (),
+    copies: Iterable[EditCopy] = (),
 ) -> set[str]:
     """Refuse when any run file in `repo` differs from the original baseline."""
     repo_resolved = repo.resolve()
     run_resolved = run_dir.resolve()
     exclude = run_exclusion(repo_resolved, run_resolved)
     page_shas, freeform = _load_original_baseline(
-        run_resolved, jacket, jacket_file=jacket_file, proofs=proofs
+        run_resolved, jacket, jacket_file=jacket_file, copies=copies
     )
     known = set(page_shas) | freeform
     scoped = _scoped_files(repo_resolved, jacket.scope, repo_resolved, exclude)
@@ -489,7 +500,7 @@ def _verify_unseen(
     known: set[str],
     *,
     jacket_file: Path | None = None,
-    proofs: Iterable[MasterProof] = (),
+    copies: Iterable[EditCopy] = (),
 ) -> None:
     """Verify out-of-scope pages `docket` schedules and grow the original binder."""
     repo_resolved = repo.resolve()
@@ -509,7 +520,7 @@ def _verify_unseen(
         run_resolved,
         jacket,
         jacket_file=jacket_file,
-        proofs=proofs,
+        copies=copies,
     )
     problems: list[str] = []
     for schedule in new_schedules:
@@ -583,6 +594,7 @@ def _gather_and_seed(
     jacket_file: Path,
     jacket: Jacket,
     stage: Stage,
+    original_root: Path,
     root: Path,
     written: list[str],
 ) -> list[str]:
@@ -617,7 +629,8 @@ def _gather_and_seed(
         raise _Refused([f"stage {stage.name!r}: {err}"]) from err
     places = sum(len(page["rows"]) for page in wire["pages"])
     return [
-        f"stage {stage.name!r} opened: root {root}; binder {binder_path},"
+        f"stage {stage.name!r} opened: original root {original_root};"
+        f" proof root {root}; binder {binder_path},"
         f" {places} places on {len(wire['pages'])} pages",
         *(line for _, line in copies),
     ]
@@ -699,24 +712,25 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
         raise _Refused([f"stage {name!r}: {err}"]) from err
 
 
-def close_stage(jacket_file: Path, name: str, proof_path: Path) -> list[str]:
-    """Record `proof_path` as stage `name`'s closed proof.
+def close_stage(jacket_file: Path, name: str, chief_path: Path) -> list[str]:
+    """Record `chief_path` as stage `name`'s closed chief edit copy and set proof.
 
     Returns:
-        `[]` once the jacket records it, or every reason it does not.
+        `[]` once the jacket records it and `<run-dir>/proof_<name>/` is built,
+        or every reason it does not.
 
     Raises:
         UnreadableInput: `jacket_file` cannot be read as a jacket, or
-            `proof_path` as a master proof.
+            `chief_path` as an edit copy.
     """
     try:
-        _close(jacket_file, name, proof_path)
+        _close(jacket_file, name, chief_path)
     except _Refused as refused:
         return refused.reasons
     return []
 
 
-def _close(jacket_file: Path, name: str, proof_path: Path) -> None:
+def _close(jacket_file: Path, name: str, chief_path: Path) -> None:
     jacket, _, _ = _rows(jacket_file, name)
     entry = jacket.stages.get(name)
     if entry is None:
@@ -724,38 +738,78 @@ def _close(jacket_file: Path, name: str, proof_path: Path) -> None:
     if entry.closed is not None:
         raise _Refused([f"stage {name!r} has already closed"])
     try:
-        raw = proof_path.read_bytes()
+        raw = chief_path.read_bytes()
     except exceptions.READ_ERRORS as err:
-        raise UnreadableInput([f"cannot read {proof_path}: {err}"]) from err
-    proof, problems = decode_proof(proof_path, raw)
-    if proof is None:
+        raise UnreadableInput([f"cannot read {chief_path}: {err}"]) from err
+    chief_copy, problems = decode_copy(chief_path, raw)
+    if chief_copy is None:
         raise UnreadableInput(problems)
-    if proof.stage != name:
+    if chief_copy.role != CHIEF:
         raise _Refused(
-            [f"{proof_path} is stage {proof.stage!r}'s proof, not stage {name!r}'s"]
+            [f"{chief_path} has role {chief_copy.role!r}, expected {CHIEF!r}"]
         )
-    still_open = unclosed(proof)
-    if still_open:
-        raise _Refused([f"{proof_path} has not closed", *still_open])
-    if proof.returned != entry.dispatched:
-        missing = [one for one in entry.dispatched if one not in proof.returned]
+    if chief_copy.stage != name:
         raise _Refused(
             [
-                f"{proof_path} folded {len(proof.returned)} of the"
+                f"{chief_path} is stage {chief_copy.stage!r}'s chief edit copy,"
+                f" not stage {name!r}'s"
+            ]
+        )
+    if chief_copy.dispatched != entry.dispatched:
+        missing = [one for one in entry.dispatched if one not in chief_copy.dispatched]
+        raise _Refused(
+            [
+                f"{chief_path} folded {len(chief_copy.dispatched)} of the"
                 f" {len(entry.dispatched)} copies stage {name!r} dispatched"
                 + (f"; not returned: {', '.join(missing)}" if missing else "")
             ]
         )
+    stage_root = resolved_path(entry.root, jacket_file)
     try:
-        closed = Closed(stored_path(proof_path, jacket_file), sha256_hex(raw))
+        transcription = transcribe_copy(chief_copy, stage_root)
+    except CannotAdmit as unread:
+        raise UnreadableInput(list(unread.reasons)) from unread
+    except CannotTranscribe as refused:
+        raise _Refused(list(refused.reasons)) from refused
+
+    proof_stage_dir = jacket_file.parent.resolve() / f"proof_{name}"
+    remove_tree(proof_stage_dir, ignore_errors=True)
+    scratch_parent: Path | None = None
+    try:
+        if transcription.docket.schedules:
+            if proof_stage_dir.resolve().is_relative_to(stage_root.resolve()):
+                scratch_parent = Path(tempfile.mkdtemp(prefix="proof-stage-"))
+                target_dir = scratch_parent / proof_stage_dir.name
+            else:
+                target_dir = proof_stage_dir
+            pulled = revise.pull(transcription.docket, stage_root, target_dir)
+            if pulled.refusals:
+                raise _Refused(_refusal_lines(name, pulled.refusals))
+            imprimatur.save(target_dir, pulled.documented)
+            proof_views.save_views(
+                target_dir, stage_root, transcription.docket, transcription
+            )
+            if target_dir != proof_stage_dir:
+                shutil.copytree(target_dir, proof_stage_dir)
+        else:
+            proof_stage_dir.mkdir(parents=True, exist_ok=True)
+            imprimatur.save(proof_stage_dir, {})
+        closed = Closed(stored_path(chief_path, jacket_file), sha256_hex(raw))
         save_jacket(
             jacket_file,
             replace(
                 jacket, stages={**jacket.stages, name: replace(entry, closed=closed)}
             ),
         )
+    except revise.AddressesMoved as moved:
+        remove_tree(proof_stage_dir, ignore_errors=True)
+        raise _Refused([f"the address space moved -- {moved}"]) from moved
     except BUILD_ERRORS as err:
+        remove_tree(proof_stage_dir, ignore_errors=True)
         raise _Refused([f"stage {name!r}: {err}"]) from err
+    finally:
+        if scratch_parent is not None:
+            remove_tree(scratch_parent, ignore_errors=True)
 
 
 def replay(
@@ -793,18 +847,18 @@ def replay(
         return [], refused.reasons
 
 
-def closed_proofs(
+def closed_copies(
     jacket_file: Path,
-) -> tuple[list[tuple[str, MasterProof]], list[str]]:
-    """Every stage's closed proof, in topology order, once every stage has closed.
+) -> tuple[list[tuple[str, EditCopy]], list[str]]:
+    """Every stage's closed chief edit copy, in topology order, once all closed.
 
     Returns:
-        `([(stage, proof), ...], [])`, or `([], every reason they are not all
-        closed, or that a closed proof changed since its stage closed)`.
+        `([(stage, copy), ...], [])`, or `([], every reason they are not all
+        closed, or that a closed copy changed since its stage closed)`.
 
     Raises:
         UnreadableInput: `jacket_file` cannot be read as a jacket, or a closed
-            proof cannot be read.
+            chief edit copy cannot be read.
     """
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
@@ -815,7 +869,7 @@ def closed_proofs(
         return [], refused.reasons
 
 
-def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, MasterProof]]:
+def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, EditCopy]]:
     rows, _ = read(jacket.topology)
     return _load_closed(
         jacket_file,
@@ -834,8 +888,8 @@ def _replay(
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
         raise UnreadableInput(problems)
-    proofs = _all_closed(jacket_file, jacket)
-    accepted = _accepted(only, [name for name, _ in proofs])
+    copies = _all_closed(jacket_file, jacket)
+    accepted = _accepted(only, [name for name, _ in copies])
     run_dir = jacket_file.parent.resolve()
     scratch = Path(tempfile.mkdtemp(prefix="replay-", dir=run_dir))
     tree = (scratch / "tree").resolve()
@@ -850,10 +904,10 @@ def _replay(
                 run_dir,
                 jacket,
                 jacket_file=jacket_file,
-                proofs=[proof for _, proof in proofs],
+                copies=[copy for _, copy in copies],
             )
         written, views = _replayed(
-            tree, run_dir, jacket, jacket_file, proofs, accepted, repo, known
+            tree, run_dir, jacket, jacket_file, copies, accepted, repo, known
         )
         try:
             for rel in written:
@@ -895,24 +949,53 @@ def _accepted(
     return {name: tuple(addresses) for name, addresses in by_stage.items()}
 
 
+def _check_declined_shas(
+    name: str,
+    copy: EditCopy,
+    tree: Path,
+    declined: dict[str, list[str]],
+    only: tuple[str, ...],
+) -> None:
+    """Report a sha refusal naming declined earlier places before transcription."""
+    wanted = set(only)
+    touched = {
+        cue_of(mark.address).path
+        for sheet in copy.sheets
+        for mark in sheet.marks
+        if mark.address in wanted or mark.destination in wanted
+    }
+    for sheet in copy.sheets:
+        flat = flatten(sheet.path)
+        names = declined.get(flat)
+        if not names or flat not in touched:
+            continue
+        held = source_of(tree / sheet.path)
+        if not isinstance(held, ReadFailure) and held.sha != sheet.sha:
+            raise _Refused(
+                [
+                    f"stage {name!r}: REFUSED at verify: {sheet.path} --"
+                    f" the file has changed since it was read -- read at"
+                    f" {sheet.sha}, reads now as {held.sha}; stage {name!r}"
+                    f" read {sheet.path} with {', '.join(names)} set, and"
+                    f" the author did not accept"
+                    f" {'it' if len(names) == 1 else 'them'} -- accept"
+                    f" {'it' if len(names) == 1 else 'them'} too, or decline"
+                    f" stage {name!r}'s places on {sheet.path}"
+                ]
+            )
+
+
 def _replayed(
     tree: Path,
     run_dir: Path,
     jacket: Jacket,
     jacket_file: Path,
-    proofs: list[tuple[str, MasterProof]],
+    copies: list[tuple[str, EditCopy]],
     accepted: dict[str, tuple[str, ...]] | None,
     repo: Path,
     known: set[str],
 ) -> tuple[dict[str, set[str]], list[proof_views.StageView]]:
-    """Set the manuscript and each stage's accepted places over `tree`.
-
-    Returns:
-        `(written, views)`: every page a proof set (repo-relative posix,
-        sorted) -> the `a` places (docstrings) and `f0` (approved
-        interpreter-line changes) that any stage's proof let change on it, and
-        the accepted stage views for comparison rendering.
-    """
+    """Set the manuscript and each stage's accepted places over `tree`."""
     written: dict[str, set[str]] = {}
     views: list[proof_views.StageView] = []
     # The flattened page name -> each `<stage>:<address>` set there that the
@@ -931,20 +1014,23 @@ def _replayed(
         )
 
     with _setting(tree):
-        for name, proof in proofs:
+        for name, copy in copies:
             only = None if accepted is None else accepted[name]
+            if only is not None:
+                _check_declined_shas(name, copy, tree, declined, only)
             try:
-                docket = docket_of_proof(proof, tree, only=only)
+                transcription = transcribe_copy(copy, tree, only=only)
             except CannotAdmit as unread:
                 raise UnreadableInput(list(unread.reasons)) from unread
             except CannotApprove as refused:
                 raise _Refused(
                     [
-                        f"stage {name!r}: the approval names a place this proof"
+                        f"stage {name!r}: the approval names a place this chief copy"
                         " cannot set",
                         *refused.reasons,
                     ]
                 ) from refused
+            docket = transcription.docket
             _verify_unseen(
                 repo,
                 run_dir,
@@ -952,7 +1038,7 @@ def _replayed(
                 docket,
                 known,
                 jacket_file=jacket_file,
-                proofs=[one for _, one in proofs],
+                copies=[one for _, one in copies],
             )
             refusals, documented = _set(docket, tree, run_dir)
             if refusals:
@@ -964,14 +1050,14 @@ def _replayed(
                 cues.update(documented.get(schedule.path, ()))
             views.append(
                 proof_views.StageView(
-                    proof=proof,
+                    places=tuple(transcription.places.values()),
                     only=only,
                     paths={flatten(s.path): s.path for s in docket.schedules},
                     readings={s.path: s.reading for s in docket.schedules},
                 )
             )
             if only is not None:
-                for place in proof.places:
+                for place in transcription.places.values():
                     if place.changed and place.address not in only:
                         declined.setdefault(cue_of(place.address).path, []).append(
                             f"{name}:{place.address}"
@@ -1003,12 +1089,15 @@ class OpenStage(NamedTuple):
         root: the tree the stage was gathered from.
         binder: the stage's binder.
         dispatched: each copy the stage dispatched, in dispatch order.
+        downstream_readers: whether a later non-compaction multi-role stage
+            reads this stage's settled tree.
     """
 
     row: Stage
     root: Path
     binder: Path
     dispatched: tuple[Dispatched, ...]
+    downstream_readers: bool = False
 
 
 def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]:
@@ -1023,7 +1112,7 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
         UnreadableInput: `jacket_file` cannot be read as a jacket.
     """
     try:
-        jacket, _, row = _rows(jacket_file, name)
+        jacket, rows, row = _rows(jacket_file, name)
     except _Refused as refused:
         return None, refused.reasons
     entry = jacket.stages.get(name)
@@ -1042,12 +1131,18 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
         dispatched.append(
             Dispatched(stored, copy, received_binder_of(copy), str(dispatch.role))
         )
+    idx = next(i for i, r in enumerate(rows) if r.name == name)
+    downstream_readers = any(
+        not later.cap and len({d.role for d in later.dispatches}) >= 2
+        for later in rows[idx + 1 :]
+    )
     return (
         OpenStage(
             row,
             resolved_path(entry.root, jacket_file),
             resolved_path(entry.binder, jacket_file),
             tuple(dispatched),
+            downstream_readers=downstream_readers,
         ),
         [],
     )

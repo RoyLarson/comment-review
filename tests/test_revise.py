@@ -29,6 +29,7 @@ from helpers import (
     a_real_binder_over,
     a_small_real_tree,
     answer,
+    chief_docket_of,
     copies_over,
     deal,
     disposition,
@@ -57,7 +58,6 @@ from comment_review.flows.revise import (
 )
 from comment_review.flows.transcribe import (
     CannotTranscribe,
-    docket_of_proof,
     transcribe_copy,
 )
 from comment_review.reading.diagnostics import ReadFailure
@@ -667,7 +667,7 @@ class TestDocketOfProof:
             ),
         )
         assert code == report.OK, out
-        docket = docket_of_proof(proof_at(tmp_path, 1), tmp_path / "repo")
+        docket = chief_docket_of(proof_at(tmp_path, 1), tmp_path / "repo")
         (schedule,) = docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", BOTH_FIXED)
@@ -697,7 +697,7 @@ class TestDocketOfProof:
             proof="proof0.json",
         )
         assert code == report.OK, out
-        docket = docket_of_proof(the_closed_proof(tmp_path), tmp_path / "repo")
+        docket = chief_docket_of(the_closed_proof(tmp_path), tmp_path / "repo")
         (schedule,) = docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", RECAST_THERE)
@@ -725,7 +725,7 @@ class TestDocketOfProof:
             proof="proof0.json",
         )
         assert code == report.OK, out
-        docket = docket_of_proof(the_closed_proof(tmp_path), tmp_path / "repo")
+        docket = chief_docket_of(the_closed_proof(tmp_path), tmp_path / "repo")
         (schedule,) = docket.schedules
         # A None text deletes the paragraph.
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b1", None)]
@@ -758,7 +758,7 @@ class TestDocketOfProof:
             proof="proof0.json",
         )
         assert code == report.OK, out
-        docket = docket_of_proof(the_closed_proof(tmp_path), tmp_path / "repo")
+        docket = chief_docket_of(the_closed_proof(tmp_path), tmp_path / "repo")
         (schedule,) = docket.schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", RECAST_THERE)
@@ -774,7 +774,7 @@ class TestDocketOfProof:
             {"block-context": {"m.py@b1": a_correct_setting("m.py@b1", "two", TWO)}},
             texts={"m.py@b1": BASE},
         )
-        (schedule,) = docket_of_proof(proof, repo).schedules
+        (schedule,) = chief_docket_of(proof, repo).schedules
         assert schedule.path == "m.py"
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b1", TWO)]
 
@@ -789,7 +789,7 @@ class TestDocketOfProof:
             texts={"m.py@b1": BASE},
         )
         (sheet,) = proof.edit_copies[0].sheets
-        (schedule,) = docket_of_proof(proof, repo).schedules
+        (schedule,) = chief_docket_of(proof, repo).schedules
         assert (schedule.path, schedule.sha) == (sheet.path, sheet.sha)
 
     def test_an_emptied_place_is_the_delete_the_write_end_reads(
@@ -804,7 +804,7 @@ class TestDocketOfProof:
             {"block-context": {"m.py@b1": {**a_drop("m.py@b1", "two"), "change": ""}}},
             texts={"m.py@b1": BASE},
         )
-        (schedule,) = docket_of_proof(proof, repo).schedules
+        (schedule,) = chief_docket_of(proof, repo).schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b1", None)]
 
     def test_an_add_at_an_empty_place_lands_there(self, tmp_path, monkeypatch, capsys):
@@ -818,7 +818,7 @@ class TestDocketOfProof:
             texts=GAPPED,
             placed={"block-context": [_CLEAN_ABOVE, _CLEAN_BELOW, THE_ADD]},
         )
-        (schedule,) = docket_of_proof(proof, repo).schedules
+        (schedule,) = chief_docket_of(proof, repo).schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b2", ADDED)]
 
     def test_a_move_sets_each_end_from_its_own_place(
@@ -841,7 +841,7 @@ class TestDocketOfProof:
             },
             texts=MOVED,
         )
-        (schedule,) = docket_of_proof(proof, repo).schedules
+        (schedule,) = chief_docket_of(proof, repo).schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", REMAINDER),
             ("b2", MOVED_TO),
@@ -874,7 +874,7 @@ class TestDocketOfProof:
         )
         page = page_of(repo / "n.py", rel="n.py")
         assert not isinstance(page, ReadFailure), page
-        docket = docket_of_proof(proof, repo)
+        docket = chief_docket_of(proof, repo)
         assert [one.path for one in docket.schedules] == ["m.py", "n.py"]
         landed = docket.schedules[1]
         assert landed.sha == page.sha
@@ -900,7 +900,7 @@ class TestDocketOfProof:
             },
             texts={"m.py@b1": BASE, "m.py@b2": "# four\n# five\n"},
         )
-        assert docket_of_proof(proof, repo).schedules == ()
+        assert chief_docket_of(proof, repo).schedules == ()
 
     @pytest.mark.parametrize(
         ("by_role", "code", "state"),
@@ -917,7 +917,7 @@ class TestDocketOfProof:
         write end's to set. The place is named."""
         assert deal(tmp_path, monkeypatch, capsys, by_role, TYPO_TEXTS) == code
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of_proof(proof_at(tmp_path, 0), tmp_path / "repo")
+            chief_docket_of(proof_at(tmp_path, 0), tmp_path / "repo")
         (why,) = raised.value.reasons
         assert "m.py@b1" in why and state in why
 
@@ -955,10 +955,13 @@ class TestDocketOfProof:
         )
         (repo / "m.py").unlink()
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of_proof(proof, repo)
-        (why,) = raised.value.reasons
-        assert why.startswith("copy-chief m.py: ")
-        assert "m.py@b1" in why
+            chief_docket_of(proof, repo)
+        assert any(
+            one.startswith("copy-chief m.py@b1: ")
+            and "m.py" in one
+            and "No such file" in one
+            for one in raised.value.reasons
+        ), raised.value.reasons
 
 
 #: Two places one role corrects, each settling on its own text, and a third it
@@ -1017,7 +1020,7 @@ class TestOnlyTheApprovedPlaces:
         proof, repo = self._closed_move(tmp_path, monkeypatch, capsys)
         before = (repo / "m.py").read_bytes()
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of_proof(proof, repo, only=(end,))
+            chief_docket_of(proof, repo, only=(end,))
         assert any(
             "m.py@b1" in why and "m.py@b2" in why and "both ends" in why
             for why in raised.value.reasons
@@ -1030,7 +1033,7 @@ class TestOnlyTheApprovedPlaces:
     ):
         proof, repo = self._closed_move(tmp_path, monkeypatch, capsys, "n.py@b1")
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of_proof(proof, repo, only=(end,))
+            chief_docket_of(proof, repo, only=(end,))
         assert any(
             "m.py@b1" in why and "n.py@b1" in why and "both ends" in why
             for why in raised.value.reasons
@@ -1040,7 +1043,7 @@ class TestOnlyTheApprovedPlaces:
         self, tmp_path, monkeypatch, capsys
     ):
         proof, repo = self._closed_move(tmp_path, monkeypatch, capsys, "n.py@b1")
-        docket = docket_of_proof(proof, repo, only=("m.py@b1", "n.py@b1"))
+        docket = chief_docket_of(proof, repo, only=("m.py@b1", "n.py@b1"))
         assert {
             (schedule.path, alteration.text)
             for schedule in docket.schedules
@@ -1051,7 +1054,7 @@ class TestOnlyTheApprovedPlaces:
         self, tmp_path, monkeypatch, capsys
     ):
         proof, repo = self._closed_move(tmp_path, monkeypatch, capsys)
-        assert docket_of_proof(proof, repo, only=()).schedules == ()
+        assert chief_docket_of(proof, repo, only=()).schedules == ()
 
     @pytest.mark.parametrize("end", ["m.py@b1", "m.py@b2"])
     def test_the_command_writes_nothing_for_half_a_move_approval(
@@ -1082,12 +1085,12 @@ class TestOnlyTheApprovedPlaces:
         proof, repo = self._closed(
             tmp_path, monkeypatch, capsys, TWO_CORRECTIONS, TWO_PLACES
         )
-        whole = docket_of_proof(proof, repo)
+        whole = chief_docket_of(proof, repo)
         assert [(one.cue, one.text) for one in whole.schedules[0].alterations] == [
             ("b1", TWO),
             ("b2", "# four\n# FIVE\n# six"),
         ]
-        part = docket_of_proof(proof, repo, only=("m.py@b2",))
+        part = chief_docket_of(proof, repo, only=("m.py@b2",))
         assert [(one.cue, one.text) for one in part.schedules[0].alterations] == [
             ("b2", "# four\n# FIVE\n# six")
         ]
@@ -1103,7 +1106,7 @@ class TestOnlyTheApprovedPlaces:
             tmp_path, monkeypatch, capsys, TWO_CORRECTIONS, TWO_PLACES
         )
         with pytest.raises(CannotTranscribe) as raised:
-            docket_of_proof(proof, repo, only=("m.py@b1", "m.py@b9"))
+            chief_docket_of(proof, repo, only=("m.py@b1", "m.py@b9"))
         (why,) = raised.value.reasons
         assert "m.py@b9" in why
 
@@ -1116,7 +1119,7 @@ class TestOnlyTheApprovedPlaces:
         proof, repo = self._closed(
             tmp_path, monkeypatch, capsys, TWO_CORRECTIONS, TWO_PLACES
         )
-        done = docket_of_proof(proof, repo, only=("m.py@b1", "m.py@b3"))
+        done = chief_docket_of(proof, repo, only=("m.py@b1", "m.py@b3"))
         assert [(one.cue, one.text) for one in done.schedules[0].alterations] == [
             ("b1", TWO)
         ]
@@ -1138,7 +1141,7 @@ class TestOnlyTheApprovedPlaces:
             },
             MOVED,
         )
-        done = docket_of_proof(proof, repo, only=("m.py@b1", "m.py@b2"))
+        done = chief_docket_of(proof, repo, only=("m.py@b1", "m.py@b2"))
         assert [(one.cue, one.text) for one in done.schedules[0].alterations] == [
             ("b1", REMAINDER),
             ("b2", MOVED_TO),
@@ -1360,7 +1363,7 @@ def test_transcribe_copy_handles_at_sign_in_filename(tmp_path):
     ]
 
 
-def test_docket_of_proof_only_refuses_wrong_case_path_half(tmp_path):
+def test_transcribe_copy_only_refuses_wrong_case_path_half(tmp_path):
     from helpers import a_master_proof
 
     from comment_review.flows.transcribe import CannotApprove
@@ -1378,4 +1381,4 @@ def test_docket_of_proof_only_refuses_wrong_case_path_half(tmp_path):
         },
     )
     with pytest.raises(CannotApprove):
-        docket_of_proof(proof, root, only=("M.py@b1",))
+        chief_docket_of(proof, root, only=("M.py@b1",))

@@ -24,6 +24,8 @@ from typing import Any, ClassVar, Self
 
 from comment_review.desk.proof.answer import answer_type
 from comment_review.desk.proof.mark import INSTRUCTION_NAMES, as_text, filled
+from comment_review.desk.proof.source import Source, checked
+from comment_review.desk.proof.source import problems as source_entry_problems
 from comment_review.desk.proof.wire import surrogate_problems
 
 ORIGINAL = "original"
@@ -69,9 +71,13 @@ class Disposition:
         """This ruling's `prose` as the wire carries it; "" where it takes none."""
         return ""
 
+    def _sources(self) -> tuple[Source, ...]:
+        """This ruling's `sources` as the wire carries them; () where it takes none."""
+        return ()
+
     def serialize(self) -> dict:
         """This ruling as a docket carries it; its name is `answer` on the wire."""
-        return {
+        wire: dict[str, Any] = {
             "address": self.address,
             "side": self.side,
             "prose": self._prose(),
@@ -79,6 +85,10 @@ class Disposition:
             "to": self.to,
             "answer": self.name,
         }
+        sources = self._sources()
+        if sources:
+            wire["sources"] = list(sources)
+        return wire
 
     @classmethod
     def read(cls, where: str, data: dict) -> "tuple[Self | None, list[str]]":
@@ -110,6 +120,8 @@ class Disposition:
             if not isinstance(data.get(key), str)
         ]
         out += surrogate_problems(where, ((key, data.get(key)) for key in values))
+        own, own_problems = cls._read_own(where, data, values)
+        out += own_problems
         if out:
             return None, out
         return (
@@ -118,10 +130,17 @@ class Disposition:
                 side=values["side"],
                 reason=values["reason"],
                 to=values["to"],
-                **cls._own(values),
+                **own,
             ),
             [],
         )
+
+    @classmethod
+    def _read_own(
+        cls, where: str, data: dict, values: dict[str, str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        """This type's own fields and any validation problems."""
+        return cls._own(values), []
 
     @classmethod
     def _own(cls, values: dict[str, str]) -> dict[str, Any]:
@@ -144,9 +163,12 @@ class RecastRuling(Disposition):
     Attributes:
         prose: the paragraph as the chief sets it; empty drops the paragraph
             whole.
+        sources: optional `{cite, verbatim}` evidence entries supplied by the
+            chief for the recast.
     """
 
     prose: str
+    sources: tuple[Source, ...] = ()
 
     name: ClassVar[str] = "recast"
     owes: ClassVar[tuple[str, ...]] = ()
@@ -156,9 +178,27 @@ class RecastRuling(Disposition):
     def _prose(self) -> str:
         return self.prose
 
+    def _sources(self) -> tuple[Source, ...]:
+        return self.sources
+
+    @classmethod
+    def _read_own(
+        cls, where: str, data: dict, values: dict[str, str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        raw_sources = data.get("sources")
+        if raw_sources is None:
+            return {"prose": values["prose"], "sources": ()}, []
+        if not isinstance(raw_sources, list):
+            return {}, [f"{where}: `sources` must be a list"]
+        listed = tuple(raw_sources)
+        why = source_entry_problems(where, listed)
+        if why:
+            return {}, why
+        return {"prose": values["prose"], "sources": checked(listed)}, []
+
     @classmethod
     def _own(cls, values: dict[str, str]) -> dict[str, Any]:
-        return {"prose": values["prose"]}
+        return {"prose": values["prose"], "sources": ()}
 
 
 #: The ruling types, for the message that names what the chief may give.

@@ -2,7 +2,7 @@
 
     comment_review stage open --jacket <run-dir>/jacket.json --stage 4c [--repo .]
     comment_review stage reopen --jacket <run-dir>/jacket.json --stage 4c [--repo .]
-    comment_review stage close --jacket <run-dir>/jacket.json --stage 4c --proof P
+    comment_review stage close --jacket <run-dir>/jacket.json --stage 4c --chief C
 
 The work is `flows.stage`; this is only the console face of it.
 
@@ -10,10 +10,10 @@ The work is `flows.stage`; this is only the console face of it.
 `<run-dir>/binder<stage>.json`, seeds one copy per dispatch into
 `<run-dir>/copies/` and prints one line per copy. `reopen` removes an open
 stage's built root, binder and copies and opens it again. `close` records a
-closed proof as the stage's.
+closed copy-chief edit copy as the stage's and builds `<run-dir>/proof_<stage>/`.
 
 ! Exit codes. 0 the stage opened, reopened or closed; 1 refused, every reason on stderr;
-2 the jacket or a closed proof cannot be read as one, on stderr, or the arguments are
+2 the jacket or a chief edit copy cannot be read as one, on stderr, or the arguments are
 not usable.
 """
 
@@ -38,13 +38,17 @@ def main() -> int:
     reopening = verbs.add_parser(
         "reopen", help="discard an open stage and open it again"
     )
-    closing = verbs.add_parser("close", help="record a stage's closed proof")
+    closing = verbs.add_parser(
+        "close", help="record a stage's closed chief edit copy and build its set proof"
+    )
     for verb in (opening, reopening, closing):
         verb.add_argument("--jacket", required=True, help="the run's jacket.json")
         verb.add_argument("--stage", required=True, help="the stage, by its row name")
     for verb in (opening, reopening):
         verb.add_argument("--repo", default=".", help="the checkout under review")
-    closing.add_argument("--proof", required=True, help="the stage's closed proof")
+    closing.add_argument(
+        "--chief", required=True, help="the stage's copy-chief edit copy"
+    )
     args = ap.parse_args()
 
     jacket = Path(args.jacket)
@@ -54,7 +58,7 @@ def main() -> int:
         elif args.verb == "reopen":
             lines, problems = reopen_stage(jacket, args.stage, Path(args.repo))
         else:
-            lines, problems = [], close_stage(jacket, args.stage, Path(args.proof))
+            lines, problems = [], close_stage(jacket, args.stage, Path(args.chief))
     except UnreadableInput as unread:
         return refused(unread.reasons)
     for line in problems:
@@ -64,5 +68,5 @@ def main() -> int:
     for line in lines:
         print(line)
     if args.verb == "close":
-        print(f"stage {args.stage!r} closed on {args.proof}")
+        print(f"stage {args.stage!r} closed on {args.chief}")
     return 0

@@ -35,7 +35,7 @@ from comment_review.desk.proof.answer import (
     Rewrite,
 )
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL
-from comment_review.desk.proof.mark import Touch, filled
+from comment_review.desk.proof.mark import MoveMark, Touch, filled
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import CARRIED, State
@@ -277,7 +277,7 @@ def _anchor_reasons(place: Place) -> list[str]:
     ]
 
 
-def marks_pass(place: Place) -> Place:
+def marks_pass(place: Place, *, downstream_readers: bool = False) -> Place:
     """The place's state from the marks filed there, and what to advise on them.
 
     The notes are collected first and kept whatever the state turns out to
@@ -288,6 +288,7 @@ def marks_pass(place: Place) -> Place:
 
     Args:
         place: the place to evaluate.
+        downstream_readers: when True, a lone non-drop change settles as stands.
     """
     place.notes = tuple(
         f"{one.role}: {note}"
@@ -316,10 +317,10 @@ def marks_pass(place: Place) -> Place:
         role: text if text is not None else place.base
         for role, text in proposals.items()
     }
-    return _from_sides(place, sides)
+    return _from_sides(place, sides, downstream_readers=downstream_readers)
 
 
-def answers_pass(place: Place, turn: int) -> Place:
+def answers_pass(place: Place, turn: int, *, downstream_readers: bool = False) -> Place:
     """Narrow a carried-forward place by the roles' answers at `turn`.
 
     A human-query answer refuses the place before any side is reduced.
@@ -331,6 +332,7 @@ def answers_pass(place: Place, turn: int) -> Place:
     Args:
         place: the place, carrying what the marks pass left and the answers.
         turn: which turn's answers to apply.
+        downstream_readers: when True, a lone non-drop change settles as stands.
     """
     human = tuple(
         f"{role}: human query must be replaced before folding: {answer.reason}"
@@ -419,7 +421,7 @@ def answers_pass(place: Place, turn: int) -> Place:
             question=Question.ESCALATION,
             owed=(),
         )
-    return _from_sides(place, sides, turn)
+    return _from_sides(place, sides, turn, downstream_readers=downstream_readers)
 
 
 def dispositions_pass(place: Place) -> Place:
@@ -464,7 +466,11 @@ def dispositions_pass(place: Place) -> Place:
 
 
 def decide(
-    places: dict[str, Place], moves: "dict[str, Move] | None" = None, turn: int = 0
+    places: dict[str, Place],
+    moves: "dict[str, Move] | None" = None,
+    turn: int = 0,
+    *,
+    downstream_readers: bool = False,
 ) -> dict[str, Place]:
     """Every move's placement, then every place, in the one order they run in.
 
@@ -485,18 +491,20 @@ def decide(
         moves: key -> move, from `desk.evaluate.move.moves_in`. Mutated.
             None from the tests alone; `desk.work.fold.Fold.run` passes its dict.
         turn: the turn to decide at -- every answer up to it is applied.
+        downstream_readers: when True, a lone non-drop change or lone move
+            settles when a later non-compaction multi-role stage reads it.
 
     Returns:
         `places`, decided.
     """
     moves = {} if moves is None else moves
     for move in moves.values():
-        placement_pass(move, places, turn)
+        placement_pass(move, places, turn, downstream_readers=downstream_readers)
         decide_ends(move, places)
     for place in places.values():
-        marks_pass(place)
+        marks_pass(place, downstream_readers=downstream_readers)
         for t in range(1, turn + 1):
-            answers_pass(place, t)
+            answers_pass(place, t, downstream_readers=downstream_readers)
     for move in moves.values():
         keep_movers(move, places, turn)
         cover_ends(move, places)
@@ -778,7 +786,12 @@ def _unify_wraps(place: Place, sides: dict[str, str]) -> dict[str, str]:
 
 
 def _settled_single_side(
-    place: Place, text: str, sides: dict[str, str], turn: int
+    place: Place,
+    text: str,
+    sides: dict[str, str],
+    turn: int,
+    *,
+    downstream_readers: bool = False,
 ) -> Place:
     """Place state when every proposing role holds the same text `text`."""
     owed = owed_a_say(place, text, sides, turn)
@@ -792,8 +805,14 @@ def _settled_single_side(
             owed=owed,
         )
     if len(sides) == 1 and text != place.base and not _heard_by_another(place, sides):
-        # A change no role but its proposer read is put to the chief, and
-        # no role is owed a turn for it.
+        whole_drop = text == "" and not any(
+            isinstance(one.mark, MoveMark) and one.touch is Touch.ORIGIN
+            for one in proposing(place.filed)
+        )
+        if downstream_readers and not whole_drop:
+            return _set(place, State.STANDS, text=text, sides=sides)
+        # A change no role but its proposer read (or a whole-paragraph drop)
+        # is put to the chief, and no role is owed a turn for it.
         return _set(
             place,
             State.COMPOSED,
@@ -808,22 +827,35 @@ def _settled_single_side(
     return _set(place, state, text=text, sides=sides)
 
 
-def _from_sides(place: Place, sides: dict[str, str], turn: int = 0) -> Place:
+def _from_sides(
+    place: Place,
+    sides: dict[str, str],
+    turn: int = 0,
+    *,
+    downstream_readers: bool = False,
+) -> Place:
     """The place's state from the one text its sides hold, or from their disagreement.
 
     A text every role owed a say has accepted is decided here; a text some have not
     seen is carried forward to exactly those roles, as a composition. A change
     no other role read is carried forward to nobody, which puts it to the
-    chief (`desk.work.fold.put_to`). It is the
-    same question at the first fold and after a turn, so both reach it here
-    rather than each keeping a rule of its own.
+    chief (`desk.work.fold.put_to`), unless a later multi-role stage reads it
+    and the change is not a whole-paragraph drop. It is the same question at the
+    first fold and after a turn, so both reach it here rather than each keeping
+    a rule of its own.
     """
     if not sides:
         return _set(place, State.STANDS)
     sides = _unify_wraps(place, sides)
     distinct = set(sides.values())
     if len(distinct) == 1:
-        return _settled_single_side(place, next(iter(distinct)), sides, turn)
+        return _settled_single_side(
+            place,
+            next(iter(distinct)),
+            sides,
+            turn,
+            downstream_readers=downstream_readers,
+        )
     try:
         composed = compose(place.base, sides)
     except CannotCompose:

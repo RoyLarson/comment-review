@@ -23,6 +23,7 @@ from helpers import (
     a_move,
     a_patch,
     a_real_binder_over,
+    chief_docket_of,
     taken_in_as_filed,
 )
 
@@ -32,6 +33,7 @@ from comment_review.commands import proof as proof_command
 from comment_review.commands import report
 from comment_review.commands import stage as stage_command
 from comment_review.flows import imprimatur, revise
+from comment_review.flows.chief_copy import synthesize_chief_copy
 from comment_review.flows.fan_out import received_binder_of
 from comment_review.flows.jacket import (
     JACKET_FILE,
@@ -43,10 +45,9 @@ from comment_review.flows.jacket import (
     resolved_path,
     save_jacket,
 )
-from comment_review.flows.proof_io import load_binder, load_proof
+from comment_review.flows.proof_io import load_binder, load_proof, save_json
 from comment_review.flows.source import source_of
 from comment_review.flows.stage import ORIGINAL_BINDER
-from comment_review.flows.transcribe import docket_of_proof
 from comment_review.reading.diagnostics import ReadFailure
 
 
@@ -190,13 +191,19 @@ def _folded(tmp_path, monkeypatch, capsys, by_role: dict, stage: str = "4a") -> 
     """The open stage's copies filled, folded and closed by the chief.
 
     Returns:
-        The closed proof's path.
+        The closed copy-chief edit copy's path.
     """
     _filled(tmp_path, stage, by_role)
     code, printed = _collate(tmp_path, monkeypatch, capsys, stage)
     assert code == report.REREADS, printed
-    taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    return tmp_path / "final.json"
+    closed = taken_in_as_filed(tmp_path, monkeypatch, capsys)
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None
+    stage_root = resolved_path(jacket.stages[stage].root, _jacket(tmp_path))
+    chief = synthesize_chief_copy(closed, stage_root)
+    chief_path = tmp_path / "final_chief.json"
+    save_json(chief_path, chief.serialize())
+    return chief_path
 
 
 def _open(tmp_path, monkeypatch, capsys, stage: str, jacket: Path | None = None):
@@ -225,7 +232,7 @@ def _close(tmp_path, monkeypatch, capsys, stage: str, proof: Path):
         str(_jacket(tmp_path)),
         "--stage",
         stage,
-        "--proof",
+        "--chief",
         str(proof),
         with_stderr=True,
     )
@@ -350,12 +357,12 @@ def test_a_proof_that_has_not_closed_does_not_close_its_stage(
     _filled(tmp_path, "4a", CORRECTED)
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4a")
     assert code == report.REREADS, printed
-    # The fold's first proof: the lone correction is still carried to the chief.
+    # Passing a MasterProof (unclosed or otherwise) to --chief is unreadable.
     code, printed = _close(
         tmp_path, monkeypatch, capsys, "4a", tmp_path / "proof0.json"
     )
-    assert code == 1, printed
-    assert "has not closed" in printed
+    assert code == 2, printed
+    assert "edit_copy" in printed
     jacket, _ = load_jacket(_jacket(tmp_path))
     assert jacket is not None and jacket.stages["4a"].closed is None
 
@@ -437,7 +444,7 @@ def test_an_unreadable_jacket_is_an_input_that_cannot_be_read(
     for jacket in (_jacket(tmp_path), missing):
         for argv in (
             ("open", "--repo", str(tmp_path / "repo")),
-            ("close", "--proof", str(proof)),
+            ("close", "--chief", str(proof)),
             ("reopen", "--repo", str(tmp_path / "repo")),
         ):
             verb, *rest = argv
@@ -473,7 +480,7 @@ def test_a_proof_that_cannot_be_read_at_close_is_an_unreadable_input(
             jacket,
             "--stage",
             "4a",
-            "--proof",
+            "--chief",
             str(proof),
         )
         assert (code, out) == (2, ""), err
@@ -484,7 +491,7 @@ def test_a_closed_proof_gone_at_open_is_an_unreadable_input(
     tmp_path, monkeypatch, capsys
 ):
     _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
-    (tmp_path / "final.json").unlink()
+    (tmp_path / "final_chief.json").unlink()
     code, out, err = _streams(
         monkeypatch,
         capsys,
@@ -497,7 +504,7 @@ def test_a_closed_proof_gone_at_open_is_an_unreadable_input(
         str(tmp_path / "repo"),
     )
     assert (code, out) == (2, ""), err
-    assert "final.json" in err
+    assert "final_chief.json" in err
     assert not (tmp_path / "run" / "root4c").exists()
 
 
@@ -536,7 +543,7 @@ def test_a_proof_short_of_a_dispatch_does_not_close_its_stage(
     assert code == 0, printed
     proof = _folded(tmp_path, monkeypatch, capsys, CORRECTED)
     wire = json.loads(proof.read_text(encoding="utf-8"))
-    wire["returned"] = []
+    wire["dispatched"] = []
     proof.write_text(json.dumps(wire), encoding="utf-8")
     code, printed = _close(tmp_path, monkeypatch, capsys, "4a", proof)
     assert code == 1, printed
@@ -723,7 +730,9 @@ def test_accept_all_sets_the_last_stages_tree_page_for_page(
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
     assert code == report.REREADS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    code, printed = _close(tmp_path, monkeypatch, capsys, "4c", tmp_path / "final.json")
+    code, printed = _close(
+        tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
+    )
     assert code == 0, printed
 
     code, printed = _set_run(tmp_path, monkeypatch, capsys)
@@ -733,7 +742,7 @@ def test_accept_all_sets_the_last_stages_tree_page_for_page(
     root4c = tmp_path / "run" / "root4c"
     proof4c, why = load_proof(tmp_path / "final.json")
     assert proof4c is not None, why
-    docket = docket_of_proof(proof4c, root4c)
+    docket = chief_docket_of(proof4c, root4c)
     pulled = revise.pull(docket, root4c, tmp_path / "last")
     assert pulled.refusals == []
     last = {
@@ -1092,7 +1101,9 @@ def test_open_and_replay_allow_out_of_scope_checkout_changes(
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
     assert code == report.REREADS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    code, printed = _close(tmp_path, monkeypatch, capsys, "4c", tmp_path / "final.json")
+    code, printed = _close(
+        tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
+    )
     assert code == 0, printed
 
     (board_dir / "board.md").write_text("- [x] item\n", encoding="utf-8", newline="\n")
@@ -1125,11 +1136,12 @@ def test_open_and_replay_refuse_in_scope_changes(tmp_path, monkeypatch, capsys, 
             "4a",
             {"block-context": {"pkg:m.py@b1": a_clean("pkg:m.py@b1")}},
         )
-        code, printed = _collate(tmp_path, monkeypatch, capsys, "4a")
+        chief4a = tmp_path / "chief4a.json"
+        code, printed = _collate(
+            tmp_path, monkeypatch, capsys, "4a", "--chief-out", str(chief4a)
+        )
         assert code == report.OK, printed
-        proof4a = tmp_path / "final4a.json"
-        (tmp_path / "proof0.json").replace(proof4a)
-        code, printed = _close(tmp_path, monkeypatch, capsys, "4a", proof4a)
+        code, printed = _close(tmp_path, monkeypatch, capsys, "4a", chief4a)
         assert code == 0, printed
 
         extra = repo / "pkg" / "extra.py"
@@ -1146,11 +1158,12 @@ def test_open_and_replay_refuse_in_scope_changes(tmp_path, monkeypatch, capsys, 
             "4c",
             {"block-context": {"pkg:m.py@b1": a_clean("pkg:m.py@b1")}},
         )
-        code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
+        chief4c = tmp_path / "chief4c.json"
+        code, printed = _collate(
+            tmp_path, monkeypatch, capsys, "4c", "--chief-out", str(chief4c)
+        )
         assert code == report.OK, printed
-        proof4c = tmp_path / "final4c.json"
-        (tmp_path / "proof0.json").replace(proof4c)
-        code, printed = _close(tmp_path, monkeypatch, capsys, "4c", proof4c)
+        code, printed = _close(tmp_path, monkeypatch, capsys, "4c", chief4c)
         assert code == 0, printed
 
         extra.write_text("x = 1\n", encoding="utf-8", newline="\n")
@@ -1223,7 +1236,9 @@ def test_open_and_replay_refuse_when_moved_out_destination_changed(
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
     assert code == report.REREADS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    code, printed = _close(tmp_path, monkeypatch, capsys, "4c", tmp_path / "final.json")
+    code, printed = _close(
+        tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
+    )
     assert code == 0, printed
 
     target.write_text(
@@ -1311,7 +1326,9 @@ def test_open_and_replay_refuse_eol_rewrite_on_moved_out_destination(
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
     assert code == report.REREADS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    code, printed = _close(tmp_path, monkeypatch, capsys, "4c", tmp_path / "final.json")
+    code, printed = _close(
+        tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
+    )
     assert code == 0, printed
 
     target.write_bytes(original.replace(b"\n", b"\r\n"))
@@ -1369,7 +1386,9 @@ def test_replay_ignores_run_dir_placed_inside_checkout(tmp_path, monkeypatch, ca
         with_stderr=True,
     )
     assert code == report.REREADS, printed
-    taken_in_as_filed(run_dir, monkeypatch, capsys)
+    closed = taken_in_as_filed(run_dir, monkeypatch, capsys)
+    chief_path = run_dir / "final_chief.json"
+    save_json(chief_path, synthesize_chief_copy(closed, repo).serialize())
     code, printed = run_command(
         monkeypatch,
         capsys,
@@ -1379,8 +1398,8 @@ def test_replay_ignores_run_dir_placed_inside_checkout(tmp_path, monkeypatch, ca
         str(jacket_file),
         "--stage",
         "4a",
-        "--proof",
-        str(run_dir / "final.json"),
+        "--chief",
+        str(chief_path),
         with_stderr=True,
     )
     assert code == 0, printed

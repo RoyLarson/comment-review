@@ -29,6 +29,7 @@ from helpers import (
 )
 
 from comment_review.binder.binder import bind
+from comment_review.commands import disposition as disposition_command
 from comment_review.commands import proof as proof_command
 from comment_review.commands import report
 from comment_review.commands import turn as turn_command
@@ -587,13 +588,11 @@ def test_a_bad_place_is_named_the_same_by_every_command_that_reads_the_proof(
     code, out = run_command(
         monkeypatch,
         capsys,
-        proof_command,
-        "--jacket",
-        str(a_closed_run(tmp_path / "repo", path)),
-        "--repo",
-        str(tmp_path / "repo"),
+        disposition_command,
+        "--proof",
+        str(path),
         "--out",
-        str(tmp_path / "r1"),
+        str(tmp_path / "chief.json"),
         with_stderr=True,
     )
     assert code != 0 and named in out, out
@@ -662,13 +661,14 @@ class TestProofTakesAClosedProof:
     def test_a_closed_proof_transcribes_to_one_alteration_per_decided_place(
         self, tmp_path, monkeypatch, capsys
     ):
+        from helpers import chief_docket_of
+
         from comment_review.flows.proof_io import load_proof
-        from comment_review.flows.transcribe import docket_of_proof
 
         proof, repo = a_closed_proof(tmp_path, monkeypatch, capsys)
         loaded, why = load_proof(proof)
         assert loaded is not None, why
-        docket = docket_of_proof(loaded, repo)
+        docket = chief_docket_of(loaded, repo)
         (schedule,) = docket.schedules
         assert schedule.path == "m.py"
         assert [one.text for one in schedule.alterations] == [BOTH_FIXED]
@@ -676,14 +676,18 @@ class TestProofTakesAClosedProof:
     def test_a_proof_still_carrying_a_place_forward_is_refused(
         self, tmp_path, monkeypatch, capsys
     ):
-        """The fold has not settled that text, so there is nothing to set and
-        no revise is pulled. The place is named on stdout."""
+        """The fold has not settled that text, so no chief copy is built and
+        no revise is pulled. The place is named in the refusal."""
+        from comment_review.flows.chief_copy import synthesize_chief_copy
+        from comment_review.flows.proof_io import load_proof
+        from comment_review.flows.transcribe import CannotTranscribe
+
         assert a_stage_dealt(tmp_path, monkeypatch, capsys) == report.REREADS
-        code, out = _set(
-            tmp_path, monkeypatch, capsys, tmp_path / "proof0.json", tmp_path / "repo"
-        )
-        assert code == 1, out
-        assert PLACE in out and "nothing drafted" in out
+        loaded, why = load_proof(tmp_path / "proof0.json")
+        assert loaded is not None, why
+        with pytest.raises(CannotTranscribe) as raised:
+            synthesize_chief_copy(loaded, tmp_path / "repo")
+        assert any(PLACE in reason for reason in raised.value.reasons)
         assert not (tmp_path / "r1").exists()
 
     def test_a_jacket_that_will_not_read_reports_and_writes_nothing(
@@ -731,8 +735,8 @@ class TestProofTakesAClosedProof:
         # Its own opener: the proof decided everything it holds, and what
         # could not be honoured is the list of places -- so this must not
         # read as a fact about the proof.
-        assert "the approval names a place this proof cannot set" in out
-        assert "the proof decided nothing that can be set" not in out
+        assert "the approval names a place this chief copy cannot set" in out
+        assert "this chief copy decided nothing that can be set" not in out
 
     def test_an_unchanged_approved_place_produces_no_message_or_alteration(
         self, tmp_path, monkeypatch, capsys

@@ -35,12 +35,14 @@ from pathlib import Path
 
 from comment_review.commands.report import (
     BROKEN,
+    OK,
     code_for,
     counted,
     human_answers,
     print_report,
     refused,
     save_next_batch,
+    write_chief_copy,
 )
 from comment_review.flows.answers import returned_slots_of, slot_key
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
@@ -89,6 +91,11 @@ def main() -> int:
         metavar="PATH",
         help="where to write the next turn's batch; nothing is written when"
         " nothing is carried forward",
+    )
+    ap.add_argument(
+        "--chief-out",
+        metavar="PATH",
+        help="where to write the copy chief's edit copy when the turn closes the proof",
     )
     ap.add_argument(
         "--repo",
@@ -149,6 +156,11 @@ def main() -> int:
         return code_for(out)
 
     turn = turn_of(result.proof)
+    code = code_for(out)
+    if code == OK and args.chief_out:
+        err = write_chief_copy(args.chief_out, result.proof, root)
+        if err is not None:
+            return err
     save_proof(Path(args.proof_out), result.proof)
     print(
         f"{args.proof_out}: the master proof after turn {turn} --"
@@ -156,4 +168,4 @@ def main() -> int:
     )
     save_next_batch(args.batch_out, result.batch, turn + 1, result.proof.edit_copies)
 
-    return code_for(out)
+    return code

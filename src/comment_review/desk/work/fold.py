@@ -35,6 +35,7 @@ class Fold:
     places: dict[str, Place]
     recorded: dict[str, Move] = field(default_factory=dict)
     turn: int = 0
+    downstream_readers: bool = False
     events: list = field(default_factory=list)
     committed: bool = False
     moves: dict[str, Move] = field(init=False)
@@ -64,7 +65,12 @@ class Fold:
         (`desk.report`): the refusals are gathered apart from what a
         commit reports, and only a commit reports the second list.
         """
-        decide(self.places, self.moves, self.turn)
+        decide(
+            self.places,
+            self.moves,
+            self.turn,
+            downstream_readers=self.downstream_readers,
+        )
         refusals: list[events.Refused] = []
         on_commit: list = []
         for address in sorted(self.places):

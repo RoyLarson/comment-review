@@ -13,12 +13,12 @@ from helpers import (
     a_move,
     a_real_binder_over,
     git_in,
-    taken_in_as_filed,
 )
 
 from comment_review.commands import check as check_command
 from comment_review.commands import collate as collate_command
 from comment_review.commands import report
+from comment_review.flows.chief_copy import synthesize_chief_copy
 from comment_review.flows.fan_out import received_binder_of
 from comment_review.flows.gather import gather
 from comment_review.flows.jacket import (
@@ -28,7 +28,7 @@ from comment_review.flows.jacket import (
     put_topology,
     resolved_path,
 )
-from comment_review.flows.proof_io import load_binder
+from comment_review.flows.proof_io import load_binder, load_proof, save_json
 from comment_review.flows.source import source_of
 from comment_review.flows.stage import (
     ORIGINAL_BINDER,
@@ -108,11 +108,12 @@ def test_sharded_4c_opens_checks_and_collates_after_4a_unscoped_move(
         str(tmp_path / "proof0.json"),
         with_stderr=True,
     )
-    assert code == report.REREADS, printed
-    taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    proof_4a = tmp_path / "final4a.json"
-    (tmp_path / "final.json").replace(proof_4a)
-    assert close_stage(jacket_file, "4a", proof_4a) == []
+    assert code == report.OK, printed
+    loaded_4a, why = load_proof(tmp_path / "proof0.json")
+    assert loaded_4a is not None, why
+    chief_4a = tmp_path / "chief4a.json"
+    save_json(chief_4a, synthesize_chief_copy(loaded_4a, repo).serialize())
+    assert close_stage(jacket_file, "4a", chief_4a) == []
 
     lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
     assert reasons_4c == [], reasons_4c
@@ -170,6 +171,7 @@ def test_sharded_4c_opens_checks_and_collates_after_4a_unscoped_move(
         assert sorted(flat) == ["a.py", "b.py", "n.py"]
 
     proof_4c = tmp_path / "proof4c.json"
+    chief_4c = tmp_path / "chief4c.json"
     code, printed = run_command(
         monkeypatch,
         capsys,
@@ -180,10 +182,12 @@ def test_sharded_4c_opens_checks_and_collates_after_4a_unscoped_move(
         "4c",
         "--proof-out",
         str(proof_4c),
+        "--chief-out",
+        str(chief_4c),
         with_stderr=True,
     )
     assert code == report.OK, printed
-    assert close_stage(jacket_file, "4c", proof_4c) == []
+    assert close_stage(jacket_file, "4c", chief_4c) == []
 
 
 def _run_two_stage_clean(
@@ -225,6 +229,7 @@ def _run_two_stage_clean(
         copy_path.write_text(json.dumps(copy), encoding="utf-8")
 
     proof_4a = tmp_path / "proof4a.json"
+    chief_4a = tmp_path / "chief4a.json"
     code, printed = run_command(
         monkeypatch,
         capsys,
@@ -235,10 +240,12 @@ def _run_two_stage_clean(
         "4a",
         "--proof-out",
         str(proof_4a),
+        "--chief-out",
+        str(chief_4a),
         with_stderr=True,
     )
     assert code == report.OK, printed
-    assert close_stage(jacket_file, "4a", proof_4a) == []
+    assert close_stage(jacket_file, "4a", chief_4a) == []
     return jacket_file
 
 
@@ -278,7 +285,12 @@ def _close_stage_clean(
         with_stderr=True,
     )
     assert code == report.OK, printed
-    assert close_stage(jacket_file, stage, proof_path) == []
+    loaded, why = load_proof(proof_path)
+    assert loaded is not None, why
+    chief_path = tmp_path / f"chief_{stage}.json"
+    stage_root = resolved_path(jacket.stages[stage].root, jacket_file)
+    save_json(chief_path, synthesize_chief_copy(loaded, stage_root).serialize())
+    assert close_stage(jacket_file, stage, chief_path) == []
 
 
 def test_out_of_scope_changes_do_not_block_open_or_replay(
@@ -483,7 +495,10 @@ def test_reopen_first_stage_verifies_against_original_binder_and_keeps_baseline(
     initial = gather(repo.resolve(), [repo / rel for rel in scope])
     assert not initial.unreadable, initial.unreadable
     topology = compose(
-        [("4a", [("ownership-context", 1)]), ("4c", [("block-context", 1)])],
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+        ],
         initial.binder,
     )
     run_dir = tmp_path / "run"
@@ -522,7 +537,10 @@ def test_original_binder_grows_only_after_verifying_new_file_sha(
     initial = gather(repo.resolve(), [repo / rel for rel in scope])
     assert not initial.unreadable, initial.unreadable
     topology = compose(
-        [("4a", [("ownership-context", 1)]), ("4c", [("block-context", 1)])],
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+        ],
         initial.binder,
     )
     run_dir = tmp_path / "run"
@@ -560,11 +578,12 @@ def test_original_binder_grows_only_after_verifying_new_file_sha(
         str(tmp_path / "proof0.json"),
         with_stderr=True,
     )
-    assert code == report.REREADS, printed
-    taken_in_as_filed(tmp_path, monkeypatch, capsys)
-    proof_4a = tmp_path / "final4a.json"
-    (tmp_path / "final.json").replace(proof_4a)
-    assert close_stage(jacket_file, "4a", proof_4a) == []
+    assert code == report.OK, printed
+    loaded_4a, why = load_proof(tmp_path / "proof0.json")
+    assert loaded_4a is not None, why
+    chief_4a = tmp_path / "chief4a.json"
+    save_json(chief_4a, synthesize_chief_copy(loaded_4a, repo).serialize())
+    assert close_stage(jacket_file, "4a", chief_4a) == []
 
     before_grow, problems = load_binder(run_dir / ORIGINAL_BINDER)
     assert before_grow is not None, problems

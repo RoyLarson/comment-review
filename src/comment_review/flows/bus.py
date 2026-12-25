@@ -42,7 +42,7 @@ from comment_review import constants
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
-from comment_review.desk.collator import Cache, Problem
+from comment_review.desk.collator import Cache, Problem, cited_problems
 from comment_review.desk.dispositions.table import DISPOSITIONS
 from comment_review.desk.evaluate.move import moves_in
 from comment_review.desk.proof.answer import Answer, Question
@@ -50,9 +50,11 @@ from comment_review.desk.proof.disposition import (
     CHIEF,
     Disposition,
     RecastRuling,
+    TakenInRuling,
     read_disposition,
 )
 from comment_review.desk.proof.edit_copy import EditCopy
+from comment_review.desk.proof.mark import without_location
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.move import Move, is_open, key_of
 from comment_review.desk.proof.place import Place
@@ -105,6 +107,7 @@ class CopiesReturned(NamedTuple):
     binders: tuple[Binder, ...] | None = None
     dispatched: tuple[str, ...] = ()
     returned: tuple[str, ...] = ()
+    downstream_readers: bool = False
 
 
 class AnswersReturned(NamedTuple):
@@ -149,6 +152,7 @@ class DispositionsWritten(NamedTuple):
     proof: MasterProof
     dispositions: list
     human: tuple[HumanAnswer, ...] = ()
+    root: Path | None = None
 
 
 class Result(NamedTuple):
@@ -203,6 +207,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         stage=message.stage,
         row=message.topology,
         human=message.human,
+        downstream_readers=message.downstream_readers,
     )
     if admission.unadmitted:
         return _rolled_back(admission.problems, [], unreadable=admission.unadmitted)
@@ -240,6 +245,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         },
         dispatched=message.dispatched,
         returned=message.returned,
+        downstream_readers=message.downstream_readers,
     )
     return _commit(proof, admission.fold)
 
@@ -271,6 +277,39 @@ def turn_of(proof: MasterProof) -> int:
     return max(
         (at for record in (*proof.places, *proof.moves) for at in record.answers),
         default=0,
+    )
+
+
+#: Ruling wire names exported for `commands/disposition.py`.
+RULING_TAKEN_IN = TakenInRuling.name
+RULING_NAMES: tuple[str, ...] = (TakenInRuling.name, RecastRuling.name)
+
+
+def unclosed(proof: MasterProof) -> list[str]:
+    """One reason per place still undecided and per move still open; [] when closed."""
+    places = [
+        f"{CHIEF} {place.address}: {place.state} -- this proof is not closed,"
+        " so nothing on it is decided"
+        for place in proof.places
+        if place.state not in DECIDED
+    ]
+    moves = [
+        f"{CHIEF} {move.key}: the placement of this move is {move.placement} and"
+        " not ruled on, so this proof is not closed"
+        for move in proof.moves
+        if is_open(move)
+    ]
+    return places + moves
+
+
+def _has_contributing_sources(place: Place) -> bool:
+    """Whether any filed mark or turn answer at `place` carries a source."""
+    if any(one.mark.sources for one in place.filed):
+        return True
+    return any(
+        bool(getattr(answer, "sources", ()))
+        for by_role in place.answers.values()
+        for answer in by_role.values()
     )
 
 
@@ -335,7 +374,15 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
         for key, answer in answers.items():
             target = moves[key].answers if key in moves else places[key].answers
             target.setdefault(turn, {})[role] = answer
-    return _commit(message.proof, Fold(places, moves, turn=turn).run())
+    return _commit(
+        message.proof,
+        Fold(
+            places,
+            moves,
+            turn=turn,
+            downstream_readers=message.proof.downstream_readers,
+        ).run(),
+    )
 
 
 def _unsent(
@@ -366,24 +413,11 @@ def _unsent(
 def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]:
     """The chief's rulings written onto the moves and places, then folded.
 
-    Nothing survives the chief's ruling unruled, and each place and each move
-    takes one ruling: a second ruling at the same place or on the same move,
-    identical or not, is refused by name and neither is applied, since the
-    chief has not said which one stands. A ruling naming a move (`to`) rules
-    its placement, and every move still undecided takes one. A
-    place carried forward takes a ruling on its words, and one with none is
-    refused by name and with the roles it was put to. A place the roles
-    decided takes a recast and no other ruling, so the chief can bring its
-    text into line with the style sheet; a
-    recast whose prose is the decided text changes nothing and is refused. A
-    ruling at a place that rides to the human, or that waits on its move, is
-    refused as well. Which states each ruling closes is its row's `closes`,
-    in `desk.dispositions.table`. A recast of an `f` place the human has not
-    approved rolls the message back as one `AsksTheHuman`.
-
-    A placement ruling agrees or withdraws its move, and an end that then
-    needs words is carried forward in what this commits, for the chief to
-    rule on the proof it writes.
+    Pre-existing rulings already saved on `message.proof` are preserved. When
+    `message.dispositions` is non-empty, valid rulings commit incrementally and
+    any remaining carried-forward places or open moves are emitted as put to
+    `copy-chief`. When `message.dispositions` is empty and carried-forward
+    items remain, each unruled item is refused by name.
     """
     _, why = admit_proof(message.proof)
     if why:
@@ -396,6 +430,13 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     # A place's address and a move's key never coincide, so one set holds both.
     ruled: set[str] = set()
     applied: list[Disposition] = []
+    cache: Cache = {}
+    root_text = message.proof.read_from.get("root")
+    effective_root = (
+        message.root
+        if message.root is not None
+        else (Path(root_text) if isinstance(root_text, str) and root_text else None)
+    )
     for i, entry in enumerate(message.dispositions, 1):
         named = str(entry.get("address") or "") if isinstance(entry, dict) else ""
         if constants.holds_surrogate(named):
@@ -456,36 +497,90 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                 )
             )
             continue
+        if isinstance(disposition, RecastRuling):
+            if disposition.sources:
+                if effective_root is None:
+                    problems.append(
+                        Problem(
+                            CHIEF,
+                            disposition.address,
+                            "no checkout to resolve cited sources against",
+                        )
+                    )
+                    continue
+                cited = cited_problems(
+                    disposition.address, disposition.sources, effective_root, cache
+                )
+                if cited:
+                    problems += [
+                        Problem(
+                            CHIEF,
+                            disposition.address,
+                            without_location(disposition.address, msg),
+                        )
+                        for msg in cited
+                    ]
+                    continue
+            elif (
+                message.root is not None
+                and disposition.prose != ""
+                and not _has_contributing_sources(place)
+            ):
+                problems.append(
+                    Problem(
+                        CHIEF,
+                        disposition.address,
+                        "recast needs --cite when this place has no contributing"
+                        " sources",
+                    )
+                )
+                continue
         place.disposition = disposition
         applied.append(disposition)
-    for key in sorted(moves):
-        move = moves[key]
-        if is_open(move) and move.disposition is None:
-            problems.append(
-                Problem(
-                    CHIEF,
-                    key,
-                    f"the placement of this move is {move.placement} and not ruled on",
+    if not message.dispositions:
+        for key in sorted(moves):
+            move = moves[key]
+            if is_open(move) and move.disposition is None:
+                problems.append(
+                    Problem(
+                        CHIEF,
+                        key,
+                        f"the placement of this move is {move.placement}"
+                        " and not ruled on",
+                    )
                 )
-            )
-    for address in sorted(places):
-        place = places[address]
-        if place.state in CARRIED and place.disposition is None:
-            problems.append(
-                Problem(
-                    CHIEF,
-                    address,
-                    "carried forward and not ruled on -- it was put to "
-                    f"{', '.join(put_to(asked(place)))}",
+        for address in sorted(places):
+            place = places[address]
+            if place.state in CARRIED and place.disposition is None:
+                problems.append(
+                    Problem(
+                        CHIEF,
+                        address,
+                        "carried forward and not ruled on -- it was put to "
+                        f"{', '.join(put_to(asked(place)))}",
+                    )
                 )
-            )
     approvals, declined = corrections_in_rulings(applied, message.human)
     problems += declined
     asks = _asks(approvals, ())
     if problems or asks:
         return _rolled_back(problems, asks)
     turn = turn_of(message.proof)
-    return _commit(message.proof, Fold(places, moves, turn=turn).run())
+    fold = Fold(
+        places,
+        moves,
+        turn=turn,
+        downstream_readers=message.proof.downstream_readers,
+    ).run()
+    out, result = _commit(message.proof, fold)
+    if result is not None and message.dispositions:
+        out = [
+            ev._replace(roles=(CHIEF,))
+            if isinstance(ev, (events.CarriedForward, events.PlacementCarried))
+            else ev
+            for ev in out
+        ]
+    return out, result
 
 
 def _rolled_back(

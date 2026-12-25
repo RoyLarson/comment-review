@@ -283,12 +283,9 @@ def test_jacket_proof_writes_diff_and_diff3_for_two_role_composition(
     assert (out_dir / "m.py.diff").read_text(encoding="utf-8") == "".join(
         unified(base, composed, "m.py@b1")
     )
-    diff3_text = (out_dir / "m.py.diff3").read_text(encoding="utf-8")
-    assert "=== m.py@b1 ===\n" in diff3_text
-    assert "||||||| base\n" in diff3_text
-    assert "======= block-context\n" in diff3_text
-    assert "======= function-context\n" in diff3_text
-    assert f"composed:\n{composed}\n" in diff3_text
+    # Closed chief copy collapses the two-role composition into one copy-chief
+    # mark, so replay has no per-role sides to emit `.diff3`.
+    assert not (out_dir / "m.py.diff3").exists()
 
 
 def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, capsys):
@@ -315,12 +312,12 @@ def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, caps
     git_in(repo, "commit", "-q", "--allow-empty", "-m", "fixture")
     ref = git_in(repo, "rev-parse", "HEAD")
 
-    from comment_review.flows.transcribe import docket_of_proof
+    from helpers import chief_docket_of
 
     stage2_repo = tmp_path / "stage2_repo"
     loaded_proof1, why = load_proof(proof1_path)
     assert loaded_proof1 is not None, why
-    pulled = revise.pull(docket_of_proof(loaded_proof1, repo), repo, stage2_repo)
+    pulled = revise.pull(chief_docket_of(loaded_proof1, repo), repo, stage2_repo)
     assert pulled.refusals == []
     (stage2_repo / "src/comment_review/desk/proof").mkdir(parents=True)
     (stage2_repo / "src/comment_review/desk/proof/mark.py").write_bytes(
@@ -369,13 +366,29 @@ def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, caps
         '[[stage]]\nname = "4b"\nkind = "editorial"\nreads = "revise:4a"\n'
         '  [[stage.dispatch]]\n  role = "block-context"\n'
     )
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    chief1_path = stage1_dir / "chief1.json"
+    chief1_path.write_text(
+        json.dumps(synthesize_chief_copy(loaded_proof1, repo).serialize(), indent=2),
+        encoding="utf-8",
+    )
+    loaded_proof2, why = load_proof(proof2_path)
+    assert loaded_proof2 is not None, why
+    chief2_path = stage2_dir / "chief2.json"
+    chief2_path.write_text(
+        json.dumps(
+            synthesize_chief_copy(loaded_proof2, stage2_repo).serialize(), indent=2
+        ),
+        encoding="utf-8",
+    )
     stages = {
         "4a": StageEntry(
             stored_path(repo, jacket),
             "binder.json",
             (),
             Closed(
-                stored_path(proof1_path, jacket), sha256_hex(proof1_path.read_bytes())
+                stored_path(chief1_path, jacket), sha256_hex(chief1_path.read_bytes())
             ),
         ),
         "4b": StageEntry(
@@ -383,7 +396,7 @@ def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, caps
             "binder.json",
             (),
             Closed(
-                stored_path(proof2_path, jacket), sha256_hex(proof2_path.read_bytes())
+                stored_path(chief2_path, jacket), sha256_hex(chief2_path.read_bytes())
             ),
         ),
     }

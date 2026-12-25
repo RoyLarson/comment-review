@@ -421,7 +421,7 @@ def recast_approval(at: str, reason: str, prose: str) -> tuple[HumanQuery | None
     """Build the chief's matter-approval question for a `recast` at `at`."""
     if not _in_matter(at):
         return None, f"{at}: recast approval requires an f place"
-    return _approval(CHIEF, at, "recast", reason, prose), ""
+    return _approval(CHIEF, at, RecastRuling.name, reason, prose), ""
 
 
 def kind_of_query(query: HumanQuery) -> str:

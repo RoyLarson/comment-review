@@ -16,6 +16,7 @@ from helpers import (
     a_real_binder_over,
     a_source,
     an_add,
+    chief_docket_of,
     copies_over,
     patched,
     returned,
@@ -41,7 +42,6 @@ from comment_review.flows.human import HumanAnswer
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import load_proof, save_proof
 from comment_review.flows.revise import pull
-from comment_review.flows.transcribe import docket_of_proof
 
 BASE = "# one\n# two\n# three"
 OTHER = "# four\n# five\n# six"
@@ -299,7 +299,7 @@ def test_two_moves_keep_both_origins_and_one_arrival_after_proof_reload(
         assert (
             one.mark is reloaded.edit_copies[copy - 1].sheets[sheet - 1].marks[mark - 1]
         )
-    schedules = docket_of_proof(reloaded, root).schedules
+    schedules = chief_docket_of(reloaded, root).schedules
     assert {
         one.cue: one.text for schedule in schedules for one in schedule.alterations
     } == {"b1": "# one", "b2": "# two", "b3": arrival}
@@ -403,7 +403,7 @@ def test_two_moves_and_a_composition_deferral_write_the_expected_page(
         "m.py@b1 -> m.py@b3",
         "m.py@b2 -> m.py@b3",
     }
-    pulled = pull(docket_of_proof(proof, root), root, tmp_path / "revise")
+    pulled = pull(chief_docket_of(proof, root), root, tmp_path / "revise")
     assert pulled.refusals == []
     expected = (
         b"v0 = 0\n# one\nv1 = 1\n# two\nv2 = 2\n"
@@ -2331,7 +2331,7 @@ class TestAnOpenMoveIsNotTranscribed:
     def test_a_contested_move_the_chief_ruled_is_transcribed(self, tmp_path):
         proof, root = self._ruled(tmp_path)
         assert [m.placement for m in proof.moves] == ["agreed"]
-        (schedule,) = docket_of_proof(proof, root).schedules
+        (schedule,) = chief_docket_of(proof, root).schedules
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# one\n# three"),
             ("b2", ARRIVAL),

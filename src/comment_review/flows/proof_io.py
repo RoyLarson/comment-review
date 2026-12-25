@@ -2,6 +2,7 @@
 
     load_binder(path)   -> (Binder | None, problems)
     load_copy(path)     -> (the edit_copy wire dict, problems)
+    decode_copy(path, raw) -> (EditCopy | None, problems)
     load_proof(path)    -> (MasterProof | None, problems)
     load_topology(path) -> (list[Stage] | None, problems)
     load_answers(path)  -> (tuple[HumanAnswer, ...], problems)
@@ -30,6 +31,7 @@ from typing import Any
 
 from comment_review import exceptions
 from comment_review.binder.binder import Binder
+from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import read as read_topology
@@ -106,6 +108,18 @@ def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
     if loaded is None:
         return None, why
     return MasterProof.deserialize(str(path), loaded)
+
+
+def decode_copy(path: Path, raw: bytes) -> tuple[EditCopy | None, list[str]]:
+    """Decode raw UTF-8 bytes as an edit copy at `path`, or return problems."""
+    try:
+        text = raw.decode("utf-8")
+    except exceptions.READ_ERRORS as err:
+        return None, [f"cannot read {path}: {err}"]
+    loaded, problem = object_of(text, "edit_copy")
+    if problem:
+        return None, [f"{path} is {problem}"]
+    return EditCopy.deserialize(str(path), loaded)
 
 
 def decode_proof(path: Path, raw: bytes) -> tuple[MasterProof | None, list[str]]:

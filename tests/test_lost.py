@@ -4,9 +4,11 @@ from helpers import git_in
 
 from comment_review.__main__ import main
 from comment_review.binder.page import Page
-from comment_review.desk.proof.master_proof import MasterProof
-from comment_review.desk.proof.move import Move, Placement
-from comment_review.desk.proof.place import Place
+from comment_review.desk.proof.disposition import CHIEF
+from comment_review.desk.proof.edit_copy import EditCopy
+from comment_review.desk.proof.mark import MoveMark
+from comment_review.desk.proof.move import Placement
+from comment_review.desk.proof.sheet import Sheet
 from comment_review.flows.jacket import (
     Closed,
     Jacket,
@@ -15,7 +17,7 @@ from comment_review.flows.jacket import (
     stored_path,
 )
 from comment_review.flows.page_for import page_of
-from comment_review.flows.proof_io import save_proof
+from comment_review.flows.proof_io import save_json
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import Source, sha256_hex
 
@@ -59,16 +61,10 @@ def _lost(capsys, repo, *args) -> list[str]:
     """`lost`'s output lines; a run with no `--jacket` gets one with no move."""
     if "--jacket" not in args:
         tmp = repo.parent
-        empty = MasterProof(
-            stage="4a",
-            read_from={},
-            edit_copies=(),
-            page_readings={},
-            page_shas={},
-            places=(),
-            moves=(),
+        empty = EditCopy(
+            role=CHIEF, read_from={"root": str(repo)}, sheets=(), stage="4a"
         )
-        save_proof(tmp / "empty.json", empty)
+        save_json(tmp / "empty.json", empty.serialize())
         args = ("--jacket", _jacket(tmp, tmp / "empty.json"), *args)
     assert main(["lost", "--repo", str(repo), *map(str, args)]) == 0
     return capsys.readouterr().out.splitlines()
@@ -95,21 +91,48 @@ def _jacket(tmp_path, proof=None):
 
 
 def _move_proof(tmp_path, repo, placement: Placement):
-    """A closed proof holding one move of `mod.py`'s comment into `other.py`."""
+    """A closed chief copy holding one move of `mod.py`'s comment into `other.py`."""
     origin, destination = _page(repo, "mod.py"), _page(repo, "other.py")
     moved = next(p for p in origin.paragraphs if "cache holds" in p.text)
     to = next(p for p in destination.paragraphs if p.text)
-    proof = MasterProof(
+    marks = ()
+    if placement is Placement.AGREED:
+        marks = (
+            MoveMark(
+                address=moved.address,
+                anchor=moved.anchor,
+                raw_text=to.raw_text + "\n" + moved.raw_text,
+                reason="moved",
+                sources=(
+                    {
+                        "cite": "mod.py:1",
+                        "verbatim": (repo / "mod.py")
+                        .read_text(encoding="utf-8")
+                        .splitlines()[0]
+                        .strip(),
+                    },
+                ),
+                from_="moved",
+                to=to.address,
+                change=moved.raw_text,
+            ),
+        )
+    chief = EditCopy(
+        role=CHIEF,
+        read_from={"root": str(repo)},
         stage="4a",
-        read_from={},
-        edit_copies=(),
-        page_readings={"mod.py": origin.reading, "other.py": destination.reading},
-        page_shas={"mod.py": origin.sha, "other.py": destination.sha},
-        places=(Place(moved.address, moved.anchor, moved.raw_text),),
-        moves=(Move(moved.address, to.address, placement=placement),),
+        sheets=(
+            Sheet(path="mod.py", sha=origin.sha, marks=marks, reading=origin.reading),
+            Sheet(
+                path="other.py",
+                sha=destination.sha,
+                marks=(),
+                reading=destination.reading,
+            ),
+        ),
     )
-    path = tmp_path / f"proof-{placement.name}.json"
-    save_proof(path, proof)
+    path = tmp_path / f"chief-{placement.name}.json"
+    save_json(path, chief.serialize())
     return path
 
 
