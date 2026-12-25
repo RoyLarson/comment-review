@@ -2,9 +2,9 @@
 
 ```
 Status:   open
-Progress: 7 of 40 tasks closed
+Progress: 8 of 40 tasks closed
 Owner:    backend
-Requires-Roy: true
+Requires-Roy: false
 Raised:   2026-11-05 (Process #281 and the three flow audits, 2026-11-05)
 ```
 
@@ -109,7 +109,8 @@ evidence is checked when the task is worked.
 - [ ] T37 | State the checked: dict ty workaround's reason in one place
         > 2026-11-23 Stated in docket, answers, edit_copy, binder; two reasons differ
 - [ ] T38 | Move each command's file reads and writes into the flow it invokes
-- [?] T39 | Decide whether an address's path half is matched folded or exact
+- [x] T39 | Ruled exact path-half matching, .lower() folding; Process #433 | 8feaa5c1 | Decide
+      whether an address's path half is matched folded or exact
         > 2026-12-24 Outcome: match exact; .lower() for diagnostics and duplicate guards
 - [ ] T40 | Make the matching T39 chooses decide an address's path half for
       verify, transcribe, fill, bus and check

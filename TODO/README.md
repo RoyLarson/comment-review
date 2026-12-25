@@ -253,7 +253,7 @@ that changed a published name or rule:
 | [freeform-run-findings](freeform-run-findings.md) | agents | -- | 24/26 | What the first live freeform run showed |
 | [topology-defects](topology-defects.md) | backend | -- | 4/10 | Topology defects |
 | [reading-settings-have-no-setting](reading-settings-have-no-setting.md) | backend | -- | 4/5 | Reading settings have no setting |
-| [one-obvious-way](one-obvious-way.md) | backend | yes | 7/40 | One obvious way |
+| [one-obvious-way](one-obvious-way.md) | backend | -- | 8/40 | One obvious way |
 | [page-defects](page-defects.md) | backend | -- | 3/4 | binder/page.py carries unread names and a branch nothing reaches |
 | [addresser-defects](addresser-defects.md) | backend | -- | 3/4 | reading/addresser.py answers a miss with a real position |
 | [concordance-module](concordance-module.md) | backend | -- | 0/1 | Keep concordance logic in concordance/ |

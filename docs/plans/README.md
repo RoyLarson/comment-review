@@ -21,6 +21,8 @@
 | [0.2.4-received-binder-checks](0.2.4-received-binder-checks.md) | closed | 6/6 | 5/5 |
 | [0.2.4-review-write-boundaries](0.2.4-review-write-boundaries.md) | closed | 4/4 | 4/4 |
 | [0.2.4-rework-the-binder-hands-the-repo](0.2.4-rework-the-binder-hands-the-repo.md) | closed | 6/6 | 5/5 |
+| [0.2.4-simplify-followups-backend](0.2.4-simplify-followups-backend.md) | open | 0/21 | 0/6 |
+| [0.2.4-simplify-followups-testing](0.2.4-simplify-followups-testing.md) | open | 0/1 | 0/1 |
 | [0.2.4-source-contract](0.2.4-source-contract.md) | closed | 1/1 | 16/16 |
 | [0.2.4-the-agents-match-the-code](0.2.4-the-agents-match-the-code.md) | closed | 46/46 | 0/0 |
 | [0.2.4-the-agents-read-the-cli](0.2.4-the-agents-read-the-cli.md) | closed | 263/263 | 19/19 |
