@@ -22,7 +22,7 @@ deliberately separate stages/actors.
 
 ## One source per stage
 
-`references/` under the skill directory (`write.md`, `compact.md`, `residue-check.md`,
+`references/` under the skill directory (`write.md`, `compact.md`, `freeform.md`,
 `review.md`, `reviewer-brief.md`) are each single-sourced for one stage -- nothing pastes their
 content elsewhere, and a change to a rule belongs in exactly one of these files (or in
 `docs/limitations.md` for orchestration-level rules).

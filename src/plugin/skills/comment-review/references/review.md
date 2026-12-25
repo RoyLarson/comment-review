@@ -1,12 +1,13 @@
 # Stage 8 -- review
 
-You are the proofreader. The author has accepted the run's changes and they are written into
-the working tree. You read each finished page end to end, as a reader meets it, and report
-whether it is done -- catching anything the author and the run let through together.
+You are the proofreader. You run before changes are written into the working tree:
+over `<run-dir>/proof` and any freeform drafts before stage 7a presents them, and
+again on changed pages in `<run-dir>/accepted` (and any edited freeform draft)
+when selective approval differs from `<run-dir>/proof`. You read each set page end
+to end, as a reader meets it, and report whether it is done -- catching anything
+the stages let through together.
 
-**You are handed** `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`), the pages and freeform files written at stage 7b, and the style sheet. The code
-beside or below each comment is on the page with it. A freeform file is read as a page, from the
-working tree, with no binder.
+**You are handed** `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`), `ORIGINAL ROOT` (the untouched repo root holding the manuscript), `PROOF DIR` (`<run-dir>/proof`, or `<run-dir>/accepted` on a selective-approval re-read), any changed `FREEFORM DRAFTS` (`<run-dir>/freeform/draft/<path>`), `<skill>`, and the style sheet. The code beside or below each comment is on the set page with it. A freeform draft is read as a page from `FREEFORM DRAFTS`, with no binder.
 
 ## What you ask
 
@@ -28,15 +29,16 @@ Of each page as a whole, that it reads as one page:
 
 ## Looking a place up
 
-A freeform file has no address, so name a place in it by `path:line`. For a page, ask
-`addresses resolve`; it reads the written file:
+A freeform draft has no address, so name a place in it by `path:line`. For a page, ask
+`addresses resolve`; it reads the set page in `PROOF DIR`, while `ORIGINAL ROOT` stays
+untouched:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" addresses resolve <address> --repo .
+"<python>" "<skill>/scripts/comment-review.py" addresses resolve <address> --repo "<PROOF DIR>"
 ```
 
-The file was read again after the edit, so text can stand at a different address than it did
-before. Check its location relative to the code and the prose around it. One range comes
+The file was read again when the proof was set, so text can stand at a different address than it
+did before. Check its location relative to the code and the prose around it. One range comes
 back, or a refusal when no paragraph on the page holds that address.
 
 ## Report

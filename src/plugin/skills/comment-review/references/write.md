@@ -1,12 +1,15 @@
 # Stage 7b -- write
 
-The author has read each page and freeform draft beside the manuscript and accepted all of it, some places, or
-none. This stage proves the code in every accepted draft is unchanged, runs the repo's own
-check on the drafts, and writes them into the working tree.
+The author has read each set page and freeform draft beside the manuscript (along with the
+Proofreader's pre-presentation findings on `<run-dir>/proof` and `<run-dir>/freeform/draft`) and
+accepted all of it, some places, or none. This stage re-runs the Proofreader when selective
+approval or author edits invalidate that blanket read, proves the code in every accepted draft is
+unchanged, runs the repo's own check on the drafts, and writes them into the working tree.
 
 ## Choose the drafts
 
-- **All of it.** Use the drafts stage 7a wrote, one per page.
+- **All of it.** Blanket approval uses `<run-dir>/proof`, already read by the Proofreader before
+  stage 7a presented it, one draft per page.
 - **Some places.** Set those places alone into a fresh directory, naming each by the stage that
   decided it; its drafts are the ones this prints:
 
@@ -14,6 +17,9 @@ check on the drafts, and writes them into the working tree.
   "<python>" "<skill>/scripts/comment-review.py" proof --jacket "<run-dir>/jacket.json" --repo . \
     --only <stage>:<address> --only <stage>:<address> --out "<run-dir>/accepted"
   ```
+
+  Selective approval invalidates the blanket Proofreader read on every page whose accepted places
+  differ from `<run-dir>/proof`.
 
   A later stage read the pages the earlier ones left. Where the author declined an earlier
   stage's place on a page a later stage changed, `proof` refuses, naming that place: show the
@@ -27,11 +33,29 @@ check on the drafts, and writes them into the working tree.
   The same sentence marked in two files is one finding. When the author accepted it in one
   file and left the other, ask which they want in both.
 - **Freeform files.** An accepted file's draft is `<run-dir>/freeform/draft/<path>`, as the author
-  left it. The author's edits come after the audit, and step 1 checks them.
+  left it. Any author line-edit made after the pre-7a Proofreader read invalidates that blanket
+  read for that file and triggers the re-read below; step 1 checks the draft unchecked as freeform.
 - **A `drop` and an `add` that name each other** are approved as a whole. When a selection holds
   one half, show the author both and ask.
 - **None.** Remove any remaining `"<run-dir>/root<stage>"` worktrees with
   `git worktree remove --force "<run-dir>/root<stage>"`; the run ends here, with the tree as it was.
+
+## Re-read on selective approval
+
+Under blanket approval with no post-read freeform edits, skip to Step 1.
+
+When selective approval ran `proof --jacket` into `<run-dir>/accepted` or the author edited a
+freeform draft after the pre-7a read, dispatch `comment-review:comment-review-review` (read-only,
+pasting `references/review.md` whole) with `PYTHON` (`<python>`), `VOCABULARY`
+(`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`),
+`ORIGINAL ROOT` (`.`), `PROOF DIR` (`"<run-dir>/accepted"`), any edited `FREEFORM DRAFTS`
+(`"<run-dir>/freeform/draft/<path>"`), `<skill>`, and the style sheet. Scope the re-read to the
+pages in `<run-dir>/accepted` whose accepted places differ from `<run-dir>/proof` and any
+freeform draft edited after the pre-7a read.
+
+If that re-read reports any finding on the selectively set pages or edited drafts, bring it to the
+author for acceptance before copying anything into the working tree. Nothing is written to the
+working tree until every review finding is accepted.
 
 ## Step 1 -- prove unchanged
 
@@ -78,10 +102,14 @@ copy the draft over its `<path>` in the working tree. Write the updated style sh
 ## Report
 
 - the pages and freeform files written, and the places accepted and left
+- what any selective-approval Proofreader re-read reported and how the author accepted it
 - what `prove_unchanged` printed
 - separately, the check command and the doctests, their baseline, and their result with the drafts
 - each freeform language not verified
 - the diffs step 3 kept, which show exactly what the run changed and nothing the author
   changed before it
 
-Stage 8 follows, on the pages and freeform files written.
+With the accepted, Proofreader-read, `prove_unchanged`-proven, locally validated drafts and style
+sheet written into the working tree (and temporary worktrees removed), close out with the author:
+they already hold the Proofreader's separate list of pre-existing defects and choose whether the
+run is done, starts a new round on those defects, or asks for an immediate follow-up.
