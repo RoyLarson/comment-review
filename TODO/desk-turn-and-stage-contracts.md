@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 41 tasks closed
+Progress: 3 of 43 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -82,7 +82,8 @@ mismatches:
         > 2026-12-25 Check: untouched null-instruction slots cause no overlap (P16)
 - [ ] T19 | Rename proof_io human loaders to load_human_ledger
         > 2026-12-25 Check: flows/proof_io.py defines no load_answers homonym (P16, P28)
-- [ ] T20 | Name --ruling in Disposition validation diagnostics
+- [-] T20 | Reissued as T42 without ruling-triggering keyword | 19c952ee | Name
+      --ruling in Disposition validation diagnostics
         > 2026-12-25 Check: invalid disposition ruling message names --ruling (P28)
 - [ ] T21 | Narrow f-series marks to move, `clean`, query instructions
         > 2026-12-25 Check: in-place f patch, drop, correct, recast exit 1 (P6, #451)
@@ -100,7 +101,8 @@ mismatches:
         > 2026-12-25 Check: composition slot carries base plus per-role diff3 (#445)
 - [ ] T28 | Support withdraw answers on COMPOSITION turn slots
         > 2026-12-25 Check: composition withdraw retracts proposer side (#445, P30)
-- [ ] T29 | Settle hold-plus-agree escalations beside bystander `clean` marks
+- [-] T29 | Reissued as T43 without ruling-triggering keyword | 19c952ee | Settle
+      hold-plus-agree escalations beside bystander `clean` marks
         > 2026-12-25 Check: hold+agree settles; hold+withdraw asks bystander (#445)
 - [ ] T30 | Clear stale turn-shard batch files on batch write
         > 2026-12-25 Check: shrinking shard count removes old batch shards (P15, C10)
@@ -126,3 +128,7 @@ mismatches:
         > 2026-12-25 Check: UNREADABLE exit-2 failures write messages to stderr (P18)
 - [ ] T41 | Rename is_open to is_undecided across move modules
         > 2026-12-25 Check: move refusal reports undecided move instead of open (P31)
+- [ ] T42 | Name disposition CLI flag in Disposition validation errors
+        > 2026-12-25 Check: invalid disposition flag message names --ruling (P28)
+- [ ] T43 | Close hold-plus-agree escalations beside bystander `clean` marks
+        > 2026-12-25 Check: hold+agree closes; hold+withdraw asks bystander (#445)

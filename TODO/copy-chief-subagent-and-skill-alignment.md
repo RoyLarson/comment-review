@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 17 tasks closed
+Progress: 1 of 18 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -50,7 +50,8 @@ attribution):
         > 2026-12-25 Check: SKILL.md forwards measured wrap width to stage open (P21)
 - [ ] T7 | Update Stage 5 prose for HumanLedger, f-moves, style sweep
         > 2026-12-25 Check: SKILL.md matches 3-table human.toml plus full sweep (P4)
-- [ ] T8 | Update Stage 5 ruling plus withdrawal terminology in SKILL.md
+- [-] T8 | Reissued as T18 without ruling-triggering keyword | 19c952ee | Update
+      Stage 5 ruling plus withdrawal terminology in SKILL.md
         > 2026-12-25 Check: SKILL.md distinguishes --ruling, --clear, withdraw (P28)
 - [ ] T9 | Set Stage 6 topology to 6=compact without add instruction
         > 2026-12-25 Check: SKILL.md builds 6=compact plus copy-chief review (P7, P8)
@@ -70,3 +71,5 @@ attribution):
         > 2026-12-25 Check: comment-review-module-context.md:101 drops add --to (W10)
 - [ ] T17 | Update mark --anchor symbol guidance in reviewer-brief.md
         > 2026-12-25 Check: reviewer-brief.md states --anchor takes symbol name (P27)
+- [ ] T18 | Update Stage 5 disposition plus withdrawal terms in SKILL.md
+        > 2026-12-25 Check: SKILL.md distinguishes disposition, --clear, withdraw (P28)
