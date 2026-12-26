@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 11 of 18 tasks closed
+Progress: 16 of 18 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -66,15 +66,20 @@ attribution):
 - [x] T10 | Unified command and root placeholders in references/compact.md | 554a0dc9 | Unify
       command plus root placeholders in references/compact.md
         > 2026-12-25 Check: compact.md drops <script> plus <proof pages root> (A13)
-- [ ] T11 | Route pre-7a Proofreader code-page repairs via stage reopen
+- [x] T11 | Routed pre-7a Proofreader set-page and freeform repairs via stage reopen | 6c679595 | Route
+      pre-7a Proofreader code-page repairs via stage reopen
         > 2026-12-25 Check: SKILL.md amends stage via copy-chief plus replay (#447)
-- [ ] T12 | Remove manuscript overlay from Stage 7b stash worktree step
+- [x] T12 | Removed manuscript/ overlay from Stage 7b build and 7a freeform-build | 6c679595 | Remove
+      manuscript overlay from Stage 7b stash worktree step
         > 2026-12-25 Check: write.md Step 2 keeps mid-run out-of-scope edits (P11)
-- [ ] T13 | Wire Stage 7a plus 7b to CLI freeform plus worktree commands
+- [x] T13 | Wired freeform sweep/mark/decide and stage cleanup; emptied DEV_ONLY | 6c679595 | Wire
+      Stage 7a plus 7b to CLI freeform plus worktree commands
         > 2026-12-25 Check: freeform.md plus write.md use CLI writers/cleanup (P9, P12)
-- [ ] T14 | Resolve natural-language Stage 7a exclusions via chief JSON
+- [x] T14 | Resolved plain-language --only selections via chief JSON sheets[].places | 6c679595 | Resolve
+      natural-language Stage 7a exclusions via chief JSON
         > 2026-12-25 Check: SKILL.md maps author hunk exclusions via chief JSON (#454)
-- [ ] T15 | Surface Stage 1 history-home append option in Stage 7a
+- [x] T15 | Surfaced Stage 1 history-home append option in Stage 7a and 7b | 6c679595 | Surface
+      Stage 1 history-home append option in Stage 7a
         > 2026-12-25 Check: Stage 7a offers appending dropped history to home (#452)
 - [ ] T16 | Rewrite add-with-destination wording in module-context.md
         > 2026-12-25 Check: comment-review-module-context.md:101 drops add --to (W10)
