@@ -12,6 +12,7 @@ from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import filled, read_text
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Place
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.read_from import read_from_problem
 from comment_review.reading.addresser import cue_of, flatten, unflatten
 from comment_review.reading.context import ReadingContext
@@ -43,6 +44,7 @@ class MasterProof:
         downstream_readers: whether a later non-compaction multi-role stage
             reads this stage's settled tree, allowing lone non-drop changes to
             auto-settle across turns and dispositions of this stage.
+        wrap_width: column wrap width used for wrap-aware comment merging.
     """
 
     stage: str
@@ -55,6 +57,7 @@ class MasterProof:
     dispatched: tuple[str, ...] = ()
     returned: tuple[str, ...] = ()
     downstream_readers: bool = False
+    wrap_width: int = DEFAULT_WRAP_WIDTH
 
     def __post_init__(self) -> None:
         """Detach caller-owned metadata mappings."""
@@ -255,6 +258,19 @@ class MasterProof:
                 f"{where}: master_proof's `downstream_readers` must be a boolean"
             )
             raw_downstream = False
+        raw_width = data.get("wrap_width", DEFAULT_WRAP_WIDTH)
+        width_why = wrap_width_problem(raw_width)
+        if width_why:
+            problems.append(f"{where}: master_proof's {width_why}")
+            wrap_width = DEFAULT_WRAP_WIDTH
+        else:
+            wrap_width = cast(int, raw_width)
+            for i, copy in enumerate(copies, 1):
+                if copy.wrap_width != wrap_width:
+                    problems.append(
+                        f"{where}: edit_copy {i}'s `wrap_width` {copy.wrap_width}"
+                        f" disagrees with the master_proof's {wrap_width}"
+                    )
         if problems:
             return None, problems
         return (
@@ -269,6 +285,7 @@ class MasterProof:
                 dispatched=tuple(cast(list[str], named["dispatched"])),
                 returned=tuple(cast(list[str], named["returned"])),
                 downstream_readers=raw_downstream,
+                wrap_width=wrap_width,
             ),
             [],
         )
@@ -289,6 +306,7 @@ class MasterProof:
                 for path, context in self.page_readings.items()
             },
             "downstream_readers": self.downstream_readers,
+            "wrap_width": self.wrap_width,
         }
         return wire
 

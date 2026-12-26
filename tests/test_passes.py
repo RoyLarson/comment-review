@@ -15,6 +15,7 @@ from comment_review.desk.evaluate.passes import (
     decide,
     dispositions_pass,
     marks_pass,
+    owed_a_say,
     sides_of,
 )
 from comment_review.desk.marks.rules import derived_change
@@ -2367,3 +2368,25 @@ class TestWrapEquivalence:
         got = _from_sides(place, {"a": side_a, "b": side_b})
         assert got.state is State.CONTESTED
         assert got.sides == {"a": side_a, "b": side_b}
+
+    def test_owed_a_say_treats_wrap_equivalent_side_as_accepted(self):
+        base = "# Old sentence here.\n"
+        text = "# Verify the stage checkout files match the manuscript.\n"
+        wrapped = "# Verify the stage checkout files\n# match the manuscript.\n"
+        place = _place(base=base)
+        place.readers = ("a", "b")
+        assert owed_a_say(place, text, {"a": wrapped, "b": text}) == ()
+
+    def test_series_on_anchor_and_wrap_width_drive_selected_representative(self):
+        anchor = "result = compute_value(first_arg, second_arg, third_arg)  "
+        single = "# Keep exact order."
+        wrapped = "# Keep exact\n# order."
+        place = Place(
+            address="m.py@c0",
+            anchor=anchor,
+            base="# Old.",
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": single, "b": wrapped}, wrap_width=70)
+        assert got.state is State.AGREED
+        assert got.text == wrapped

@@ -928,3 +928,56 @@ def test_shard_batches_routes_by_origin_then_destination_then_first_shard():
             ],
         ),
     ]
+
+
+def test_slot_carries_wrap_width_and_one_answer_composes_with_it(tmp_path):
+    base = (
+        "# Keep the retry queue ordered across worker restarts"
+        " and transient failures.\n"
+    )
+    edit_a = (
+        "# Hold the retry queue ordered across worker restarts"
+        " and transient failures.\n"
+    )
+    edit_b = (
+        "# Keep the retry queue ordered across worker restarts"
+        " and transient timeouts.\n"
+    )
+    assert 72 < len(base.rstrip("\n")) < 88
+    slot = Slot(
+        "m.py@b1",
+        "x = 1",
+        "composition",
+        raw_text=base,
+        sides={"a": base},
+        wrap_width=72,
+    )
+    assert slot.answer_context()["wrap_width"] == 72
+    assert slot.serialize({"root": "."})["wrap_width"] == 72
+
+    got_72, problems = _several_at_one_slot(
+        tmp_path,
+        [
+            {"instruction": "patch", "change": edit_a, "sources": [FIRST]},
+            {"instruction": "patch", "change": edit_b, "sources": [FIRST]},
+        ],
+        slot.answer_context(),
+    )
+    assert problems == []
+    wrapped = got_72["m.py@b1"].serialize()["change"]
+    assert len(wrapped.splitlines()) == 2
+    assert all(len(line) <= 72 for line in wrapped.splitlines())
+
+    got_88, problems = _several_at_one_slot(
+        tmp_path,
+        [
+            {"instruction": "patch", "change": edit_a, "sources": [FIRST]},
+            {"instruction": "patch", "change": edit_b, "sources": [FIRST]},
+        ],
+        {**slot.answer_context(), "wrap_width": 88},
+    )
+    assert problems == []
+    single = got_88["m.py@b1"].serialize()["change"]
+    assert single.splitlines() == [
+        "# Hold the retry queue ordered across worker restarts and transient timeouts."
+    ]

@@ -22,7 +22,7 @@ the typed `Slot` the bus builds from the proof, or from the serialized slot
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 from comment_review.desk.collator import Cache, Problem, cited_problems
 from comment_review.desk.proof.answer import (
@@ -36,7 +36,12 @@ from comment_review.desk.proof.answer import (
 )
 from comment_review.desk.proof.mark import MoveMark, filled
 from comment_review.desk.proof.move import key_of
-from comment_review.differences import CannotCompose, compose
+from comment_review.differences import (
+    DEFAULT_WRAP_WIDTH,
+    CannotCompose,
+    compose_comment,
+    wrap_width_problem,
+)
 from comment_review.reading.addresser import cue_of, flatten
 
 
@@ -65,6 +70,7 @@ class Slot:
     to: str = ""
     movers: tuple[tuple[str, MoveMark], ...] = ()
     diff3: str = ""
+    wrap_width: int = DEFAULT_WRAP_WIDTH
 
     @property
     def key(self) -> str:
@@ -76,7 +82,12 @@ class Slot:
         context = {"anchor": self.anchor, "question": self.question}
         if self.to:
             return context
-        out = {**context, "raw_text": self.raw_text, "sides": dict(self.sides)}
+        out = {
+            **context,
+            "raw_text": self.raw_text,
+            "sides": dict(self.sides),
+            "wrap_width": self.wrap_width,
+        }
         if self.diff3:
             out["diff3"] = self.diff3
         return out
@@ -332,8 +343,22 @@ def _one_answer(
         sides = slot.get("sides")
         if isinstance(sides, dict) and role in sides:
             base = str(sides[role])
+    raw_width = slot.get("wrap_width", DEFAULT_WRAP_WIDTH)
+    width_why = wrap_width_problem(raw_width)
+    if width_why:
+        return None, width_why
+    wrap_width = cast(int, raw_width)
+    first = rewrites[0][1]
+    address = str(slot.get("address") or first.address)
+    anchor = str(slot.get("anchor") or first.anchor)
     try:
-        change = compose(base, {f"answer {i}": one.change for i, one in rewrites})
+        change = compose_comment(
+            address,
+            anchor,
+            base,
+            {f"answer {i}": one.change for i, one in rewrites},
+            wrap_width=wrap_width,
+        )
     except CannotCompose as refused:
         return None, f"the rewrites contradict each other: {refused}"
     cited = [source for _, one in rewrites for source in one.sources]
@@ -342,7 +367,6 @@ def _one_answer(
         if source not in seen_sources:
             seen_sources.append(source)
     kind = CorrectAnswer if "correct" in names else PatchAnswer
-    first = rewrites[0][1]
     return (
         kind(
             address=first.address,

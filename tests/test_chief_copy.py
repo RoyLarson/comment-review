@@ -1191,3 +1191,39 @@ def test_synthesize_chief_copy_refuses_uncited_synthetic_proof(tmp_path: Path):
         match=r"m\.py@b1: copy-chief mark has no cited sources -- rule with --cite",
     ):
         synthesize_chief_copy(synthetic, repo)
+
+
+def test_synthesize_chief_copy_preserves_proof_wrap_width(tmp_path: Path):
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE})
+    copies = [
+        returned({**wire, "wrap_width": 72})
+        for wire in copies_over(
+            binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}}
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+    assert collated.proof.wrap_width == 72
+    chief = synthesize_chief_copy(collated.proof, repo)
+    assert chief.wrap_width == 72
+
+
+def test_wrap_complement_vacates_margined_rust_block_comment():
+    from comment_review.differences import compose_comment
+    from comment_review.flows.chief_copy import _move_complement, _wrap_complement
+
+    base_o = "/* first\n * second\n */\n"
+    rem_text = "/* first\n */\n"
+    raw_comp = _move_complement(base_o, rem_text)
+    assert raw_comp is not None
+    wrapped = _wrap_complement("lib.rs@b1", "let x = 1;", base_o, raw_comp)
+    assert wrapped == "/* second */"
+    assert (
+        compose_comment(
+            "lib.rs@b1", "let x = 1;", base_o, {"0": rem_text, "1": wrapped}
+        )
+        == ""
+    )

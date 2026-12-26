@@ -20,6 +20,7 @@ from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.move import Move, Placement, is_open
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, State
+from comment_review.differences import DEFAULT_WRAP_WIDTH
 
 
 @dataclass
@@ -36,6 +37,7 @@ class Fold:
     recorded: dict[str, Move] = field(default_factory=dict)
     turn: int = 0
     downstream_readers: bool = False
+    wrap_width: int = DEFAULT_WRAP_WIDTH
     events: list = field(default_factory=list)
     committed: bool = False
     moves: dict[str, Move] = field(init=False)
@@ -70,6 +72,7 @@ class Fold:
             self.moves,
             self.turn,
             downstream_readers=self.downstream_readers,
+            wrap_width=self.wrap_width,
         )
         refusals: list[events.Refused] = []
         on_commit: list = []

@@ -40,6 +40,7 @@ from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Touch
 from comment_review.desk.stages import Stage, deals, not_admitted
 from comment_review.desk.work.fold import Fold
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.flows.human import (
     HumanAnswer,
     HumanQuery,
@@ -108,6 +109,7 @@ def admit(
     only: frozenset[str] | None = None,
     imprints: Mapping[str, Imprint] | None = None,
     downstream_readers: bool = False,
+    wrap_width: int | None = None,
 ) -> Admission:
     """Every rule the inputs allow, then the trial fold over the copies.
 
@@ -133,6 +135,8 @@ def admit(
         downstream_readers: when True, lone non-drop changes and lone moves
             auto-settle because a later non-compaction multi-role stage reads
             the stage's result.
+        wrap_width: optional run wrap width checked against every copy; when
+            omitted, copies must agree among themselves.
 
     Returns:
         The `Admission`.
@@ -187,6 +191,25 @@ def admit(
     problems += _admitted_problems(copies, row)
     if row is not None:
         problems += _stage_problems(row, copies)
+    effective_width = copies[0].wrap_width if copies else DEFAULT_WRAP_WIDTH
+    width_label = f"{copies[0].role}'s wrap_width" if copies else "run wrap_width"
+    if wrap_width is not None:
+        width_why = wrap_width_problem(wrap_width)
+        if width_why:
+            problems.append(Problem("", "", width_why))
+        else:
+            effective_width = wrap_width
+            width_label = "run wrap_width"
+    for copy in copies:
+        if copy.wrap_width != effective_width:
+            problems.append(
+                Problem(
+                    copy.role,
+                    "",
+                    f"copy wrap_width {copy.wrap_width} disagrees with"
+                    f" {width_label} {effective_width}",
+                )
+            )
     queries = queries_in_copies(copies)
     asks = answered(queries, list(human))
     approvals, declined = corrections_to_matter(copies, human)
@@ -211,7 +234,9 @@ def admit(
             ]
     else:
         fold = Fold(
-            places_of(folding, *held), downstream_readers=downstream_readers
+            places_of(folding, *held),
+            downstream_readers=downstream_readers,
+            wrap_width=effective_width,
         ).run()
         problems += [
             Problem(one.role, one.address, reason)

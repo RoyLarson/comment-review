@@ -61,7 +61,7 @@ from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, DECIDED, State
 from comment_review.desk.stages import Stage
 from comment_review.desk.work.fold import Fold, asked, put_to
-from comment_review.differences import diff3
+from comment_review.differences import DEFAULT_WRAP_WIDTH, diff3
 from comment_review.flows.answers import Slot, answers_of
 from comment_review.flows.human import (
     HumanAnswer,
@@ -108,6 +108,7 @@ class CopiesReturned(NamedTuple):
     dispatched: tuple[str, ...] = ()
     returned: tuple[str, ...] = ()
     downstream_readers: bool = False
+    wrap_width: int | None = None
 
 
 class AnswersReturned(NamedTuple):
@@ -208,6 +209,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         row=message.topology,
         human=message.human,
         downstream_readers=message.downstream_readers,
+        wrap_width=message.wrap_width,
     )
     if admission.unadmitted:
         return _rolled_back(admission.problems, [], unreadable=admission.unadmitted)
@@ -227,6 +229,11 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         if path not in sheet_paths and isinstance(held.result, Page)
     }
     read_from = copies[0].read_from if copies else {}
+    effective_width = (
+        message.wrap_width
+        if message.wrap_width is not None
+        else (copies[0].wrap_width if copies else DEFAULT_WRAP_WIDTH)
+    )
     proof = MasterProof(
         stage=message.stage,
         read_from={**read_from},
@@ -246,6 +253,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         dispatched=message.dispatched,
         returned=message.returned,
         downstream_readers=message.downstream_readers,
+        wrap_width=effective_width,
     )
     return _commit(proof, admission.fold)
 
@@ -337,7 +345,9 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
     problems: list[Problem] = []
     carried = [place for place in places.values() if place.state in CARRIED]
     open_moves = [move for move in moves.values() if is_open(move)]
-    slots = _turn_slots(carried, open_moves, places)
+    slots = _turn_slots(
+        carried, open_moves, places, wrap_width=message.proof.wrap_width
+    )
     turn = turn_of(message.proof) + 1
     given: dict[str, dict[str, Answer]] = {}
     # One cache for the whole turn, as the collate handler keeps one for the
@@ -381,6 +391,7 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
             moves,
             turn=turn,
             downstream_readers=message.proof.downstream_readers,
+            wrap_width=message.proof.wrap_width,
         ).run(),
     )
 
@@ -567,6 +578,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
         moves,
         turn=turn,
         downstream_readers=message.proof.downstream_readers,
+        wrap_width=message.proof.wrap_width,
     ).run()
     out, result = _commit(message.proof, fold)
     if result is not None and message.dispositions:
@@ -632,7 +644,10 @@ def _commit(proof: MasterProof, fold: Fold) -> tuple[list, Result | None]:
         places=tuple(fold.decided.values()),
         moves=tuple(move.recorded() for move in fold.decided_moves.values()),
     )
-    return out, Result(next_proof, _batch_or_none(fold, proof.read_from))
+    return out, Result(
+        next_proof,
+        _batch_or_none(fold, proof.read_from, wrap_width=proof.wrap_width),
+    )
 
 
 def _undecided(fold: Fold) -> list[Move]:
@@ -648,7 +663,9 @@ def _undecided(fold: Fold) -> list[Move]:
     ]
 
 
-def _batch_or_none(fold: Fold, read_from: dict) -> dict[str, list[dict]] | None:
+def _batch_or_none(
+    fold: Fold, read_from: dict, *, wrap_width: int = DEFAULT_WRAP_WIDTH
+) -> dict[str, list[dict]] | None:
     """The committed fold's batch, or None where it carries nothing forward.
 
     It is empty where everything carried is put to the copy chief alone, who
@@ -658,7 +675,7 @@ def _batch_or_none(fold: Fold, read_from: dict) -> dict[str, list[dict]] | None:
     moves = _undecided(fold)
     if not carried and not moves:
         return None
-    return _batch_of(carried, moves, fold.decided, read_from)
+    return _batch_of(carried, moves, fold.decided, read_from, wrap_width=wrap_width)
 
 
 def _moves_on(proof: MasterProof) -> dict[str, Move]:
@@ -671,6 +688,8 @@ def _batch_of(
     moves: list[Move],
     places: dict[str, Place],
     read_from: dict,
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> dict[str, list[dict]]:
     """Role -> one slot per carried-forward place that role is asked about.
 
@@ -691,37 +710,31 @@ def _batch_of(
         moves: the moves this fold is carrying forward (`_undecided`).
         places: the fold's places, where a move's origin anchor is read.
         read_from: the proof's own, copied onto each slot rather than aliased.
+        wrap_width: column wrap width serialized onto each non-move slot.
 
     Returns:
         role -> its slots. A role nothing is asked of is absent.
     """
     return {
         role: [slot.serialize(read_from) for slot in sent]
-        for role, sent in _turn_slots(carried, moves, places).items()
+        for role, sent in _turn_slots(
+            carried, moves, places, wrap_width=wrap_width
+        ).items()
     }
 
 
-def _terminated(text: str) -> str:
-    """Normalize line breaks to LF and ensure non-empty text ends in LF."""
-    if not text:
-        return ""
-    normalized = constants.LINE_BREAK.sub("\n", text)
-    return normalized if normalized.endswith("\n") else f"{normalized}\n"
-
-
 def _turn_slots(
-    carried: list[Place], moves: list[Move], places: dict[str, Place]
+    carried: list[Place],
+    moves: list[Move],
+    places: dict[str, Place],
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> dict[str, list[Slot]]:
     """Build each question once and share it among the roles it was put to."""
     slots: dict[str, list[Slot]] = {}
     for place in carried:
         rendered_diff3 = (
-            "".join(
-                diff3(
-                    _terminated(place.base),
-                    {role: _terminated(text) for role, text in place.sides.items()},
-                )
-            )
+            "".join(diff3(place.base, place.sides))
             if place.question == Question.ESCALATION and place.sides
             else ""
         )
@@ -732,6 +745,7 @@ def _turn_slots(
             raw_text=place.text if place.text is not None else place.base,
             sides=dict(place.sides),
             diff3=rendered_diff3,
+            wrap_width=wrap_width,
         )
         for role in asked(place):
             slots.setdefault(role, []).append(slot)
@@ -743,6 +757,7 @@ def _turn_slots(
             str(Question.PLACEMENT),
             to=move.destination,
             movers=tuple(sorted(move.movers.items())),
+            wrap_width=wrap_width,
         )
         for role in move.owed:
             slots.setdefault(role, []).append(slot)

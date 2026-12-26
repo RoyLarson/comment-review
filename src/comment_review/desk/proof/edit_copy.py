@@ -16,6 +16,11 @@ from comment_review.desk.proof.mark import (
 )
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.wire import _written
+from comment_review.differences import (
+    DEFAULT_WRAP_WIDTH,
+    validate_wrap_width,
+    wrap_width_problem,
+)
 from comment_review.read_from import read_from_problem
 
 
@@ -44,6 +49,7 @@ class EditCopy:
         sheets: one per page.
         dispatched: the copies folded into this chief edit copy, as the jacket
             names them; empty for role copies and copies built without a jacket.
+        wrap_width: column wrap width recorded for the run's comment merges.
     """
 
     role: str
@@ -52,6 +58,7 @@ class EditCopy:
     stage: str = ""
     admits: tuple[str, ...] = ()
     dispatched: tuple[str, ...] = ()
+    wrap_width: int = DEFAULT_WRAP_WIDTH
 
     @classmethod
     def seed(
@@ -62,6 +69,7 @@ class EditCopy:
         stage: str = "",
         admits: list | None = None,
         dispatched: list | None = None,
+        wrap_width: int = DEFAULT_WRAP_WIDTH,
     ) -> dict:
         """One edit_copy as the wire dict `flows.distribute.seed` hands out.
 
@@ -73,13 +81,15 @@ class EditCopy:
             stage: the stage being dealt, or "" where the caller names none.
             admits: the instructions its roles may file, or None for all.
             dispatched: the copies folded into this chief edit copy, or None.
+            wrap_width: column wrap width for the run (integer >= 1).
 
         Returns:
-            `{role, read_from, sheets, stage, admits, dispatched}`. ! `read_from`
-            is copied, not aliased, as `bind`, `deserialize` and the bus's
-            `_on_copies` all do with this field: a caller mutating its own dict
-            afterward cannot change what this copy holds.
+            `{role, read_from, sheets, stage, admits, dispatched, wrap_width}`.
+            ! `read_from` is copied, not aliased, as `bind`, `deserialize` and
+            the bus's `_on_copies` all do with this field: a caller mutating its
+            own dict afterward cannot change what this copy holds.
         """
+        validate_wrap_width(wrap_width)
         return _written(
             cls,
             {
@@ -89,6 +99,7 @@ class EditCopy:
                 "stage": stage,
                 "admits": list(admits or []),
                 "dispatched": list(dispatched or []),
+                "wrap_width": wrap_width,
             },
         )
 
@@ -144,6 +155,13 @@ class EditCopy:
         problems += why
         dispatched, why = _dispatched_of(f"{where}: {role}", checked.get("dispatched"))
         problems += why
+        raw_width = checked.get("wrap_width", DEFAULT_WRAP_WIDTH)
+        width_why = wrap_width_problem(raw_width)
+        if width_why:
+            problems.append(f"{where}: {role}: {width_why}")
+            wrap_width = DEFAULT_WRAP_WIDTH
+        else:
+            wrap_width = raw_width
         if problems:
             return None, problems
         return (
@@ -157,6 +175,7 @@ class EditCopy:
                 stage=stage,
                 admits=admits,
                 dispatched=dispatched,
+                wrap_width=wrap_width,
             ),
             [],
         )
@@ -174,6 +193,7 @@ class EditCopy:
             "stage": self.stage,
             "admits": list(self.admits),
             "dispatched": list(self.dispatched),
+            "wrap_width": self.wrap_width,
         }
         return wire
 

@@ -34,12 +34,17 @@ from comment_review.desk.proof.move import Move, Placement
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.source import Source
-from comment_review.differences import CannotCompose, compose
+from comment_review.differences import (
+    DEFAULT_WRAP_WIDTH,
+    CannotCompose,
+    compose_comment,
+)
 from comment_review.flows.bus import unclosed
 from comment_review.flows.reading_context import admit_proof
 from comment_review.flows.transcribe import CannotAdmit, CannotTranscribe
 from comment_review.flows.verify import admit
 from comment_review.reading.addresser import cue_of, flatten
+from comment_review.reading.prose import project_comment
 
 
 def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
@@ -239,6 +244,8 @@ def _split_dest_edit(
     text_d: str,
     reason: str,
     sources: tuple[Source, ...],
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> tuple[str, list[PatchMark | DropMark]] | None:
     """Keep `base_d` words intact in `MoveMark.raw_text` via composable patches."""
     base_d = dest_place.base
@@ -303,7 +310,14 @@ def _split_dest_edit(
             **{str(idx + 1): m.change for idx, m in enumerate(marks)},
         }
         try:
-            if _norm_eol(compose(base_d, sides)) != _norm_eol(text_d):
+            composed = compose_comment(
+                dest_place.address,
+                dest_place.anchor,
+                base_d,
+                sides,
+                wrap_width=wrap_width,
+            )
+            if _norm_eol(composed) != _norm_eol(text_d):
                 return None
         except CannotCompose:
             return None
@@ -398,12 +412,67 @@ def _move_complement(base_o: str, rem_text: str) -> str | None:
     return complement if complement else None
 
 
+def _wrap_complement(address: str, anchor: str, base_o: str, complement: str) -> str:
+    """Wrap raw-token `complement` in `base_o`'s comment envelope when unparsed."""
+    if not complement or project_comment(address, anchor, complement).valid_comment:
+        return complement
+    base_proj = project_comment(address, anchor, base_o)
+    if (
+        not base_proj.valid_comment
+        or not base_proj.can_splice
+        or not base_proj.fragments
+    ):
+        return complement
+    layout = base_proj.fragments[0]
+    if layout.delimiter.kind == "line":
+        lines = constants.text_lines(complement)
+        prefix = layout.continuation
+        wrapped = "\n".join(
+            line
+            if line.lstrip(" \t").startswith(layout.delimiter.opener)
+            else f"{prefix}{line}"
+            for line in lines
+        )
+        return wrapped + ("\n" if complement.endswith(("\n", "\r")) else "")
+    if layout.delimiter.kind in ("delimited", "literal"):
+        margin = (
+            layout.continuation.strip() if layout.delimiter.kind == "delimited" else ""
+        )
+        lines = constants.text_lines(complement)
+        if margin:
+            margin_re = re.compile(r"^[ \t]*" + re.escape(margin) + r"(?:[ \t]+|$)")
+            cleaned = [
+                stripped
+                for line in lines
+                if (stripped := margin_re.sub("", line).strip())
+            ]
+        else:
+            cleaned = [line for line in lines if line.strip()]
+        if not cleaned:
+            return ""
+        open_sep = layout.opener_sep or (
+            " " if layout.delimiter.kind == "delimited" else ""
+        )
+        close_sep = layout.closer_sep or (
+            " " if layout.delimiter.kind == "delimited" else ""
+        )
+        body = (
+            cleaned[0]
+            if len(cleaned) == 1
+            else f"\n{layout.continuation}".join(cleaned)
+        )
+        return f"{layout.opener_raw}{open_sep}{body}{close_sep}{layout.closer_raw}"
+    return complement
+
+
 def _vacate_and_append_origin_marks(
     origin_place: Place,
     rem_text: str,
     text_o: str,
     reason: str,
     sources: tuple[Source, ...],
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> list[PatchMark | DropMark] | None:
     """Vacate `base_o` beside `MoveMark` and append `text_o` at its end boundary."""
     base_o = origin_place.base
@@ -416,8 +485,18 @@ def _vacate_and_append_origin_marks(
         complement = _move_complement(base_o, rem_text)
         if complement is None:
             return None
+        complement = _wrap_complement(
+            origin_place.address, origin_place.anchor, base_o, complement
+        )
         try:
-            if _norm_eol(compose(base_o, {"0": rem_text, "1": complement})) != "":
+            composed = compose_comment(
+                origin_place.address,
+                origin_place.anchor,
+                base_o,
+                {"0": rem_text, "1": complement},
+                wrap_width=wrap_width,
+            )
+            if _norm_eol(composed) != "":
                 return None
         except CannotCompose:
             return None
@@ -440,7 +519,14 @@ def _vacate_and_append_origin_marks(
             **{str(idx + 1): m.change for idx, m in enumerate(marks)},
         }
         try:
-            if _norm_eol(compose(base_o, sides)) != text_o_lf:
+            composed = compose_comment(
+                origin_place.address,
+                origin_place.anchor,
+                base_o,
+                sides,
+                wrap_width=wrap_width,
+            )
+            if _norm_eol(composed) != text_o_lf:
                 return None
         except CannotCompose:
             return None
@@ -470,7 +556,14 @@ def _vacate_and_append_origin_marks(
             **{str(idx + 1): m.change for idx, m in enumerate(candidate_marks)},
         }
         try:
-            if _norm_eol(compose(base_o, sides)) == text_o_lf:
+            composed = compose_comment(
+                origin_place.address,
+                origin_place.anchor,
+                base_o,
+                sides,
+                wrap_width=wrap_width,
+            )
+            if _norm_eol(composed) == text_o_lf:
                 return candidate_marks
         except CannotCompose:
             continue
@@ -496,6 +589,8 @@ def _origin_edit_marks(
     text_o: str,
     reason: str,
     sources: tuple[Source, ...],
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> list[PatchMark | DropMark] | None:
     """Build composable origin marks turning `rem_text` into `text_o` over `base_o`."""
     base_o = origin_place.base
@@ -504,12 +599,12 @@ def _origin_edit_marks(
     text_o_lf = _norm_eol(text_o)
     if not rem_lf or not text_o_lf:
         return _vacate_and_append_origin_marks(
-            origin_place, rem_text, text_o, reason, sources
+            origin_place, rem_text, text_o, reason, sources, wrap_width=wrap_width
         )
     mapped = _rem_map(base_o_lf, rem_lf)
     if mapped is None:
         return _vacate_and_append_origin_marks(
-            origin_place, rem_text, text_o, reason, sources
+            origin_place, rem_text, text_o, reason, sources, wrap_width=wrap_width
         )
     rem_to_base, forbidden = mapped
     lf_to_raw = _lf_to_raw_offsets(base_o)
@@ -533,7 +628,12 @@ def _origin_edit_marks(
             i2 = rem_to_base[r2 - 1] + 1
             if i2 - i1 != r2 - r1 or _overlaps(i1, i2, forbidden):
                 return _vacate_and_append_origin_marks(
-                    origin_place, rem_text, text_o, reason, sources
+                    origin_place,
+                    rem_text,
+                    text_o,
+                    reason,
+                    sources,
+                    wrap_width=wrap_width,
                 )
         min_i, max_i = _segment_bounds(i1, i2, len(base_o_lf), forbidden)
         widened = _widen_to_unique(
@@ -549,13 +649,23 @@ def _origin_edit_marks(
         )
         if widened is None:
             return _vacate_and_append_origin_marks(
-                origin_place, rem_text, text_o, reason, sources
+                origin_place,
+                rem_text,
+                text_o,
+                reason,
+                sources,
+                wrap_width=wrap_width,
             )
         lo, hi, tlo, thi = widened
         quoted = base_o[lf_to_raw[lo] : lf_to_raw[hi]]
         if base_o.count(quoted) != 1:
             return _vacate_and_append_origin_marks(
-                origin_place, rem_text, text_o, reason, sources
+                origin_place,
+                rem_text,
+                text_o,
+                reason,
+                sources,
+                wrap_width=wrap_width,
             )
         marks.append(
             _edit_mark(
@@ -574,12 +684,19 @@ def _origin_edit_marks(
         return None
     sides = {"0": rem_text, **{str(idx + 1): m.change for idx, m in enumerate(marks)}}
     try:
-        if _norm_eol(compose(base_o, sides)) == text_o_lf:
+        composed = compose_comment(
+            origin_place.address,
+            origin_place.anchor,
+            base_o,
+            sides,
+            wrap_width=wrap_width,
+        )
+        if _norm_eol(composed) == text_o_lf:
             return marks
     except CannotCompose:
         pass
     return _vacate_and_append_origin_marks(
-        origin_place, rem_text, text_o, reason, sources
+        origin_place, rem_text, text_o, reason, sources, wrap_width=wrap_width
     )
 
 
@@ -595,6 +712,8 @@ def _try_move_marks(
     dest_reason: str,
     dest_sources: tuple[Source, ...],
     root_dest_flat: str,
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> tuple[list[Mark], dict[str, list[Mark]], set[str], set[str]] | None:
     """Attempt to emit `mover_mark` with composable origin and destination marks."""
     rem = INSTRUCTIONS[mover_mark.instruction].sets(
@@ -610,6 +729,7 @@ def _try_move_marks(
             text_o,
             _reason_for(origin_place, "updated origin"),
             sources,
+            wrap_width=wrap_width,
         )
         if built_origin is None:
             return None
@@ -631,7 +751,12 @@ def _try_move_marks(
         move_mark = candidate
     else:
         split = _split_dest_edit(
-            dest_place, mover_mark, text_d, dest_reason, dest_sources
+            dest_place,
+            mover_mark,
+            text_d,
+            dest_reason,
+            dest_sources,
+            wrap_width=wrap_width,
         )
         if split is None:
             return None
@@ -653,6 +778,8 @@ def _try_move_marks(
 def _marks_for_move(
     move: Move,
     by_address: dict[str, Place],
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> tuple[list[Mark], dict[str, list[Mark]], set[str], set[str]]:
     """Build `MoveMark` and any composable origin/destination marks."""
     origin_place = by_address.get(move.origin)
@@ -687,6 +814,7 @@ def _marks_for_move(
         dest_reason,
         dest_sources,
         dest_flat,
+        wrap_width=wrap_width,
     )
     if direct is not None:
         return direct
@@ -713,6 +841,7 @@ def _marks_for_move(
             dest_reason,
             dest_sources,
             dest_flat,
+            wrap_width=wrap_width,
         )
         if attempt is not None:
             return attempt
@@ -817,7 +946,9 @@ def synthesize_chief_copy(proof: MasterProof, root: Path) -> EditCopy:
         move = moves[key]
         if move.placement is not Placement.AGREED:
             continue
-        emitted, extra_by_flat, origins, dests = _marks_for_move(move, by_address)
+        emitted, extra_by_flat, origins, dests = _marks_for_move(
+            move, by_address, wrap_width=proof.wrap_width
+        )
         origin_flat = cue_of(move.origin).path
         marks_by_flat.setdefault(origin_flat, []).extend(emitted)
         for flat, extra in extra_by_flat.items():
@@ -877,6 +1008,7 @@ def synthesize_chief_copy(proof: MasterProof, root: Path) -> EditCopy:
         stage=proof.stage,
         admits=(),
         dispatched=proof.dispatched,
+        wrap_width=proof.wrap_width,
     )
     _verify_round_trip(chief, proof, root)
     return chief

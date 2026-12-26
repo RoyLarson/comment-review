@@ -47,6 +47,12 @@ def main() -> int:
         verb.add_argument("--stage", required=True, help="the stage, by its row name")
     for verb in (opening, reopening):
         verb.add_argument("--repo", default=".", help="the checkout under review")
+        verb.add_argument(
+            "--wrap-width",
+            type=int,
+            default=None,
+            help="column wrap width for comment merging (default: jacket width or 88)",
+        )
     closing.add_argument(
         "--chief", required=True, help="the stage's copy-chief edit copy"
     )
@@ -60,9 +66,13 @@ def main() -> int:
     jacket = Path(args.jacket)
     try:
         if args.verb == "open":
-            lines, problems = open_stage(jacket, args.stage, Path(args.repo))
+            lines, problems = open_stage(
+                jacket, args.stage, Path(args.repo), wrap_width=args.wrap_width
+            )
         elif args.verb == "reopen":
-            lines, problems = reopen_stage(jacket, args.stage, Path(args.repo))
+            lines, problems = reopen_stage(
+                jacket, args.stage, Path(args.repo), wrap_width=args.wrap_width
+            )
         else:
             repo = Path(args.repo) if args.repo is not None else None
             lines, problems = (

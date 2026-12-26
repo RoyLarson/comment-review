@@ -661,3 +661,23 @@ class TestEveryBadRecordIsNamed:
         assert why == [] and back is not None
         assert [place.address for place in back.places] == ["m.py@b1"]
         assert back.serialize() == proof.serialize()
+
+
+def test_edit_copy_and_master_proof_validate_wrap_width(tmp_path):
+    wire = EditCopy.seed("block-context", {"root": "."}, [], wrap_width=72)
+    assert wire["wrap_width"] == 72
+    copy, why = EditCopy.deserialize("c", wire)
+    assert why == [] and copy is not None and copy.wrap_width == 72
+    for bad in (True, False, 0, -3, "72", None):
+        parsed, problems = EditCopy.deserialize("c", {**wire, "wrap_width": bad})
+        assert parsed is None and any("wrap_width" in p for p in problems)
+
+    proof_wire = a_master_proof(
+        tmp_path / "repo", {"block-context": {"m.py@b1": a_clean("m.py@b1")}}
+    ).serialize()
+    proof_wire["wrap_width"] = 72
+    parsed_proof, problems = MasterProof.deserialize("p.json", proof_wire)
+    assert parsed_proof is None and any("wrap_width" in p for p in problems)
+    proof_wire["edit_copies"][0]["wrap_width"] = 72
+    parsed_proof, problems = MasterProof.deserialize("p.json", proof_wire)
+    assert problems == [] and parsed_proof is not None and parsed_proof.wrap_width == 72

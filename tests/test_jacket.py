@@ -100,7 +100,24 @@ MALFORMED = {
     "closed not an object": lambda w: _stage(w).update(closed="4a_proof1.json"),
     "closed proof missing": lambda w: _stage(w)["closed"].pop("proof"),
     "closed sha not a sha256": lambda w: _stage(w)["closed"].update(sha256="abc"),
+    "wrap_width bool": lambda w: w.update(wrap_width=True),
+    "wrap_width zero": lambda w: w.update(wrap_width=0),
+    "wrap_width negative": lambda w: w.update(wrap_width=-4),
+    "wrap_width string": lambda w: w.update(wrap_width="88"),
+    "wrap_width none": lambda w: w.update(wrap_width=None),
 }
+
+
+def test_jacket_wrap_width_round_trips_and_defaults_when_absent():
+    custom = Jacket("0123abc", ("pkg",), TOPOLOGY, wrap_width=72)
+    wire = json.loads(json.dumps(jacket_to_wire(custom)))
+    assert wire["wrap_width"] == 72
+    got, problems = jacket_from_wire("jacket.json", wire)
+    assert problems == [] and got == custom
+
+    del wire["wrap_width"]
+    defaulted, problems = jacket_from_wire("jacket.json", wire)
+    assert problems == [] and defaulted is not None and defaulted.wrap_width == 88
 
 
 @pytest.mark.parametrize("edit", MALFORMED.values(), ids=MALFORMED.keys())

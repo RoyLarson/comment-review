@@ -1750,3 +1750,108 @@ def test_declined_places_in_unapproved_middle_stage_still_refuse_later_stage(
     assert "stage '6': REFUSED at verify: n.py" in printed
     assert "with 4c:n.py@b1 set, and the author did not accept it" in printed
     assert not (tmp_path / "drafts").exists()
+
+
+def test_stage_open_records_wrap_width_inherits_and_refuses_mismatch(
+    tmp_path, monkeypatch, capsys
+):
+    _a_run(tmp_path)
+    jacket_file = tmp_path / "run" / JACKET_FILE
+    code, out, err = _streams(
+        monkeypatch,
+        capsys,
+        "open",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--repo",
+        str(tmp_path / "repo"),
+        "--wrap-width",
+        "72",
+    )
+    assert code == 0, err or out
+    jacket, why = load_jacket(jacket_file)
+    assert jacket is not None and not why and jacket.wrap_width == 72
+    dispatched = json.loads(
+        (tmp_path / "run" / jacket.stages["4a"].dispatched[0]).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert dispatched["wrap_width"] == 72
+
+    code, out, err = _streams(
+        monkeypatch,
+        capsys,
+        "reopen",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--repo",
+        str(tmp_path / "repo"),
+        "--wrap-width",
+        "80",
+    )
+    assert code == 1 and "wrap_width" in err, (out, err)
+
+    code, out, err = _streams(
+        monkeypatch,
+        capsys,
+        "reopen",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--repo",
+        str(tmp_path / "repo"),
+    )
+    assert code == 0, err or out
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None and jacket.wrap_width == 72
+    proof = _folded(tmp_path, monkeypatch, capsys, CORRECTED)
+    bad_chief = tmp_path / "bad_wrap_chief.json"
+    bad_wire = json.loads(proof.read_text(encoding="utf-8"))
+    bad_wire["wrap_width"] = 96
+    bad_chief.write_text(json.dumps(bad_wire), encoding="utf-8")
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4a", bad_chief)
+    assert code == 1 and "wrap_width" in printed, printed
+
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4a", proof)
+    assert code == 0, printed
+
+    code, out, err = _streams(
+        monkeypatch,
+        capsys,
+        "open",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--repo",
+        str(tmp_path / "repo"),
+        "--wrap-width",
+        "96",
+    )
+    assert code == 1 and "wrap_width" in err, (out, err)
+
+    code, out, err = _streams(
+        monkeypatch,
+        capsys,
+        "open",
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--repo",
+        str(tmp_path / "repo"),
+    )
+    assert code == 0, err or out
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None and jacket.wrap_width == 72
+    copy_4c = json.loads(
+        (tmp_path / "run" / jacket.stages["4c"].dispatched[0]).read_text(
+            encoding="utf-8"
+        )
+    )
+    assert copy_4c["wrap_width"] == 72

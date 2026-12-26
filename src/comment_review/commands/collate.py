@@ -143,6 +143,7 @@ def main() -> int:
             dispatched=names,
             returned=names,
             downstream_readers=stage.downstream_readers,
+            wrap_width=stage.wrap_width,
         )
     )
     return _reported(args, out, result, stage.root)

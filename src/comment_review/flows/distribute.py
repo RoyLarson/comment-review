@@ -48,6 +48,7 @@ from comment_review.desk.proof.mark import BlankMark, DropMark
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.stages import ROLES as ROLES
 from comment_review.desk.stages import Stage, deals
+from comment_review.differences import DEFAULT_WRAP_WIDTH
 from comment_review.exceptions import Refused
 from comment_review.flows.reading_context import admit_pages
 from comment_review.reading.paragraph import Paragraph
@@ -90,7 +91,13 @@ def assigned_binder(binder: Binder, stage: Stage | None = None) -> Binder:
     )
 
 
-def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
+def seed(
+    binder: Binder,
+    role: str,
+    stage: Stage | None = None,
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> dict:
     """A fillable edit_copy for one role, one sheet per page in the binder.
 
     Args:
@@ -102,6 +109,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
             #193` is why a compacting stage sees nothing else. None deals
             every place the role is handed, which is every stage the topology
             states nothing more about.
+        wrap_width: column wrap width stamped onto the seeded edit copy.
 
     Returns:
         `{"role": ..., "read_from": ..., "sheets": [...]}` -- `read_from` is
@@ -164,6 +172,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
         read_from=binder.read_from,
         stage=stage.name if stage else "",
         admits=list(stage.admits) if stage else [],
+        wrap_width=wrap_width,
         sheets=[
             Sheet.seed(
                 path=page.path,

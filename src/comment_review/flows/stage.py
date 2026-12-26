@@ -80,6 +80,7 @@ from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.docket.docket import Docket
 from comment_review.flows import imprimatur, proof_views, revise
 from comment_review.flows.distribute import IncompatibleBinder
@@ -198,13 +199,21 @@ def _closed(jacket: Jacket, name: str) -> Closed | None:
     return entry.closed if entry is not None else None
 
 
-def open_stage(jacket_file: Path, name: str, repo: Path) -> tuple[list[str], list[str]]:
+def open_stage(
+    jacket_file: Path,
+    name: str,
+    repo: Path,
+    *,
+    wrap_width: int | None = None,
+) -> tuple[list[str], list[str]]:
     """Build stage `name`'s tree, gather it, seed its copies and record it.
 
     Args:
         jacket_file: the run's `jacket.json`; its directory is the run dir.
         name: the stage to open, a row of the jacket's topology.
         repo: the checkout the run reviews.
+        wrap_width: optional run wrap width recorded on first open and checked
+            against the jacket on subsequent opens.
 
     Returns:
         `(the lines to print, [])`, or `([], every reason it did not open)`.
@@ -214,13 +223,37 @@ def open_stage(jacket_file: Path, name: str, repo: Path) -> tuple[list[str], lis
             earlier stage's closed proof cannot be read.
     """
     try:
-        return _open(jacket_file, name, repo.resolve()), []
+        return _open(jacket_file, name, repo.resolve(), wrap_width=wrap_width), []
     except _Refused as refused:
         return [], refused.reasons
 
 
-def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
+def _resolve_open_wrap_width(
+    jacket: Jacket, wrap_width: int | None, *, reopening: bool
+) -> int:
+    """Validate and resolve the run's wrap width for stage open or reopen."""
+    if wrap_width is not None:
+        why = wrap_width_problem(wrap_width)
+        if why:
+            raise _Refused([why])
+    if reopening or jacket.stages:
+        if wrap_width is not None and wrap_width != jacket.wrap_width:
+            raise _Refused(
+                [f"jacket records wrap_width {jacket.wrap_width}, not {wrap_width}"]
+            )
+        return jacket.wrap_width
+    return jacket.wrap_width if wrap_width is None else wrap_width
+
+
+def _open(
+    jacket_file: Path,
+    name: str,
+    repo: Path,
+    *,
+    wrap_width: int | None = None,
+) -> list[str]:
     jacket, rows, stage = _rows(jacket_file, name)
+    effective_width = _resolve_open_wrap_width(jacket, wrap_width, reopening=False)
     if name in jacket.stages:
         raise _Refused([f"stage {name!r} has already opened"])
     chain = _chain(rows, stage)
@@ -244,7 +277,9 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     if not chain:
         if (run_dir / ORIGINAL_BINDER).exists():
             _verify_checkout_unchanged(repo, run_dir, jacket, jacket_file=jacket_file)
-        return _gather_and_seed(jacket_file, jacket, stage, repo, repo, [])
+        return _gather_and_seed(
+            jacket_file, jacket, stage, repo, repo, [], wrap_width=effective_width
+        )
     root = (run_dir / f"root{name}").resolve()
     if root.exists() or root.is_symlink():
         raise _Refused(
@@ -256,7 +291,13 @@ def _open(jacket_file: Path, name: str, repo: Path) -> list[str]:
     try:
         written = _build(root, run_dir, copies, repo, jacket, jacket_file)
         return _gather_and_seed(
-            jacket_file, jacket, stage, repo, root.resolve(), written
+            jacket_file,
+            jacket,
+            stage,
+            repo,
+            root.resolve(),
+            written,
+            wrap_width=effective_width,
         )
     except BaseException:
         # An unrecorded root would be a leftover the next `stage open` refuses.
@@ -594,6 +635,8 @@ def _gather_and_seed(
     original_root: Path,
     root: Path,
     written: list[str],
+    *,
+    wrap_width: int,
 ) -> list[str]:
     """Gather `root`, seed the stage's copies, record the stage; the lines to print."""
     unscoped = [rel for rel in written if rel not in jacket.scope]
@@ -611,14 +654,25 @@ def _gather_and_seed(
         write_raw(binder_path, raw_binder)
         if not stage.reads.startswith(REVISE) and not original_path.exists():
             write_raw(original_path, raw_binder)
-        copies = write_dealt(got.binder, stage, run_dir / COPIES, arrivals=arrivals)
+        copies = write_dealt(
+            got.binder,
+            stage,
+            run_dir / COPIES,
+            arrivals=arrivals,
+            wrap_width=wrap_width,
+        )
         entry = StageEntry(
             root=stored_path(root, jacket_file),
             binder=stored_path(binder_path, jacket_file),
             dispatched=tuple(stored_path(path, jacket_file) for path, _ in copies),
         )
         save_jacket(
-            jacket_file, replace(jacket, stages={**jacket.stages, stage.name: entry})
+            jacket_file,
+            replace(
+                jacket,
+                wrap_width=wrap_width,
+                stages={**jacket.stages, stage.name: entry},
+            ),
         )
     except DEAL_REFUSALS as refused:
         raise _Refused([f"stage {stage.name!r}: {refused}"]) from refused
@@ -634,7 +688,11 @@ def _gather_and_seed(
 
 
 def reopen_stage(
-    jacket_file: Path, name: str, repo: Path
+    jacket_file: Path,
+    name: str,
+    repo: Path,
+    *,
+    wrap_width: int | None = None,
 ) -> tuple[list[str], list[str]]:
     """Discard open stage `name`'s root, binder and copies, then open it again.
 
@@ -651,8 +709,18 @@ def reopen_stage(
             earlier stage's closed proof cannot be read.
     """
     try:
+        jacket, _rows_list, _stage = _rows(jacket_file, name)
+        effective_width = _resolve_open_wrap_width(jacket, wrap_width, reopening=True)
         _discard(jacket_file, name, repo.resolve())
-        return _open(jacket_file, name, repo.resolve()), []
+        return (
+            _open(
+                jacket_file,
+                name,
+                repo.resolve(),
+                wrap_width=effective_width,
+            ),
+            [],
+        )
     except _Refused as refused:
         return [], refused.reasons
 
@@ -850,6 +918,13 @@ def _close(
                 f"{chief_path} folded {len(chief_copy.dispatched)} of the"
                 f" {len(entry.dispatched)} copies stage {name!r} dispatched"
                 + (f"; not returned: {', '.join(missing)}" if missing else "")
+            ]
+        )
+    if chief_copy.wrap_width != jacket.wrap_width:
+        raise _Refused(
+            [
+                f"{chief_path} has wrap_width {chief_copy.wrap_width}, expected"
+                f" jacket wrap_width {jacket.wrap_width}"
             ]
         )
     stage_root = resolved_path(entry.root, jacket_file)
@@ -1208,6 +1283,7 @@ class OpenStage(NamedTuple):
     binder: Path
     dispatched: tuple[Dispatched, ...]
     downstream_readers: bool = False
+    wrap_width: int = DEFAULT_WRAP_WIDTH
 
 
 def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]:
@@ -1255,6 +1331,7 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
             resolved_path(entry.binder, jacket_file),
             tuple(dispatched),
             downstream_readers=downstream_readers,
+            wrap_width=jacket.wrap_width,
         ),
         [],
     )

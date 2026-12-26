@@ -7,7 +7,6 @@
 
 from typing import assert_never
 
-from comment_review import constants
 from comment_review.desk.answers.table import (
     ANSWERS,
     SideAnswerRow,
@@ -35,7 +34,12 @@ from comment_review.desk.proof.mark import MoveMark, Touch, filled
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import CARRIED, State
-from comment_review.differences import CannotCompose, compose
+from comment_review.differences import (
+    DEFAULT_WRAP_WIDTH,
+    CannotCompose,
+    compose_comment,
+    unify_wraps,
+)
 from comment_review.reading.prose import wrap_key
 
 
@@ -63,7 +67,13 @@ def _named(one: Filed) -> str:
 
 
 def composed_side(
-    role: str, filed: list[Filed], base: str
+    role: str,
+    filed: list[Filed],
+    base: str,
+    *,
+    address: str = "",
+    anchor: str = "",
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> tuple[str | None, list[str]]:
     """The one text a role proposes at a place, from every mark it filed there.
 
@@ -80,6 +90,11 @@ def composed_side(
             with no proposal has no side.
         base: the paragraph the place was seeded with, which is what every
             side is measured against.
+        address: place address used for comment projection (`""` falls back to
+            `filed[0].mark.address` when its touch is `OWN`).
+        anchor: anchor line text paired with `address` (`""` falls back like
+            `address`).
+        wrap_width: column wrap width for wrap-aware comment composition.
 
     Returns:
         `(the text, [])`, the text being whatever the row sets where one mark
@@ -89,6 +104,11 @@ def composed_side(
     if len(filed) == 1:
         one = filed[0]
         return INSTRUCTIONS[one.mark.instruction].sets(one.mark, one.touch, base), []
+    if not address:
+        own = next((one for one in filed if one.touch is Touch.OWN), None)
+        if own is not None:
+            address = own.mark.address
+            anchor = anchor or own.mark.anchor
     # Keyed by position, not by what `_named` calls the mark: two of a role's
     # corrections at one address are named the same, and one key would drop
     # one of them into the other and compose a pair with itself.
@@ -97,7 +117,10 @@ def composed_side(
         text = INSTRUCTIONS[one.mark.instruction].sets(one.mark, one.touch, base)
         texts[f"{i} {_named(one)}"] = base if text is None else text
     try:
-        return compose(base, texts), []
+        return (
+            compose_comment(address, anchor, base, texts, wrap_width=wrap_width),
+            [],
+        )
     except CannotCompose:
         # Marks whose rows set their own `raw_text` -- each a paragraph as it
         # will read -- are all wanted, so the role is asked for one paragraph
@@ -121,7 +144,9 @@ def composed_side(
         ]
 
 
-def sides_of(place: Place) -> tuple[dict[str, str | None], tuple[str, ...]]:
+def sides_of(
+    place: Place, *, wrap_width: int = DEFAULT_WRAP_WIDTH
+) -> tuple[dict[str, str | None], tuple[str, ...]]:
     """Role -> the one text it proposes here, and what would not compose.
 
     One entry per role that filed a proposing mark, whatever number of them it
@@ -140,7 +165,14 @@ def sides_of(place: Place) -> tuple[dict[str, str | None], tuple[str, ...]]:
         here = proposing(filed)
         if not here:
             continue
-        text, why = composed_side(role, here, place.base)
+        text, why = composed_side(
+            role,
+            here,
+            place.base,
+            address=place.address,
+            anchor=place.anchor,
+            wrap_width=wrap_width,
+        )
         if why:
             reasons += why
         else:
@@ -219,12 +251,18 @@ def owed_a_say(
         role for at, by_role in place.answers.items() if at <= turn for role in by_role
     }
     deferring = _deferring(place)
+    target_key: tuple[object, ...] | None = None
     out = []
     for role in set(place.readers) | set(filed_by):
         if role in deferring:
             continue
-        if sides.get(role) == text:
-            continue
+        if role in sides:
+            if sides[role] == text:
+                continue
+            if target_key is None:
+                target_key = wrap_key(place.address, place.anchor, text)
+            if wrap_key(place.address, place.anchor, sides[role]) == target_key:
+                continue
         if role not in sides and role in answered:
             continue
         out.append(role)
@@ -263,7 +301,12 @@ def _anchor_reasons(place: Place) -> list[str]:
     ]
 
 
-def marks_pass(place: Place, *, downstream_readers: bool = False) -> Place:
+def marks_pass(
+    place: Place,
+    *,
+    downstream_readers: bool = False,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> Place:
     """The place's state from the marks filed there, and what to advise on them.
 
     The notes are collected first and kept whatever the state turns out to
@@ -275,6 +318,7 @@ def marks_pass(place: Place, *, downstream_readers: bool = False) -> Place:
     Args:
         place: the place to evaluate.
         downstream_readers: when True, a lone non-drop change settles as stands.
+        wrap_width: column wrap width for wrap-aware comment composition.
     """
     place.notes = tuple(
         f"{one.role}: {note}"
@@ -296,17 +340,28 @@ def marks_pass(place: Place, *, downstream_readers: bool = False) -> Place:
         ]
     if reasons:
         return _set(place, State.REFUSED, reasons=tuple(reasons))
-    proposals, why = sides_of(place)
+    proposals, why = sides_of(place, wrap_width=wrap_width)
     if why:
         return _set(place, State.REFUSED, reasons=why)
     sides = {
         role: text if text is not None else place.base
         for role, text in proposals.items()
     }
-    return _from_sides(place, sides, downstream_readers=downstream_readers)
+    return _from_sides(
+        place,
+        sides,
+        downstream_readers=downstream_readers,
+        wrap_width=wrap_width,
+    )
 
 
-def answers_pass(place: Place, turn: int, *, downstream_readers: bool = False) -> Place:
+def answers_pass(
+    place: Place,
+    turn: int,
+    *,
+    downstream_readers: bool = False,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> Place:
     """Narrow a carried-forward place by the roles' answers at `turn`.
 
     A human-query answer refuses the place before any side is reduced.
@@ -319,6 +374,7 @@ def answers_pass(place: Place, turn: int, *, downstream_readers: bool = False) -
         place: the place, carrying what the marks pass left and the answers.
         turn: which turn's answers to apply.
         downstream_readers: when True, a lone non-drop change settles as stands.
+        wrap_width: column wrap width for wrap-aware comment composition.
     """
     human = tuple(
         f"{role}: human query must be replaced before folding: {answer.reason}"
@@ -407,7 +463,13 @@ def answers_pass(place: Place, turn: int, *, downstream_readers: bool = False) -
             question=Question.ESCALATION,
             owed=(),
         )
-    return _from_sides(place, sides, turn, downstream_readers=downstream_readers)
+    return _from_sides(
+        place,
+        sides,
+        turn,
+        downstream_readers=downstream_readers,
+        wrap_width=wrap_width,
+    )
 
 
 def dispositions_pass(place: Place) -> Place:
@@ -457,6 +519,7 @@ def decide(
     turn: int = 0,
     *,
     downstream_readers: bool = False,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> dict[str, Place]:
     """Every move's placement, then every place, in the one order they run in.
 
@@ -479,6 +542,7 @@ def decide(
         turn: the turn to decide at -- every answer up to it is applied.
         downstream_readers: when True, a lone non-drop change or lone move
             settles when a later non-compaction multi-role stage reads it.
+        wrap_width: column wrap width for wrap-aware comment composition.
 
     Returns:
         `places`, decided.
@@ -488,9 +552,18 @@ def decide(
         placement_pass(move, places, turn, downstream_readers=downstream_readers)
         decide_ends(move, places)
     for place in places.values():
-        marks_pass(place, downstream_readers=downstream_readers)
+        marks_pass(
+            place,
+            downstream_readers=downstream_readers,
+            wrap_width=wrap_width,
+        )
         for t in range(1, turn + 1):
-            answers_pass(place, t, downstream_readers=downstream_readers)
+            answers_pass(
+                place,
+                t,
+                downstream_readers=downstream_readers,
+                wrap_width=wrap_width,
+            )
     for move in moves.values():
         keep_movers(move, places, turn)
         cover_ends(move, places)
@@ -500,33 +573,6 @@ def decide(
     for move in moves.values():
         keep_ends(move, places)
     return places
-
-
-_WRAP_WIDTH = 88
-
-
-def _rep_key(text: str) -> tuple[bool, int, str]:
-    """Order key preferring <=88-column wraps with fewer lines, then narrower width."""
-    lines = constants.text_lines(text)
-    max_width = max((len(line) for line in lines), default=0)
-    too_wide = max_width > _WRAP_WIDTH
-    return (too_wide, max_width if too_wide else len(lines), text)
-
-
-def _unify_wraps(place: Place, sides: dict[str, str]) -> dict[str, str]:
-    """Replace wrap-equivalent side texts with one deterministic representative."""
-    if len(set(sides.values())) <= 1:
-        return sides
-    groups: dict[tuple[object, ...], list[str]] = {}
-    keys: dict[str, tuple[object, ...]] = {}
-    for role, side in sides.items():
-        key = wrap_key(place.address, place.anchor, side)
-        keys[role] = key
-        groups.setdefault(key, []).append(side)
-    representatives = {
-        key: min(candidates, key=_rep_key) for key, candidates in groups.items()
-    }
-    return {role: representatives[keys[role]] for role in sides}
 
 
 def _settled_single_side(
@@ -577,6 +623,7 @@ def _from_sides(
     turn: int = 0,
     *,
     downstream_readers: bool = False,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> Place:
     """The place's state from the one text its sides hold, or from their disagreement.
 
@@ -590,7 +637,7 @@ def _from_sides(
     """
     if not sides:
         return _set(place, State.STANDS)
-    sides = _unify_wraps(place, sides)
+    sides = unify_wraps(place.address, place.anchor, sides, wrap_width=wrap_width)
     distinct = set(sides.values())
     if len(distinct) == 1:
         return _settled_single_side(
@@ -601,7 +648,13 @@ def _from_sides(
             downstream_readers=downstream_readers,
         )
     try:
-        composed = compose(place.base, sides)
+        composed = compose_comment(
+            place.address,
+            place.anchor,
+            place.base,
+            sides,
+            wrap_width=wrap_width,
+        )
     except CannotCompose:
         return _set(
             place,

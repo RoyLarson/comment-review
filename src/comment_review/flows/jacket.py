@@ -48,6 +48,7 @@ from typing import cast
 from comment_review import exceptions
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.flows.proof_io import _object, load_text, save_json
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
@@ -119,12 +120,14 @@ class Jacket:
             forming one chain: the first row reads `"original"` and each
             other row reads `"revise:<the row above it>"`.
         stages: each opened stage's entry, by the stage's name, in opening order.
+        wrap_width: column wrap width recorded for the run.
     """
 
     ref: str
     scope: tuple[str, ...]
     topology: str
     stages: dict[str, StageEntry] = field(default_factory=dict)
+    wrap_width: int = DEFAULT_WRAP_WIDTH
 
 
 def jacket_to_wire(jacket: Jacket) -> dict:
@@ -134,6 +137,7 @@ def jacket_to_wire(jacket: Jacket) -> dict:
         "ref": jacket.ref,
         "scope": list(jacket.scope),
         "topology": jacket.topology,
+        "wrap_width": jacket.wrap_width,
         "stages": {
             name: {
                 "root": entry.root,
@@ -154,12 +158,22 @@ def jacket_from_wire(where: str, value: object) -> tuple[Jacket | None, list[str
     def refused(message: str) -> tuple[None, list[str]]:
         return None, [f"{where}: {message}"]
 
-    why = _keys(value, {"format", "ref", "scope", "topology", "stages"}, "the jacket")
+    why = _keys(
+        value,
+        {"format", "ref", "scope", "topology", "stages"},
+        "the jacket",
+        optional=("wrap_width",),
+    )
     if why:
         return refused(why)
     wire = cast(dict, value)
     if type(wire["format"]) is not int or wire["format"] != FORMAT:
         return refused(f"format must be the integer {FORMAT}")
+    raw_width = wire.get("wrap_width", DEFAULT_WRAP_WIDTH)
+    why = wrap_width_problem(raw_width)
+    if why:
+        return refused(why)
+    wrap_width = cast(int, raw_width)
     ref = wire["ref"]
     if not isinstance(ref, str) or not ref:
         return refused("ref must name the pre-edit commit")
@@ -190,7 +204,7 @@ def jacket_from_wire(where: str, value: object) -> tuple[Jacket | None, list[str
         if entry is None:
             return refused(f"stage {name!r}: {why}")
         stages[name] = entry
-    return Jacket(ref, tuple(scope), topology, stages), []
+    return Jacket(ref, tuple(scope), topology, stages, wrap_width=wrap_width), []
 
 
 def _not_a_chain(rows: list[Stage]) -> str:
@@ -241,14 +255,20 @@ def _entry(raw: object) -> tuple[StageEntry | None, str]:
     )
 
 
-def _keys(value: object, required: set[str], what: str) -> str:
-    """Why this is not an object holding exactly these keys, or ""."""
+def _keys(
+    value: object,
+    required: set[str],
+    what: str,
+    *,
+    optional: Collection[str] = (),
+) -> str:
+    """Why this is not an object holding `required` (plus any `optional`), or ""."""
     if not isinstance(value, dict):
         return f"{what} must be an object"
     missing = required - value.keys()
     if missing:
         return f"{what} is missing {', '.join(sorted(missing))}"
-    extra = value.keys() - required
+    extra = value.keys() - (required | set(optional))
     if extra:
         return f"{what} holds unknown keys: {', '.join(sorted(map(str, extra)))}"
     return ""

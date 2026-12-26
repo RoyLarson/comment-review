@@ -764,3 +764,104 @@ class TestFilingMode:
         assert code == report.BROKEN, out
         assert "clean is not an answer to escalation" in out
         assert not ans.exists()
+
+    def test_append_uses_slot_wrap_width_for_rewritten_answers(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from comment_review.flows.answers import answers_of
+
+        base = (
+            "# Keep the retry queue ordered across worker restarts"
+            " and transient failures.\n"
+        )
+        edit_a = (
+            "# Hold the retry queue ordered across worker restarts"
+            " and transient failures.\n"
+        )
+        edit_b = (
+            "# Keep the retry queue ordered across worker restarts"
+            " and transient timeouts.\n"
+        )
+        assert 72 < len(base.rstrip("\n")) < 88
+
+        root, _proof_path, batch_path = _write_escalation(tmp_path)
+        batch = json.loads(batch_path.read_text(encoding="utf-8"))
+        slot = batch["block-context"][0]
+        slot["wrap_width"] = 72
+        slot["raw_text"] = base
+        slot["sides"]["block-context"] = base
+        batch_path.write_text(json.dumps(batch), encoding="utf-8")
+        ans = tmp_path / "block.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(ans),
+            "--role",
+            "block-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "patch",
+            "--reason",
+            "update keep to hold",
+            "--cite",
+            "m.py:1",
+            "--change",
+            edit_a,
+            "--repo",
+            str(root),
+        )
+        assert code == report.OK, out
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(ans),
+            "--role",
+            "block-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "patch",
+            "--reason",
+            "update failures to timeouts",
+            "--cite",
+            "m.py:1",
+            "--change",
+            edit_b,
+            "--append",
+            "--repo",
+            str(root),
+        )
+        assert code == report.OK, out
+        written = json.loads(ans.read_text(encoding="utf-8"))
+        assert len(written["block-context"]) == 2
+        composed_72, problems = answers_of(
+            "block-context",
+            {"m.py@b1": slot},
+            written["block-context"],
+            lambda _: "unsent",
+            root,
+        )
+        assert problems == []
+        wrapped = composed_72["m.py@b1"].serialize()["change"]
+        assert len(wrapped.splitlines()) == 2
+        assert all(len(line) <= 72 for line in wrapped.splitlines())
+
+        composed_88, problems = answers_of(
+            "block-context",
+            {"m.py@b1": {**slot, "wrap_width": 88}},
+            written["block-context"],
+            lambda _: "unsent",
+            root,
+        )
+        assert problems == []
+        single = composed_88["m.py@b1"].serialize()["change"]
+        assert len(single.splitlines()) == 1

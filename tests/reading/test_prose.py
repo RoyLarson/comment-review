@@ -4,12 +4,17 @@ from pathlib import Path
 
 from comment_review.reading.comment import Fragment, comment_form
 from comment_review.reading.prose import (
+    CommentProjection,
+    FragmentLayout,
+    ProjectedToken,
     ProseRun,
     fold_sections,
     fragment_paragraphs,
     freeform_paragraphs,
     normalize_prose,
+    project_comment,
     prose_sentences,
+    wrap_key,
 )
 from comment_review.reading.series import Series
 from comment_review.reading.source import BodyLine
@@ -235,3 +240,60 @@ def test_rust_double_slash_colon_keeps_double_slash_opener():
     fragment = comment.fragments[0]
     assert fragment.delimiter.kind == "line"
     assert fragment.delimiter.opener == "//"
+
+
+def test_project_comment_exposes_layout_tokens_and_wrap_key():
+    raw = '    """First line\n    second line.\n    """\n'
+    proj = project_comment("m.py@a1", "def f():", raw)
+    assert isinstance(proj, CommentProjection)
+    assert proj.valid_comment is True
+    assert proj.can_splice is True
+    assert len(proj.fragments) == 1
+    assert isinstance(proj.fragments[0], FragmentLayout)
+    assert all(isinstance(tok, ProjectedToken) for tok in proj.tokens)
+    semantics = [tok.semantic for tok in proj.tokens]
+    assert semantics == [
+        ("WORD", "First"),
+        ("SOFT_SEP",),
+        ("WORD", "line"),
+        ("SOFT_SEP",),
+        ("WORD", "second"),
+        ("SOFT_SEP",),
+        ("WORD", "line."),
+    ]
+    rewrapped = '    """First\n    line second line.\n    """\n'
+    assert wrap_key("m.py@a1", "def f():", raw) == wrap_key(
+        "m.py@a1", "def f():", rewrapped
+    )
+
+
+def test_project_comment_marks_empty_and_unparsed_invalid_and_escaped_unspliceable():
+    empty = project_comment("m.py@b1", "x = 1", "")
+    assert empty.valid_comment is False
+    assert empty.can_splice is False
+    assert wrap_key("m.py@b1", "x = 1", "") == ("RAW", "")
+
+    unparsed_raw = '    """Doc."""\n    x = 1\n'
+    unparsed = project_comment("m.py@a1", "def f():", unparsed_raw)
+    assert unparsed.valid_comment is False
+    assert unparsed.can_splice is False
+    assert wrap_key("m.py@a1", "def f():", unparsed_raw) == ("RAW", unparsed_raw)
+
+    escaped = project_comment("m.py@a1", "def f():", '    """Line\\nTwo."""\n')
+    assert escaped.valid_comment is True
+    assert escaped.can_splice is False
+
+
+def test_project_comment_preserves_unicode_space_separator_alignment():
+    proj = project_comment("m.py@b1", "x = 1", "# alpha\u00a0beta gamma\n")
+    assert [tok.semantic for tok in proj.tokens] == [
+        ("WORD", "alpha"),
+        ("SOFT_SEP",),
+        ("WORD", "beta"),
+        ("SOFT_SEP",),
+        ("WORD", "gamma"),
+    ]
+    assert [tok.raw for tok in proj.tokens if tok.semantic == ("SOFT_SEP",)] == [
+        "\u00a0",
+        " ",
+    ]

@@ -3,21 +3,22 @@
 `fold_sections` folds `BodyLine` records in one pass into sections of
 `ProseRun` entries across fences, doctests, tables, headings, shebangs,
 section headers, list/field items, and indented literal runs. On a
-reader-backed fragment, `fragment_paragraphs` and `wrap_key` read the
-fragment's `body_lines` and `delimiter`. On a freeform file, comment leaders
-are stripped from delimited comments and contiguous line-comment runs, and
-prose files fold paragraphs, headings, blockquotes, and angle-bracket
-delimited comments through the same `fold_sections`.
+reader-backed fragment, `fragment_paragraphs`, `project_comment`, and
+`wrap_key` read the fragment's `body_lines` and `delimiter`. On a freeform
+file, comment leaders are stripped from delimited comments and contiguous
+line-comment runs, and prose files fold paragraphs, headings, blockquotes, and
+angle-bracket delimited comments through the same `fold_sections`.
 """
 
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from comment_review import constants
 from comment_review.reading.comment import Fragment, comment_at
-from comment_review.reading.source import BodyLine, indent_width
+from comment_review.reading.source import BodyLine, Delimiter, indent_width
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _PROSE_SUFFIXES = frozenset({".md", ".markdown", ".rst", ".txt", ".adoc"})
@@ -94,6 +95,68 @@ class ProseRun:
     verbatim: bool
     text: str
     lines: tuple[BodyLine, ...] = field(default=(), compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class FragmentLayout:
+    """Formatting metadata needed to re-render prose runs inside one fragment."""
+
+    index: int
+    raw_text: str
+    delimiter: Delimiter
+    suffix: str
+    ending: str
+    opener_raw: str
+    opener_sep: str
+    closer_raw: str
+    opener_alone: bool
+    opener_line: str
+    closer_alone: bool
+    closer_line: str
+    closer_sep: str
+    continuation: str
+    blank_line: str
+    leading_blank_lines: tuple[str, ...]
+    section_gap_lines: tuple[tuple[str, ...], ...]
+    trailing_blank_lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RunLayout:
+    """Layout metadata for one prose or verbatim run within its fragment."""
+
+    fragment_index: int
+    section_index: int
+    run_index: int
+    first_prefix: str
+    subsequent_prefix: str
+    first_line_has_opener: bool
+    last_line_has_closer: bool
+    raw_lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProjectedToken:
+    """One semantic token paired with its owning run location and raw text."""
+
+    semantic: tuple[str, ...]
+    fragment_index: int
+    section_index: int
+    run_index: int
+    raw: str = ""
+
+
+@dataclass(frozen=True)
+class CommentProjection:
+    """Structure-preserving projection of one comment's raw text."""
+
+    raw_text: str
+    valid_comment: bool
+    can_splice: bool
+    envelope_key: tuple[object, ...]
+    fragments: tuple[FragmentLayout, ...]
+    runs: tuple[RunLayout, ...]
+    tokens: tuple[ProjectedToken, ...]
 
 
 def normalize_prose(text: str) -> str:
@@ -303,35 +366,305 @@ def fragment_paragraphs(fragment: Fragment) -> list[str]:
     return _sections_to_paragraphs(sections)
 
 
-def wrap_key(address: str, anchor: str, text: str) -> tuple[object, ...]:
-    """Wrap-equivalence key preserving structure, delimiters, indent, and prose."""
-    comment = comment_at(address, text, anchor=anchor)
-    if any(part.delimiter.kind == "unparsed" for part in comment.fragments):
-        return ("unparsed", text)
-    if comment.text == "":
-        return ("", "") if text == "" else ("", text)
-    lines = constants.text_lines(text)
-    first_line = lines[0] if lines else ""
-    first_indent = first_line[: len(first_line) - len(first_line.lstrip(" \t"))]
-    trailing_newline = text.endswith(("\n", "\r"))
-    fragment_keys = []
-    for part in comment.fragments:
-        delim = part.delimiter
-        envelope = (
-            delim.kind,
-            delim.opener,
-            delim.closer,
-            delim.parenthesised,
-            delim.quotes if delim.kind == "literal" else (),
+def _leading_ws(line: str) -> str:
+    """Return leading spaces and tabs of `line`."""
+    return line[: len(line) - len(line.lstrip(" \t"))]
+
+
+def _closer_metadata(part: Fragment, content_lines: list[str]) -> tuple[bool, str, str]:
+    """Return `(closer_alone, closer_line, closer_sep)` for a fragment."""
+    if part.delimiter.kind not in ("delimited", "literal") or not part.closer_raw:
+        return False, "", ""
+    opener_alone = not part.allow_first_hanging
+    if content_lines and (len(content_lines) > 1 or opener_alone):
+        tail = content_lines[-1].rstrip(" \t")
+        if tail.endswith(part.closer_raw):
+            before = tail[: len(tail) - len(part.closer_raw)]
+            if not before.strip():
+                return True, content_lines[-1], ""
+    if part.body_lines:
+        last_raw = part.body_lines[-1].raw
+        closer_sep = last_raw[len(last_raw.rstrip(" \t")) :]
+        return False, "", closer_sep
+    return False, "", ""
+
+
+def _subsequent_prefix(
+    part: Fragment, run: ProseRun, first_prefix: str, first_line_has_opener: bool
+) -> str:
+    """Continuation prefix for wrapping lines after the first line of `run`."""
+    if len(run.lines) > 1:
+        line1 = run.lines[1]
+        return line1.raw_prefix + _leading_ws(line1.raw)
+    if first_line_has_opener:
+        return part.rest
+    stripped = run.lines[0].raw.lstrip(" \t")
+    item_match = _LIST_OR_FIELD.match(stripped)
+    if item_match is not None:
+        prefix_text = item_match.group(0)
+        if stripped.startswith(("-", "*", "+")) or stripped[0].isdigit():
+            return first_prefix + " " * len(prefix_text)
+        return first_prefix + " " * 4
+    return first_prefix
+
+
+def _opener_sep(part: Fragment, *, is_enclosed: bool, opener_alone: bool) -> str:
+    """Original whitespace following `opener_raw` on line 0 when enclosed."""
+    if not is_enclosed:
+        return ""
+    if opener_alone or not part.body_lines:
+        return " " if part.delimiter.kind == "delimited" else ""
+    line0 = part.body_lines[0]
+    after_prefix = line0.raw_prefix.removeprefix(part.opener_raw)
+    if after_prefix != line0.raw_prefix:
+        return after_prefix + _leading_ws(line0.raw)
+    return _leading_ws(line0.raw)
+
+
+@lru_cache(maxsize=512)
+def project_comment(address: str, anchor: str, raw_text: str) -> CommentProjection:
+    """Project `raw_text` into layout metadata and semantic tokens.
+
+    Built directly over `comment_at` and `fold_sections` with no second parser.
+    Line breaks are normalized to LF before projection so wrap equivalence and
+    comment merging remain independent of CRLF/CR/LF input variations.
+    """
+    trailing_newline = raw_text.endswith(("\n", "\r"))
+    if raw_text == "":
+        return CommentProjection(
+            raw_text=raw_text,
+            valid_comment=False,
+            can_splice=False,
+            envelope_key=("RAW", ""),
+            fragments=(),
+            runs=(),
+            tokens=(),
         )
+    normalized = constants.LINE_BREAK.sub("\n", raw_text)
+    comment = comment_at(address, normalized, anchor=anchor, newline="\n")
+    if any(part.delimiter.kind == "unparsed" for part in comment.fragments):
+        return CommentProjection(
+            raw_text=raw_text,
+            valid_comment=False,
+            can_splice=False,
+            envelope_key=("RAW", raw_text),
+            fragments=(),
+            runs=(),
+            tokens=(),
+        )
+    norm_lines = constants.text_lines(normalized)
+    first_indent = _leading_ws(norm_lines[0]) if norm_lines else ""
+    frag_envelopes = tuple(
+        (
+            part.delimiter.kind,
+            part.delimiter.opener,
+            part.delimiter.closer,
+            part.delimiter.parenthesised,
+            part.delimiter.quotes if part.delimiter.kind == "literal" else (),
+            part.suffix,
+        )
+        for part in comment.fragments
+    )
+    envelope_key: tuple[object, ...] = (first_indent, trailing_newline, frag_envelopes)
+    can_splice = all(part.can_splice for part in comment.fragments)
+
+    layouts: list[FragmentLayout] = []
+    run_layouts: list[RunLayout] = []
+    tokens: list[ProjectedToken] = []
+    for f_idx, part in enumerate(comment.fragments):
+        if f_idx > 0:
+            tokens.append(ProjectedToken(("FRAG_BREAK",), f_idx, -1, -1))
+        tail_len = len(part.suffix) if part.suffix else len(part.ending)
+        content_raw = part.raw_text[:-tail_len] if tail_len else part.raw_text
+        content_lines = constants.text_lines(content_raw)
+        is_enclosed = part.delimiter.kind in ("delimited", "literal")
+        opener_alone = is_enclosed and not part.allow_first_hanging
+        opener_line = content_lines[0] if opener_alone and content_lines else ""
+        closer_alone, closer_line, closer_sep = _closer_metadata(part, content_lines)
+        opener_sep = _opener_sep(
+            part, is_enclosed=is_enclosed, opener_alone=opener_alone
+        )
+        if is_enclosed:
+            blank_line = (
+                part.rest.rstrip(" \t") if part.delimiter.kind == "delimited" else ""
+            )
+        elif part.delimiter.kind == "line":
+            blank_line = part.rest.rstrip(" \t")
+        else:
+            blank_line = ""
+
         sections = fold_sections(
             part.body_lines, allow_first_hanging=part.allow_first_hanging
         )
-        section_keys = tuple(
-            tuple((run.verbatim, run.text) for run in section) for section in sections
+        cursor = 0
+        leading_blanks: list[str] = []
+        section_gaps: list[tuple[str, ...]] = []
+
+        def take_blanks_before(
+            target_line: BodyLine,
+            _body: tuple[BodyLine, ...] = part.body_lines,
+        ) -> tuple[str, ...]:
+            nonlocal cursor
+            blanks: list[str] = []
+            while cursor < len(_body) and _body[cursor] is not target_line:
+                blanks.append(_body[cursor].raw_prefix + _body[cursor].raw)
+                cursor += 1
+            return tuple(blanks)
+
+        for s_idx, section in enumerate(sections):
+            gap = take_blanks_before(section[0].lines[0])
+            if s_idx == 0:
+                leading_blanks.extend(gap)
+            else:
+                section_gaps.append(gap)
+                tokens.append(ProjectedToken(("SEC_BREAK",), f_idx, s_idx, -1))
+            for r_idx, run in enumerate(section):
+                if r_idx > 0:
+                    tokens.append(ProjectedToken(("RUN_BREAK",), f_idx, s_idx, r_idx))
+                take_blanks_before(run.lines[0])
+                cursor += len(run.lines)
+                line0 = run.lines[0]
+                first_prefix = line0.raw_prefix + _leading_ws(line0.raw)
+                first_has_opener = (
+                    is_enclosed and not opener_alone and s_idx == 0 and r_idx == 0
+                )
+                last_has_closer = (
+                    is_enclosed
+                    and bool(part.closer_raw)
+                    and not closer_alone
+                    and s_idx == len(sections) - 1
+                    and r_idx == len(section) - 1
+                )
+                sub_prefix = (
+                    first_prefix
+                    if run.verbatim
+                    else _subsequent_prefix(part, run, first_prefix, first_has_opener)
+                )
+                raw_run_lines = tuple(bl.raw_prefix + bl.raw for bl in run.lines)
+                run_layouts.append(
+                    RunLayout(
+                        fragment_index=f_idx,
+                        section_index=s_idx,
+                        run_index=r_idx,
+                        first_prefix=first_prefix,
+                        subsequent_prefix=sub_prefix,
+                        first_line_has_opener=first_has_opener,
+                        last_line_has_closer=last_has_closer,
+                        raw_lines=raw_run_lines,
+                    )
+                )
+                if run.verbatim:
+                    for bl in run.lines:
+                        tokens.append(
+                            ProjectedToken(
+                                ("VERBATIM", bl.raw.rstrip("\r\n")),
+                                f_idx,
+                                s_idx,
+                                r_idx,
+                                raw=bl.raw_prefix + bl.raw,
+                            )
+                        )
+                else:
+                    words = run.text.split()
+                    raw_seps = _extract_word_seps(run)
+                    for w_idx, word in enumerate(words):
+                        if w_idx > 0:
+                            sep = (
+                                raw_seps[w_idx - 1]
+                                if w_idx - 1 < len(raw_seps)
+                                else " "
+                            )
+                            tokens.append(
+                                ProjectedToken(
+                                    ("SOFT_SEP",),
+                                    f_idx,
+                                    s_idx,
+                                    r_idx,
+                                    raw=sep,
+                                )
+                            )
+                        tokens.append(
+                            ProjectedToken(
+                                ("WORD", word),
+                                f_idx,
+                                s_idx,
+                                r_idx,
+                                raw=word,
+                            )
+                        )
+        trailing_blanks = tuple(
+            bl.raw_prefix + bl.raw for bl in part.body_lines[cursor:]
         )
-        fragment_keys.append((envelope, part.suffix, section_keys))
-    return (first_indent, trailing_newline, tuple(fragment_keys))
+        layouts.append(
+            FragmentLayout(
+                index=f_idx,
+                raw_text=part.raw_text,
+                delimiter=part.delimiter,
+                suffix=part.suffix,
+                ending=part.ending,
+                opener_raw=part.opener_raw,
+                opener_sep=opener_sep,
+                closer_raw=part.closer_raw,
+                opener_alone=opener_alone,
+                opener_line=opener_line,
+                closer_alone=closer_alone,
+                closer_line=closer_line,
+                closer_sep=closer_sep,
+                continuation=part.rest,
+                blank_line=blank_line,
+                leading_blank_lines=tuple(leading_blanks),
+                section_gap_lines=tuple(section_gaps),
+                trailing_blank_lines=trailing_blanks,
+            )
+        )
+    return CommentProjection(
+        raw_text=raw_text,
+        valid_comment=True,
+        can_splice=can_splice,
+        envelope_key=envelope_key,
+        fragments=tuple(layouts),
+        runs=tuple(run_layouts),
+        tokens=tuple(tokens),
+    )
+
+
+def _extract_word_seps(run: ProseRun) -> list[str]:
+    """Raw whitespace/continuation separators between adjacent prose words."""
+    seps: list[str] = []
+    seen_word = False
+    for bl in run.lines:
+        pieces = re.split(r"(\s+)", bl.raw.strip())
+        if not pieces or pieces == [""]:
+            continue
+        if seen_word:
+            seps.append(f"\n{bl.raw_prefix}{_leading_ws(bl.raw)}")
+        else:
+            seen_word = True
+        for piece in pieces[1::2]:
+            seps.append(piece)
+    return seps
+
+
+def envelope_core(proj: CommentProjection) -> tuple[object, ...]:
+    """Envelope tuple excluding trailing-newline termination."""
+    if not proj.valid_comment:
+        return proj.envelope_key
+    return (proj.envelope_key[0], proj.envelope_key[2])
+
+
+def wrap_key_of(proj: CommentProjection) -> tuple[object, ...]:
+    """Wrap-equivalence key computed directly from a `CommentProjection`."""
+    if not proj.valid_comment:
+        return ("RAW", proj.raw_text)
+    semantic = tuple(
+        token.semantic for token in proj.tokens if token.semantic != ("SOFT_SEP",)
+    )
+    return (proj.envelope_key, semantic)
+
+
+def wrap_key(address: str, anchor: str, text: str) -> tuple[object, ...]:
+    """Wrap-equivalence key preserving structure, delimiters, indent, and prose."""
+    return wrap_key_of(project_comment(address, anchor, text))
 
 
 def freeform_paragraphs(rel: str, text: str) -> list[str]:

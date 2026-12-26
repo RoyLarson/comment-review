@@ -24,7 +24,7 @@ from helpers import (
 
 from comment_review.commands import proof as proof_command
 from comment_review.commands import report
-from comment_review.differences import diff3, unified
+from comment_review.differences import unified
 from comment_review.flows import lost, prove_unchanged, revise
 from comment_review.flows.distribute import seed
 from comment_review.flows.jacket import (
@@ -208,7 +208,19 @@ def test_copy_proof_writes_diff_and_diff3_when_two_marks_compose_one_paragraph(
     diff3_text = (out_dir / "pkg/mod.py.diff3").read_text(encoding="utf-8")
 
     assert diff_text == "".join(unified(b1_base, composed, "pkg:mod.py@b1"))
-    expected_diff3 = "".join(diff3(b1_base, {"1:correct": side_1, "2:patch": side_2}))
+    expected_diff3 = (
+        "<<<<<<< conflict\n"
+        "||||||| base\n"
+        "# first old note\n"
+        "# second old note\n"
+        "======= 1:correct\n"
+        "# first new note\n"
+        "# second old note\n"
+        "======= 2:patch\n"
+        "# first old note\n"
+        "# second new note\n"
+        ">>>>>>> end\n"
+    )
     assert diff3_text == (
         f"=== pkg:mod.py@b1 ===\n{expected_diff3}composed:\n{composed}\n"
     )
