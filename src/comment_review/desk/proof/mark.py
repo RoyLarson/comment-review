@@ -56,6 +56,7 @@ from comment_review.reading.addresser import (
     holds_carriage_return,
     is_matter,
 )
+from comment_review.reading.comment import comment_at
 
 
 class Instruction(StrEnum):
@@ -322,7 +323,7 @@ class Mark:
                 f"{where}: {cls.instruction}'s address {address!r} holds a"
                 " carriage return"
             )
-        elif cls.substantive and not _names_a_place(address):
+        elif cls.substantive and not names_a_place(address):
             out.append(
                 f"{where}: {cls.instruction} needs its full `path@cue` address,"
                 f" copied from the row -- {address!r} names a place on no page"
@@ -343,6 +344,26 @@ class Mark:
         if cls.owes_change:
             out += _change_problems(
                 where, cls.instruction, cls.may_empty, change, anchor
+            )
+            if filled(change) and names_a_place(address):
+                out += paragraph_problems(
+                    where,
+                    str(cls.instruction),
+                    "change",
+                    change,
+                    anchor,
+                    may_empty=cls.may_empty,
+                    address=address,
+                )
+        if raw_text and names_a_place(address):
+            out += paragraph_problems(
+                where,
+                str(cls.instruction),
+                "raw_text",
+                raw_text,
+                anchor,
+                may_empty=True,
+                address=address,
             )
         if out:
             return None, out
@@ -652,7 +673,7 @@ class MoveMark(Amendment):
             ]
         # Provisional: a destination that is not a `path@cue` place is carried by
         # neither the fold nor the write end.
-        if destination.strip() and not _names_a_place(destination):
+        if destination.strip() and not names_a_place(destination):
             return [
                 f"{where}: `claim.{key}` {destination!r} is not a `path@cue` place"
                 " -- a destination on a gathered page is its full address, as"
@@ -872,7 +893,7 @@ def untouched(entry: object) -> bool:
     return not any(data.get(key) for key in ROLE_FIELDS)
 
 
-def _names_a_place(value: object) -> bool:
+def names_a_place(value: object) -> bool:
     """Whether `value` is a `path@cue` address -- a page, and a place on it.
 
     `reading.addresser.cue_of` is the parse of an address used here. It
@@ -892,6 +913,42 @@ def _source_problems(where: str, sources: tuple[object, ...]) -> list[str]:
     if not sources:
         return [f"{where}: needs at least one source"]
     return source_entry_problems(where, sources)
+
+
+def paragraph_problems(
+    where: str,
+    owner: str,
+    field_name: str,
+    text: str,
+    anchor: str,
+    *,
+    may_empty: bool,
+    address: str = "",
+) -> list[str]:
+    """Validate that `text` is a reader-parseable comment or docstring paragraph.
+
+    An empty string is accepted only when `may_empty` is True; whitespace-only
+    text is always refused. When the target names a `path@cue` place, the
+    language reader must scan `text` with no `unparsed` fragment (catching
+    broken syntax and trailing code).
+    """
+    if not filled(text):
+        if may_empty and text == "":
+            return []
+        return [
+            f"{where}: {owner} needs a `{field_name}` -- must hold a comment or"
+            " docstring paragraph"
+        ]
+    target = address or where
+    if not names_a_place(target):
+        return []
+    form = comment_at(target, text, anchor=anchor)
+    if any(fragment.delimiter.kind == "unparsed" for fragment in form.fragments):
+        return [
+            f"{where}: {owner}'s `{field_name}` is not a valid comment or"
+            f" docstring paragraph at {target}"
+        ]
+    return []
 
 
 def _change_problems(

@@ -6,9 +6,8 @@
 
 Each handler checks what its message carries, derives the places, opens a Fold,
 and on commit builds the `Result` the stage saves. A command sends one message
-through `handle` and prints the events; nothing here writes a file, and nothing
-here names a row of the three tables but `recast`, whose prose
-`_on_dispositions` compares against a decided text.
+through `handle` and prints the events; nothing here writes a file, and row
+behavior is queried through the dispatch tables rather than naming rows here.
 
 `turn_of` reads the turn a proof stands at, for the turn and disposition
 handlers and for the `turn` and `disposition` commands that report it.
@@ -48,9 +47,11 @@ from comment_review.desk.dispositions.table import (
     TAKEN_IN_NAME,
 )
 from comment_review.desk.evaluate.move import moves_in
+from comment_review.desk.evaluate.passes import decide_dispositions
 from comment_review.desk.proof.answer import Answer, Question
 from comment_review.desk.proof.disposition import (
     CHIEF,
+    Disposition,
     read_disposition,
 )
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -96,8 +97,8 @@ class CopiesReturned(NamedTuple):
         binders: each copy's received binder, in the same order as the copies.
         dispatched: the copies the stage dispatched, as the jacket names
             them, recorded on the proof.
-        returned: the name of each copy in `copies`, in the same order,
-            recorded on the proof.
+        prior_settled: address -> `(stage_name, reason)` for places modified
+            by earlier closed stages in the chain.
     """
 
     stage: str
@@ -108,9 +109,9 @@ class CopiesReturned(NamedTuple):
     human: HumanLedger = EMPTY_LEDGER
     binders: tuple[Binder, ...] | None = None
     dispatched: tuple[str, ...] = ()
-    returned: tuple[str, ...] = ()
     downstream_readers: bool = False
     wrap_width: int | None = None
+    prior_settled: Mapping[str, tuple[str, str]] | None = None
 
 
 class AnswersReturned(NamedTuple):
@@ -212,6 +213,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         human=message.human,
         downstream_readers=message.downstream_readers,
         wrap_width=message.wrap_width,
+        prior_settled=message.prior_settled,
     )
     if admission.unadmitted:
         return _rolled_back(admission.problems, [], unreadable=admission.unadmitted)
@@ -255,7 +257,6 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
             **{path: page.sha for path, page in extra.items()},
         },
         dispatched=message.dispatched,
-        returned=message.returned,
         downstream_readers=message.downstream_readers,
         wrap_width=effective_width,
         admits=effective_admits,
@@ -438,24 +439,44 @@ def _unsent(
 
 
 def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]:
-    """The chief's rulings written onto the moves and places, then folded.
+    """Accumulate chief rulings and re-fold from frozen role baselines.
 
-    Pre-existing rulings already saved on `message.proof` are preserved. When
-    `message.dispositions` is non-empty, valid rulings commit incrementally and
-    any remaining carried-forward places or undecided moves are emitted as put to
-    `copy-chief`. When `message.dispositions` is empty and carried-forward
-    items remain, each unruled item is refused by name.
+    Pre-existing rulings already saved on `message.proof` are preserved unless
+    revised in `message.dispositions`. Re-folding from `(baseline_places,
+    baseline_moves)` allows revising an earlier `taken_in`, `recast`, or move
+    placement ruling; flipping a move's `taken_side` clears stale endpoint
+    dispositions not replaced in the same message.
     """
     imprints, why = admit_proof(message.proof)
     if why:
         return _rolled_back(
             [], unreadable=[Problem(CHIEF, "", one.text) for one in why]
         )
-    places = _places_on(message.proof)
-    moves = moves_in(places, _moves_on(message.proof))
+    baseline_places = {
+        place.address: deepcopy(place) for place in message.proof.baseline_places
+    }
+    baseline_moves = moves_in(
+        baseline_places,
+        {move.key: deepcopy(move) for move in message.proof.baseline_moves},
+    )
+    place_dispositions = {
+        place.address: place.disposition
+        for place in message.proof.places
+        if place.disposition is not None
+    }
+    move_dispositions = {
+        move.key: move.disposition
+        for move in message.proof.moves
+        if move.disposition is not None
+    }
+    prior_move_sides = {
+        key: ruling.taken_side for key, ruling in move_dispositions.items()
+    }
     problems: list[Problem] = []
     # A place's address and a move's key never coincide, so one set holds both.
     ruled: set[str] = set()
+    new_place_rulings: dict[str, Disposition] = {}
+    new_move_rulings: dict[str, Disposition] = {}
     cache: Cache = {}
     pages: PageCache = {}
     root_text = message.proof.read_from.get("root")
@@ -493,87 +514,102 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
         ruled.add(slot)
         if disposition.to:
             key = slot
-            move = moves.get(key)
+            move = baseline_moves.get(key)
             if move is None or not is_undecided(move):
                 problems.append(Problem(CHIEF, key, "not an undecided move"))
                 continue
-            move.disposition = disposition
+            new_move_rulings[key] = disposition
             continue
-        place = places.get(disposition.address)
+        new_place_rulings[disposition.address] = disposition
+
+    turn = turn_of(message.proof)
+    if move_dispositions:
+        # Snapshot post-prior-move, pre-new-move state so ruling a move and its
+        # currently `to-come` endpoint in the same message is refused.
+        pre_msg_places = deepcopy(baseline_places)
+        pre_msg_moves = moves_in(pre_msg_places, deepcopy(baseline_moves))
+        for key, ruling in move_dispositions.items():
+            if key in pre_msg_moves:
+                pre_msg_moves[key].disposition = ruling
+        decide_dispositions(
+            pre_msg_places,
+            pre_msg_moves,
+            turn,
+            downstream_readers=message.proof.downstream_readers,
+            wrap_width=message.proof.wrap_width,
+        )
+    else:
+        pre_msg_places = baseline_places
+        pre_msg_moves = baseline_moves
+
+    for key, ruling in new_move_rulings.items():
+        move_dispositions[key] = ruling
+        move = baseline_moves[key]
+        if key in prior_move_sides and ruling.taken_side != prior_move_sides[key]:
+            for endpoint in (move.origin, move.destination):
+                if endpoint not in new_place_rulings:
+                    place_dispositions.pop(endpoint, None)
+
+    for address, disposition in new_place_rulings.items():
+        place = pre_msg_places.get(address)
         if place is not None and place.state is State.TO_COME:
             problems.append(
                 Problem(
                     CHIEF,
-                    disposition.address,
+                    address,
                     "an end of an undecided move -- rule the move's placement,"
                     " and this end's words once it is placed",
                 )
             )
             continue
-        if place is None or not DISPOSITIONS[disposition.name].can_close(place.state):
+        row = DISPOSITIONS[disposition.name]
+        if place is None or not row.can_close(place.state):
             why = "not carried forward"
             if place is not None and place.state in DECIDED:
                 why += " -- a place the roles decided takes only a recast"
-            problems.append(Problem(CHIEF, disposition.address, why))
+            problems.append(Problem(CHIEF, address, why))
             continue
-        row = DISPOSITIONS[disposition.name]
-        if (
-            place.state in DECIDED
-            and row.supplies_prose
-            and row.prose_of(disposition)
-            == (place.base if place.text is None else place.text)
-        ):
-            problems.append(
-                Problem(
-                    CHIEF,
-                    disposition.address,
-                    "nothing to recast -- the prose is the text the roles decided",
-                )
-            )
+        row_problems = row.reads(
+            disposition,
+            place,
+            has_contributing_sources=_has_contributing_sources(place),
+        )
+        if row_problems:
+            problems += [Problem(CHIEF, address, msg) for msg in row_problems]
             continue
-        if row.supplies_prose:
-            sources = row.sources_of(disposition)
-            if sources:
-                if effective_root is None:
-                    problems.append(
-                        Problem(
-                            CHIEF,
-                            disposition.address,
-                            "no checkout to resolve cited sources against",
-                        )
-                    )
-                    continue
-                cited = cited_problems(
-                    disposition.address,
-                    sources,
-                    effective_root,
-                    cache,
-                    cue_lookup=lookup,
-                )
-                if cited:
-                    problems += [
-                        Problem(
-                            CHIEF,
-                            disposition.address,
-                            without_location(disposition.address, msg),
-                        )
-                        for msg in cited
-                    ]
-                    continue
-            elif not _has_contributing_sources(place):
+        sources = row.sources_of(disposition)
+        if sources:
+            if effective_root is None:
                 problems.append(
                     Problem(
                         CHIEF,
-                        disposition.address,
-                        "recast needs --cite when this place has no contributing"
-                        " sources",
+                        address,
+                        "no checkout to resolve cited sources against",
                     )
                 )
                 continue
-        place.disposition = disposition
+            cited = cited_problems(
+                address,
+                sources,
+                effective_root,
+                cache,
+                cue_lookup=lookup,
+            )
+            if cited:
+                problems += [
+                    Problem(
+                        CHIEF,
+                        address,
+                        without_location(address, msg),
+                    )
+                    for msg in cited
+                ]
+                continue
+        place_dispositions[address] = disposition
+
     if not message.dispositions:
-        for key in sorted(moves):
-            move = moves[key]
+        for key in sorted(pre_msg_moves):
+            move = pre_msg_moves[key]
             if is_undecided(move) and move.disposition is None:
                 problems.append(
                     Problem(
@@ -583,9 +619,9 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                         " and not ruled on",
                     )
                 )
-        for address in sorted(places):
-            place = places[address]
-            if place.state in CARRIED and place.disposition is None:
+        for address in sorted(pre_msg_places):
+            place = pre_msg_places[address]
+            if place.state in CARRIED and place_dispositions.get(address) is None:
                 problems.append(
                     Problem(
                         CHIEF,
@@ -596,10 +632,15 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                 )
     if problems:
         return _rolled_back(problems)
-    turn = turn_of(message.proof)
+    for key, ruling in move_dispositions.items():
+        if key in baseline_moves:
+            baseline_moves[key].disposition = ruling
+    for address, ruling in place_dispositions.items():
+        if address in baseline_places:
+            baseline_places[address].disposition = ruling
     fold = Fold(
-        places,
-        moves,
+        baseline_places,
+        baseline_moves,
         turn=turn,
         downstream_readers=message.proof.downstream_readers,
         wrap_width=message.proof.wrap_width,
@@ -671,6 +712,8 @@ def _commit(proof: MasterProof, fold: Fold) -> tuple[list, Result | None]:
         read_from=dict(proof.read_from),
         places=tuple(fold.decided.values()),
         moves=tuple(move.recorded() for move in fold.decided_moves.values()),
+        role_places=fold.role_places,
+        role_moves=fold.role_moves,
     )
     return out, Result(
         next_proof,

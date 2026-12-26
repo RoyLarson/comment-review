@@ -75,9 +75,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import exceptions
-from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.disposition import CHIEF
-from comment_review.desk.proof.edit_copy import EditCopy
+from comment_review.desk.proof.chief_copy import ChiefCopy, PlaceOutcome
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
@@ -106,7 +104,7 @@ from comment_review.flows.jacket import (
     snapshot_manuscript,
     stored_path,
 )
-from comment_review.flows.proof_io import decode_copy, load_binder
+from comment_review.flows.proof_io import decode_chief_copy, load_binder
 from comment_review.flows.proof_setter import Refusal
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.source import source_of
@@ -114,8 +112,8 @@ from comment_review.flows.transcribe import (
     CannotAdmit,
     CannotApprove,
     CannotTranscribe,
-    CopyTranscription,
-    transcribe_copy,
+    ChiefTranscription,
+    transcribe_chief,
 )
 from comment_review.machine.repo import (
     can_escape,
@@ -310,8 +308,8 @@ def _load_closed(
     jacket: Jacket,
     names: list[str],
     waiting_message: Callable[[list[str]], str],
-) -> list[tuple[str, EditCopy]]:
-    """Load each stage's closed chief edit copy in `names` order."""
+) -> list[tuple[str, ChiefCopy]]:
+    """Load each stage's closed post-fold `ChiefCopy` in `names` order."""
     closed = {one: _closed(jacket, one) for one in names}
     waiting = [one for one, entry in closed.items() if entry is None]
     if waiting:
@@ -323,9 +321,9 @@ def _load_closed(
     ]
 
 
-def _closed_copy(jacket_file: Path, name: str, closed: Closed) -> EditCopy:
-    """Stage `name`'s closed chief edit copy, refused if bytes changed."""
-    path = resolved_path(closed.proof, jacket_file)
+def _closed_copy(jacket_file: Path, name: str, closed: Closed) -> ChiefCopy:
+    """Stage `name`'s closed post-fold `ChiefCopy`, refused if bytes changed."""
+    path = resolved_path(closed.chief, jacket_file)
     try:
         raw = path.read_bytes()
     except OSError as err:
@@ -336,23 +334,16 @@ def _closed_copy(jacket_file: Path, name: str, closed: Closed) -> EditCopy:
         raise _Refused(
             [f"stage {name!r}'s closed chief copy {path} changed since it closed"]
         )
-    copy, problems = decode_copy(path, raw)
+    copy, problems = decode_chief_copy(path, raw)
     if copy is None:
         raise UnreadableInput(problems)
-    if copy.role != CHIEF:
-        raise UnreadableInput(
-            [
-                f"stage {name!r}'s closed chief copy {path} has role {copy.role!r},"
-                f" expected {CHIEF!r}"
-            ]
-        )
     return copy
 
 
 def _build(
     root: Path,
     run_dir: Path,
-    copies: list[EditCopy],
+    copies: list[ChiefCopy],
     repo: Path,
     jacket: Jacket,
     jacket_file: Path,
@@ -370,7 +361,7 @@ def _build(
             copies=copies,
         )
         for copy in copies:
-            transcription = transcribe_copy(copy, root)
+            transcription = transcribe_chief(copy, root)
             docket = transcription.docket
             _verify_unseen(
                 repo,
@@ -441,13 +432,13 @@ def _load_original_baseline(
     jacket: Jacket,
     *,
     jacket_file: Path | None = None,
-    copies: Iterable[EditCopy] = (),
+    copies: Iterable[ChiefCopy] = (),
 ) -> tuple[dict[str, str], set[str]]:
     """Load `(page_shas, freeform)` from the run's original baseline.
 
     Reads `<run-dir>/original_binder.json` when present; otherwise falls back
     to the first topology stage's recorded binder, or to the first stage's
-    closed chief edit copy when a pre-built jacket carries no binder file.
+    closed `ChiefCopy` when a pre-built jacket carries no binder file.
     """
     original_path = run_dir / ORIGINAL_BINDER
     if original_path.exists():
@@ -489,7 +480,7 @@ def _verify_checkout_unchanged(
     jacket: Jacket,
     *,
     jacket_file: Path | None = None,
-    copies: Iterable[EditCopy] = (),
+    copies: Iterable[ChiefCopy] = (),
 ) -> set[str]:
     """Refuse when any run file in `repo` differs from the original baseline."""
     repo_resolved = repo.resolve()
@@ -538,7 +529,7 @@ def _verify_unseen(
     known: set[str],
     *,
     jacket_file: Path | None = None,
-    copies: Iterable[EditCopy] = (),
+    copies: Iterable[ChiefCopy] = (),
 ) -> None:
     """Verify out-of-scope pages `docket` schedules and grow the original binder."""
     repo_resolved = repo.resolve()
@@ -778,9 +769,9 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
 
 
 def _stage_view(
-    transcription: CopyTranscription, only: tuple[str, ...] | None = None
+    transcription: ChiefTranscription, only: tuple[str, ...] | None = None
 ) -> proof_views.StageView:
-    """Build a `StageView` from one transcribed chief copy."""
+    """Build a `StageView` from one transcribed `ChiefCopy`."""
     docket = transcription.docket
     return proof_views.StageView(
         places=tuple(transcription.places.values()),
@@ -837,7 +828,7 @@ def _views_through_stage(
     jacket: Jacket,
     rows: list[Stage],
     stage: Stage,
-    transcription: CopyTranscription,
+    transcription: ChiefTranscription,
 ) -> list[proof_views.StageView]:
     """Transcribe earlier closed stages and append `transcription`'s view."""
     prior_views: list[proof_views.StageView] = []
@@ -855,7 +846,7 @@ def _views_through_stage(
             raise _Refused([f"stage {prev.name!r}'s root {prev_root} does not exist"])
         prev_copy = _closed_copy(jacket_file, prev.name, prev_entry.closed)
         try:
-            prev_tx = transcribe_copy(prev_copy, prev_root)
+            prev_tx = transcribe_chief(prev_copy, prev_root)
         except CannotAdmit as unread:
             raise UnreadableInput(list(unread.reasons)) from unread
         except CannotTranscribe as refused:
@@ -897,17 +888,13 @@ def _close(
         raw = chief_path.read_bytes()
     except exceptions.READ_ERRORS as err:
         raise UnreadableInput([f"cannot read {chief_path}: {err}"]) from err
-    chief_copy, problems = decode_copy(chief_path, raw)
+    chief_copy, problems = decode_chief_copy(chief_path, raw)
     if chief_copy is None:
         raise UnreadableInput(problems)
-    if chief_copy.role != CHIEF:
-        raise _Refused(
-            [f"{chief_path} has role {chief_copy.role!r}, expected {CHIEF!r}"]
-        )
     if chief_copy.stage != name:
         raise _Refused(
             [
-                f"{chief_path} is stage {chief_copy.stage!r}'s chief edit copy,"
+                f"{chief_path} is stage {chief_copy.stage!r}'s chief copy,"
                 f" not stage {name!r}'s"
             ]
         )
@@ -930,7 +917,7 @@ def _close(
     stage_root = resolved_path(entry.root, jacket_file)
     original_repo = _original_repo_for_close(jacket_file.parent.resolve(), repo)
     try:
-        transcription = transcribe_copy(chief_copy, stage_root)
+        transcription = transcribe_chief(chief_copy, stage_root)
     except CannotAdmit as unread:
         raise UnreadableInput(list(unread.reasons)) from unread
     except CannotTranscribe as refused:
@@ -959,12 +946,13 @@ def _close(
             if pulled.refusals:
                 raise _Refused(_refusal_lines(name, pulled.refusals))
             imprimatur.save(target_dir, pulled.documented)
-            if original_repo is not None and views is not None:
-                proof_views.save_replay(target_dir, original_repo, views)
-            else:
-                proof_views.save_views(
-                    target_dir, stage_root, transcription.docket, transcription
-                )
+            replay_repo = original_repo if original_repo is not None else stage_root
+            replay_views = (
+                views
+                if original_repo is not None and views is not None
+                else [_stage_view(transcription)]
+            )
+            proof_views.save_replay(target_dir, replay_repo, replay_views)
             if target_dir != proof_stage_dir:
                 shutil.copytree(target_dir, proof_stage_dir)
         else:
@@ -1028,8 +1016,8 @@ def replay(
 
 def closed_copies(
     jacket_file: Path,
-) -> tuple[list[tuple[str, EditCopy]], list[str]]:
-    """Every stage's closed chief edit copy, in topology order, once all closed.
+) -> tuple[list[tuple[str, ChiefCopy]], list[str]]:
+    """Every stage's closed `ChiefCopy`, in topology order, once all closed.
 
     Returns:
         `([(stage, copy), ...], [])`, or `([], every reason they are not all
@@ -1037,7 +1025,7 @@ def closed_copies(
 
     Raises:
         UnreadableInput: `jacket_file` cannot be read as a jacket, or a closed
-            chief edit copy cannot be read.
+            `ChiefCopy` cannot be read.
     """
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
@@ -1048,7 +1036,7 @@ def closed_copies(
         return [], refused.reasons
 
 
-def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, EditCopy]]:
+def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, ChiefCopy]]:
     rows, _ = read(jacket.topology)
     return _load_closed(
         jacket_file,
@@ -1130,7 +1118,7 @@ def _accepted(
 
 def _check_declined_shas(
     name: str,
-    copy: EditCopy,
+    copy: ChiefCopy,
     tree: Path,
     declined: dict[str, list[str]],
     only: tuple[str, ...],
@@ -1139,11 +1127,14 @@ def _check_declined_shas(
     wanted = set(only)
     touched: set[str] = set()
     for sheet in copy.sheets:
-        for mark in sheet.marks:
-            if mark.address in wanted:
-                touched.add(cue_of(mark.address).path)
-            if mark.destination and mark.destination in wanted:
-                touched.add(cue_of(mark.destination).path)
+        for place in sheet.places:
+            if place.address in wanted:
+                touched.add(cue_of(place.address).path)
+    for move in copy.moves:
+        if move.origin in wanted:
+            touched.add(cue_of(move.origin).path)
+        if move.destination in wanted:
+            touched.add(cue_of(move.destination).path)
     for sheet in copy.sheets:
         flat = flatten(sheet.path)
         names = declined.get(flat)
@@ -1165,15 +1156,14 @@ def _check_declined_shas(
             )
 
 
-def _declined_addresses(copy: EditCopy, only: tuple[str, ...]) -> list[str]:
-    """Changed addresses on `copy` omitted by `only`, in sheet/mark order."""
+def _declined_addresses(copy: ChiefCopy, only: tuple[str, ...]) -> list[str]:
+    """Changed addresses on `copy` omitted by `only`, in sheet/place order."""
     accepted = set(only)
     changed = dict.fromkeys(
-        address
+        place.address
         for sheet in copy.sheets
-        for mark in sheet.marks
-        if (row := INSTRUCTIONS[mark.instruction]).pairs(mark) is Stance.PROPOSES
-        for address, _touch in row.places(mark)
+        for place in sheet.places
+        if place.outcome in (PlaceOutcome.SET, PlaceOutcome.DELETED)
     )
     return [address for address in changed if address not in accepted]
 
@@ -1183,7 +1173,7 @@ def _replayed(
     run_dir: Path,
     jacket: Jacket,
     jacket_file: Path,
-    copies: list[tuple[str, EditCopy]],
+    copies: list[tuple[str, ChiefCopy]],
     accepted: dict[str, tuple[str, ...]] | None,
     repo: Path,
     known: set[str],
@@ -1212,7 +1202,7 @@ def _replayed(
             if only is not None:
                 _check_declined_shas(name, copy, tree, declined, only)
             try:
-                transcription = transcribe_copy(copy, tree, only=only)
+                transcription = transcribe_chief(copy, tree, only=only)
             except CannotAdmit as unread:
                 raise UnreadableInput(list(unread.reasons)) from unread
             except CannotApprove as refused:
@@ -1284,6 +1274,7 @@ class OpenStage(NamedTuple):
     dispatched: tuple[Dispatched, ...]
     downstream_readers: bool = False
     wrap_width: int = DEFAULT_WRAP_WIDTH
+    prior_settled: tuple[tuple[str, str, str], ...] = ()
 
 
 def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]:
@@ -1327,6 +1318,29 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
                 later.series if later.series else non_matter_addressed
             )
     downstream_readers = current_series <= covered_downstream
+    prior_map: dict[str, tuple[str, str]] = {}
+    chain = _chain(rows, row)
+    if chain:
+        try:
+            ancestors = _load_closed(
+                jacket_file,
+                jacket,
+                [one.name for one in chain],
+                lambda waiting: (
+                    f"stage {name!r} reads after {', '.join(waiting)}, which has not"
+                    " closed -- close each earlier stage first"
+                ),
+            )
+        except _Refused as refused:
+            return None, refused.reasons
+        for ancestor_name, ancestor_chief in ancestors:
+            for sheet in ancestor_chief.sheets:
+                for place in sheet.places:
+                    if place.outcome in (PlaceOutcome.SET, PlaceOutcome.DELETED):
+                        prior_map[place.address] = (ancestor_name, place.reason)
+    prior_settled = tuple(
+        (address, st, rsn) for address, (st, rsn) in sorted(prior_map.items())
+    )
     return (
         OpenStage(
             row,
@@ -1335,6 +1349,7 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
             tuple(dispatched),
             downstream_readers=downstream_readers,
             wrap_width=jacket.wrap_width,
+            prior_settled=prior_settled,
         ),
         [],
     )

@@ -639,12 +639,13 @@ class TestTheChiefRecastsAnAdd:
         )
         proof_path = tmp_path / "proof0.json"
         wire = json.loads(proof_path.read_text(encoding="utf-8"))
-        for place in wire["places"]:
-            if place["address"] == EMPTY_PLACE:
-                place["filed"] = []
-                place["answers"] = {}
-                place["state"] = "contested"
-                place["owed"] = []
+        for group in ("places", "role_places"):
+            for place in wire[group]:
+                if place["address"] == EMPTY_PLACE:
+                    place["filed"] = []
+                    place["answers"] = {}
+                    place["state"] = "contested"
+                    place["owed"] = []
         proof_path.write_text(json.dumps(wire), encoding="utf-8")
         code, out = disposition(
             tmp_path,

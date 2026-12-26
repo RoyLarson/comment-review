@@ -39,7 +39,6 @@ from comment_review.flows.bus import (
     DispositionsWritten,
     handle,
     turn_of,
-    unclosed,
 )
 from comment_review.flows.fill import quoted_sources
 from comment_review.flows.on_the_page import proof_cue_lookup
@@ -185,16 +184,18 @@ def main() -> int:
     root = repo_root_of(args.repo, (proof.read_from,))
 
     if not args.address:
-        if unclosed(proof):
-            out, _ = handle(DispositionsWritten(proof, [], human, root=root))
-            print_report(out)
+        out, result = handle(DispositionsWritten(proof, [], human, root=root))
+        print_report(out)
+        if result is None:
             return code_for(out)
-        err = write_chief_copy(args.out, proof, root)
-        if err is not None:
-            return err
+        code = code_for(out)
+        if code == OK and args.out:
+            err = write_chief_copy(args.out, result.proof, root)
+            if err is not None:
+                return err
         if args.proof_out:
-            save_proof(Path(args.proof_out), proof)
-        return OK
+            save_proof(Path(args.proof_out), result.proof)
+        return code
 
     entry, status = _ruling_entry(args, root, proof)
     if entry is None:

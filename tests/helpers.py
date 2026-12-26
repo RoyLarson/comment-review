@@ -92,7 +92,7 @@ from comment_review.flows.proof_io import load_proof
 from comment_review.flows.read_diagnostics import LocatedReadFailure
 from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
-from comment_review.flows.transcribe import transcribe_copy
+from comment_review.flows.transcribe import transcribe_chief
 from comment_review.machine.repo import sha256_hex
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.definitions import LanguageDefinition, decode_definition
@@ -1380,8 +1380,8 @@ def a_closed_run(repo: Path, proof: Path) -> Path:
 def chief_docket_of(
     proof: MasterProof, repo: Path, *, only: tuple[str, ...] | None = None
 ):
-    """Synthesize `EditCopy(role='copy-chief')` from `proof` and transcribe it."""
-    return transcribe_copy(synthesize_chief_copy(proof, repo), repo, only=only).docket
+    """Synthesize a post-fold `ChiefCopy` from `proof` and transcribe it."""
+    return transcribe_chief(synthesize_chief_copy(proof, repo), repo, only=only).docket
 
 
 def answer(tmp_path, n: int, role: str, address: str, **fields) -> str:

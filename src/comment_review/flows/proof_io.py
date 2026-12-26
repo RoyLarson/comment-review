@@ -27,10 +27,11 @@ through here refuses a file in one wording, and a change to the read is one edit
 import json
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from comment_review import exceptions
 from comment_review.binder.binder import Binder
+from comment_review.desk.proof.chief_copy import ChiefCopy
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
@@ -102,6 +103,39 @@ def load_copy(path: Path) -> tuple[dict, list[str]]:
     return (loaded, []) if loaded is not None else ({}, why)
 
 
+def load_chief_copy(path: Path) -> tuple[ChiefCopy | None, list[str]]:
+    """One post-fold `ChiefCopy` off disk, or every reason it is not one."""
+    loaded, why = _object(path, "chief_copy")
+    if loaded is None:
+        return None, why
+    return ChiefCopy.deserialize(str(path), loaded)
+
+
+_T = TypeVar("_T")
+
+
+def _decode(
+    path: Path,
+    raw: bytes,
+    noun: str,
+    deserialize: Callable[[str, object], tuple[_T | None, list[str]]],
+) -> tuple[_T | None, list[str]]:
+    """Decode raw UTF-8 bytes as a JSON object and validate with `deserialize`."""
+    try:
+        text = raw.decode("utf-8")
+    except exceptions.READ_ERRORS as err:
+        return None, [f"cannot read {path}: {err}"]
+    loaded, problem = object_of(text, noun)
+    if problem:
+        return None, [f"{path} is {problem}"]
+    return deserialize(str(path), loaded)
+
+
+def decode_chief_copy(path: Path, raw: bytes) -> tuple[ChiefCopy | None, list[str]]:
+    """Decode raw UTF-8 bytes as a post-fold `ChiefCopy` at `path`, or problems."""
+    return _decode(path, raw, "chief_copy", ChiefCopy.deserialize)
+
+
 def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
     """One master proof off disk, or every reason it is not one."""
     loaded, why = _object(path, "master_proof")
@@ -112,26 +146,12 @@ def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
 
 def decode_copy(path: Path, raw: bytes) -> tuple[EditCopy | None, list[str]]:
     """Decode raw UTF-8 bytes as an edit copy at `path`, or return problems."""
-    try:
-        text = raw.decode("utf-8")
-    except exceptions.READ_ERRORS as err:
-        return None, [f"cannot read {path}: {err}"]
-    loaded, problem = object_of(text, "edit_copy")
-    if problem:
-        return None, [f"{path} is {problem}"]
-    return EditCopy.deserialize(str(path), loaded)
+    return _decode(path, raw, "edit_copy", EditCopy.deserialize)
 
 
 def decode_proof(path: Path, raw: bytes) -> tuple[MasterProof | None, list[str]]:
     """Decode raw UTF-8 bytes as a master proof at `path`, or return problems."""
-    try:
-        text = raw.decode("utf-8")
-    except exceptions.READ_ERRORS as err:
-        return None, [f"cannot read {path}: {err}"]
-    loaded, problem = object_of(text, "master_proof")
-    if problem:
-        return None, [f"{path} is {problem}"]
-    return MasterProof.deserialize(str(path), loaded)
+    return _decode(path, raw, "master_proof", MasterProof.deserialize)
 
 
 def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:

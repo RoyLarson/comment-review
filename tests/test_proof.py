@@ -9,7 +9,6 @@ from conftest import run_command
 from helpers import (
     BASE,
     REPO,
-    a_clean,
     a_closed_run,
     a_real_binder_over,
     a_source,
@@ -301,13 +300,11 @@ def test_jacket_proof_writes_diff_from_base_to_composed_text(
     )
 
 
-def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
+def test_stage_close_and_jacket_proof_write_diff3_from_composed_sides(
     tmp_path, monkeypatch, capsys
 ):
-    from helpers import a_move
-
     from comment_review.commands import stage as stage_command
-    from comment_review.flows.bus import CopiesReturned, DispositionsWritten, handle
+    from comment_review.flows.bus import AnswersReturned, CopiesReturned, handle
     from comment_review.flows.chief_copy import synthesize_chief_copy
     from comment_review.flows.gather import gather
     from comment_review.flows.jacket import JACKET_FILE, put_topology
@@ -315,23 +312,20 @@ def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
     from comment_review.flows.stage import open_stage, stage_of
     from comment_review.flows.topology import compose as compose_topology
 
-    dest_base = "# note"
-    moved = "# two"
-    dest_final = "# updated\n# two"
     repo = tmp_path / "repo"
-    a_real_binder_over(repo, {"m.py@b1": BASE, "n.py@b1": dest_base + "\n"})
+    a_real_binder_over(repo, {"m.py@b1": BASE})
     git_in(repo, "init", "-q")
     git_in(repo, "config", "core.autocrlf", "false")
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-q", "-m", "fixture")
 
-    initial = gather(repo.resolve(), [repo / "m.py", repo / "n.py"]).binder
+    initial = gather(repo.resolve(), [repo / "m.py"]).binder
     topology = compose_topology(
         [("4a", [("block-context", 1), ("function-context", 1)])], initial
     )
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    assert put_topology(run_dir, topology, "HEAD", ("m.py", "n.py"), repo) == []
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
     jacket_file = run_dir / JACKET_FILE
     lines, reasons = open_stage(jacket_file, "4a", repo)
     assert reasons == [] and lines
@@ -340,14 +334,12 @@ def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
 
     by_role = {
         "block-context": {
-            "m.py@b1": a_move(
-                "m.py@b1", "n.py@b1", change=moved, reads=f"{dest_base}\n{moved}"
-            ),
-            "n.py@b1": a_clean("n.py@b1"),
+            "m.py@b1": _correct_mark("m.py@b1", "one", "ONE", "# ONE\n# two\n# three")
         },
         "function-context": {
-            "m.py@b1": a_clean("m.py@b1"),
-            "n.py@b1": _correct_mark("n.py@b1", "note", "updated", "# updated"),
+            "m.py@b1": _correct_mark(
+                "m.py@b1", "three", "THREE", "# one\n# two\n# THREE"
+            )
         },
     }
     copies = []
@@ -371,55 +363,25 @@ def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
             repo,
             stage_4a.row,
             dispatched=names,
-            returned=names,
         )
     )
     assert collated is not None, out
-    out, placed = handle(
-        DispositionsWritten(
-            collated.proof,
-            [
-                {
-                    "address": "m.py@b1",
-                    "to": "n.py@b1",
-                    "answer": "taken_in",
-                    "side": "block-context",
-                    "reason": "move it",
-                }
-            ],
-            root=repo,
-        )
-    )
-    assert placed is not None, out
-    out, closed = handle(
-        DispositionsWritten(
-            placed.proof,
-            [
-                {
-                    "address": "m.py@b1",
-                    "answer": "taken_in",
-                    "side": "block-context",
-                    "reason": "keep remainder",
-                }
-            ],
-            root=repo,
-        )
-    )
-    assert closed is not None, out
-    out, closed = handle(
-        DispositionsWritten(
-            closed.proof,
-            [
-                {
-                    "address": "n.py@b1",
-                    "answer": "recast",
-                    "prose": dest_final,
-                    "reason": "keep both",
-                }
-            ],
-            root=repo,
-        )
-    )
+    place0 = collated.proof.places[0]
+    first_line = (repo / "m.py").read_text(encoding="utf-8").splitlines()[0].strip()
+    answers = {
+        role: [
+            {
+                "address": "m.py@b1",
+                "anchor": place0.anchor,
+                "question": "composition",
+                "instruction": "clean",
+                "reason": "accept composed",
+                "sources": [{"cite": "m.py:1", "verbatim": first_line}],
+            }
+        ]
+        for role in ("block-context", "function-context")
+    }
+    out, closed = handle(AnswersReturned(collated.proof, answers, repo))
     assert closed is not None, out
     chief = synthesize_chief_copy(closed.proof, repo)
     chief_path = tmp_path / "4a_chief.json"
@@ -439,12 +401,12 @@ def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
         with_stderr=True,
     )
     assert code == 0, printed
-    stage_diff3 = (run_dir / "proof_4a" / "n.py.diff3").read_text(encoding="utf-8")
-    assert "=== n.py@b1 ===\n" in stage_diff3
+    stage_diff3 = (run_dir / "proof_4a" / "m.py.diff3").read_text(encoding="utf-8")
+    assert "=== m.py@b1 ===\n" in stage_diff3
     assert "||||||| base\n" in stage_diff3
-    assert "======= 1:move\n" in stage_diff3
-    assert "======= 2:patch\n" in stage_diff3
-    assert f"composed:\n{dest_final}\n" in stage_diff3
+    assert "======= block-context\n" in stage_diff3
+    assert "======= function-context\n" in stage_diff3
+    assert "composed:\n# ONE\n# two\n# THREE\n" in stage_diff3
 
     out_dir = tmp_path / "out"
     code, printed = run_command(
@@ -459,7 +421,7 @@ def test_stage_close_and_jacket_proof_write_diff3_for_multi_mark_chief_place(
         str(out_dir),
     )
     assert code == 0, printed
-    replay_diff3 = (out_dir / "n.py.diff3").read_text(encoding="utf-8")
+    replay_diff3 = (out_dir / "m.py.diff3").read_text(encoding="utf-8")
     assert replay_diff3 == stage_diff3
 
 

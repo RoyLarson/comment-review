@@ -50,7 +50,7 @@ def _jacket() -> Jacket:
                 root="root4a",
                 binder="binder4a.json",
                 dispatched=("4a_ownership-context.json",),
-                closed=Closed(proof="4a_proof1.json", sha256=A_SHA),
+                closed=Closed(chief="4a_proof1.json", sha256=A_SHA),
             )
         },
     )
@@ -98,7 +98,10 @@ MALFORMED = {
     "binder not a string": lambda w: _stage(w).update(binder=None),
     "dispatched not strings": lambda w: _stage(w).update(dispatched="a.json"),
     "closed not an object": lambda w: _stage(w).update(closed="4a_proof1.json"),
-    "closed proof missing": lambda w: _stage(w)["closed"].pop("proof"),
+    "closed chief missing": lambda w: _stage(w)["closed"].pop("chief"),
+    "closed legacy proof key": lambda w: _stage(w)["closed"].update(
+        proof=_stage(w)["closed"].pop("chief")
+    ),
     "closed sha not a sha256": lambda w: _stage(w)["closed"].update(sha256="abc"),
     "wrap_width bool": lambda w: w.update(wrap_width=True),
     "wrap_width zero": lambda w: w.update(wrap_width=0),

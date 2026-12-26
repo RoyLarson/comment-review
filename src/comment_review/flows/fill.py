@@ -565,7 +565,6 @@ def fill(
         places,
         admitted_on_matter=spec.admitted_on_matter,
         is_move=row.is_move,
-        allow_chief=False,
     )
     if matter_why:
         return None, [f"{address}: {matter_why}"]

@@ -19,8 +19,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from comment_review.binder.page import Page
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import MoveMark
+from comment_review.desk.proof.chief_copy import ChiefCopy
 from comment_review.flows.page_for import page_of
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import Source, git_ls_files
@@ -37,7 +36,7 @@ from comment_review.reading.series import Series
 
 
 def lost_sentences(
-    repo: Path, overlays: list[Path], copies: Sequence[EditCopy] = ()
+    repo: Path, overlays: list[Path], copies: Sequence[ChiefCopy] = ()
 ) -> list[tuple[str, str]] | None:
     """Each removed sentence found neither in its own file nor where a move sent it.
 
@@ -45,7 +44,7 @@ def lost_sentences(
         repo: the checkout as it stands before the write.
         overlays: directories holding drafts at their repo paths. A file in
             one that the checkout does not hold is not a draft and is skipped.
-        copies: the run's closed chief edit copies, read for their moves.
+        copies: the run's closed post-fold `ChiefCopy`s, read for their moves.
 
     Returns:
         `(path, sentence)` pairs in path order, each sentence normalized; or
@@ -110,30 +109,27 @@ def lost_sentences(
     )
 
 
-def _moves(copies: Sequence[EditCopy]) -> dict[str, list[tuple[str, str]]]:
+def _moves(copies: Sequence[ChiefCopy]) -> dict[str, list[tuple[str, str]]]:
     """Each agreed move, keyed by origin path to `(moved_prose, destination)` pairs."""
     out: dict[str, list[tuple[str, str]]] = {}
     for copy in copies:
         paths = [sheet.path for sheet in copy.sheets]
-        for sheet in copy.sheets:
-            for mark in sheet.marks:
-                if not isinstance(mark, MoveMark):
-                    continue
-                origin_addr = cue_of(mark.address)
-                origin = unflatten(origin_addr.path, paths)
-                to = unflatten(cue_of(mark.destination).path, paths)
-                if not origin or not to:
-                    continue
-                raw_base = mark.change
-                prose_base = comment_form(
-                    Path(origin), Series.of(origin_addr.cue), raw_base
-                ).text
-                combined = "\0".join(
-                    part
-                    for part in (normalize_prose(prose_base), normalize_prose(raw_base))
-                    if part
-                )
-                out.setdefault(origin, []).append((combined, to))
+        for move in copy.moves:
+            origin_addr = cue_of(move.origin)
+            origin = unflatten(origin_addr.path, paths)
+            to = unflatten(cue_of(move.destination).path, paths)
+            if not origin or not to:
+                continue
+            raw_base = move.snippet
+            prose_base = comment_form(
+                Path(origin), Series.of(origin_addr.cue), raw_base
+            ).text
+            combined = "\0".join(
+                part
+                for part in (normalize_prose(prose_base), normalize_prose(raw_base))
+                if part
+            )
+            out.setdefault(origin, []).append((combined, to))
     return out
 
 

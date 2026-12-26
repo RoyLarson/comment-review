@@ -47,7 +47,7 @@ from comment_review.flows.jacket import (
 )
 from comment_review.flows.proof_io import load_binder, load_proof, save_json
 from comment_review.flows.source import source_of
-from comment_review.flows.stage import ORIGINAL_BINDER
+from comment_review.flows.stage import ORIGINAL_BINDER, stage_of
 from comment_review.reading.diagnostics import ReadFailure
 
 
@@ -191,11 +191,30 @@ def _folded(tmp_path, monkeypatch, capsys, by_role: dict, stage: str = "4a") -> 
     """The open stage's copies filled, folded and closed by the chief.
 
     Returns:
-        The closed copy-chief edit copy's path.
+        The closed post-fold `ChiefCopy`'s path.
     """
     _filled(tmp_path, stage, by_role)
+    open_info, _ = stage_of(_jacket(tmp_path), stage)
+    prior_addrs = (
+        {addr for addr, _st, _rsn in open_info.prior_settled}
+        if open_info is not None
+        else set()
+    )
+    re_edits_prior = any(
+        (
+            addr in prior_addrs
+            or (
+                isinstance(mark.get("claim"), dict)
+                and mark["claim"].get("to") in prior_addrs
+            )
+        )
+        and mark.get("instruction") != "clean"
+        for marks in by_role.values()
+        for addr, mark in marks.items()
+    )
+    expected = report.ESCALATIONS if re_edits_prior else report.REREADS
     code, printed = _collate(tmp_path, monkeypatch, capsys, stage)
-    assert code == report.REREADS, printed
+    assert code == expected, printed
     closed = taken_in_as_filed(tmp_path, monkeypatch, capsys)
     jacket, _ = load_jacket(_jacket(tmp_path))
     assert jacket is not None
@@ -362,7 +381,7 @@ def test_a_proof_that_has_not_closed_does_not_close_its_stage(
         tmp_path, monkeypatch, capsys, "4a", tmp_path / "proof0.json"
     )
     assert code == 2, printed
-    assert "edit_copy" in printed
+    assert "MasterProof JSON" in printed
     jacket, _ = load_jacket(_jacket(tmp_path))
     assert jacket is not None and jacket.stages["4a"].closed is None
 
@@ -522,17 +541,17 @@ def test_W_S14_a_dispatch_that_never_returned_is_named_and_nothing_folds(
     assert not (tmp_path / "proof0.json").exists()
 
 
-def test_the_closed_proof_records_what_was_dispatched_and_returned(
-    tmp_path, monkeypatch, capsys
-):
+def test_the_closed_proof_records_what_was_dispatched(tmp_path, monkeypatch, capsys):
     """Through the chief's ruling too: `final.json` is `disposition`'s proof."""
     _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
     proof, why = load_proof(tmp_path / "final.json")
     assert proof is not None, why
     sent = ("copies/4a_block-context_1.json",)
-    assert (proof.dispatched, proof.returned) == (sent, sent)
+    assert proof.dispatched == sent
+    assert not hasattr(proof, "returned")
     wire = json.loads((tmp_path / "final.json").read_text(encoding="utf-8"))
-    assert (wire["dispatched"], wire["returned"]) == (list(sent), list(sent))
+    assert wire["dispatched"] == list(sent)
+    assert "returned" not in wire
 
 
 def test_a_proof_short_of_a_dispatch_does_not_close_its_stage(
@@ -728,7 +747,7 @@ def test_accept_all_sets_the_last_stages_tree_page_for_page(
     landed = {"block-context": {there: a_correct_setting(there, "two", TWO)}}
     _filled(tmp_path, "4c", landed)
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
-    assert code == report.REREADS, printed
+    assert code == report.ESCALATIONS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
     code, printed = _close(
         tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
@@ -1291,7 +1310,7 @@ def test_open_and_replay_allow_out_of_scope_checkout_changes(
 
     _filled(tmp_path, "4c", RECORRECTED)
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
-    assert code == report.REREADS, printed
+    assert code == report.ESCALATIONS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
     code, printed = _close(
         tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
@@ -1426,7 +1445,7 @@ def test_open_and_replay_refuse_when_moved_out_destination_changed(
     landed = {"block-context": {there: a_correct_setting(there, "two", TWO)}}
     _filled(tmp_path, "4c", landed)
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
-    assert code == report.REREADS, printed
+    assert code == report.ESCALATIONS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
     code, printed = _close(
         tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
@@ -1516,7 +1535,7 @@ def test_open_and_replay_refuse_eol_rewrite_on_moved_out_destination(
     landed = {"block-context": {there: a_correct_setting(there, "two", TWO)}}
     _filled(tmp_path, "4c", landed)
     code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
-    assert code == report.REREADS, printed
+    assert code == report.ESCALATIONS, printed
     taken_in_as_filed(tmp_path, monkeypatch, capsys)
     code, printed = _close(
         tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"

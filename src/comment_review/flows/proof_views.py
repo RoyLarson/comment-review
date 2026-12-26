@@ -19,6 +19,7 @@ from comment_review import differences
 from comment_review.binder.page import Page
 from comment_review.desk.evaluate.passes import proposing
 from comment_review.desk.marks.table import INSTRUCTIONS
+from comment_review.desk.proof.chief_copy import ChiefPlace, PlaceOutcome
 from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Docket
 from comment_review.flows.human import (
@@ -37,9 +38,9 @@ from comment_review.reading.diagnostics import ReadFailure
 
 
 class StageView(NamedTuple):
-    """One accepted stage chief copy's folded places and the paths/readings used."""
+    """One accepted stage chief copy's settled places and paths/readings used."""
 
-    places: tuple[Place, ...]
+    places: tuple[ChiefPlace, ...]
     only: tuple[str, ...] | None
     paths: dict[str, str]
     readings: dict[str, ReadingContext | None]
@@ -201,7 +202,7 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
 
     for view in views:
         for place in view.places:
-            if not place.changed:
+            if place.outcome is PlaceOutcome.STANDS:
                 continue
             if view.only is not None and place.address not in view.only:
                 continue
@@ -210,16 +211,15 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
                 continue
             if rel not in readings:
                 readings[rel] = view.readings.get(rel)
-            after = place.text or ""
+            after = place.text
             key = (rel, place.address)
             if key not in diffs:
                 diffs[key] = [place.base, after]
             else:
                 diffs[key][1] = after
-            sides = _mark_sides(place)
-            if sides is not None:
+            if len(place.composed_sides) >= 2:
                 diff3_by_rel.setdefault(rel, []).append(
-                    (place.address, place.base, sides, after)
+                    (place.address, place.base, dict(place.composed_sides), after)
                 )
 
     diffs_by_rel: dict[str, list[tuple[str, int, str]]] = {}

@@ -1,41 +1,50 @@
-"""TRANSCRIBE -- an edit copy, as the docket the write chain reads.
+"""TRANSCRIBE -- an edit copy or post-fold `ChiefCopy`, as a docket.
 
-    transcribe_copy(copy, repo)                  one edit_copy, folded
-    transcribe_copy(copy, repo, only=(...))      the approved places of one
+    transcribe_copy(copy, repo)                  one single-role edit_copy
+    transcribe_chief(chief, repo, only=None)     one post-fold `ChiefCopy`
 
-`transcribe_copy` admits and folds one `EditCopy` through `flows.verify.admit`,
-and each place the copy's role proposes a text for becomes one alteration.
-`only` is the author's partial approval over that copy's places; naming a place
-the copy does not carry or one end of a move without the other raises
-`CannotApprove`.
+`transcribe_copy` admits and folds one single-role `EditCopy` through
+`flows.verify.admit` and rejects `copy.role == CHIEF`. `transcribe_chief`
+projects a post-fold `ChiefCopy` directly into a `Docket` in O(places) without
+running `admit` or `Fold`, enforcing two-end `--only` atomicity over
+`chief.moves`.
 
-A rolled-back fold is a refusal, not an empty docket. `CannotTranscribe`
-carries the events' own reasons, and `commands/proof.py` prints them.
-
-Transcription is its own flow because a flow may reach both ends and neither
-end may reach the other: this reads the pages, takes the middle's fold from
-`flows.verify.admit`, and builds the write end's `Docket`.
+A rolled-back fold or invalid approval raises `CannotTranscribe` (or its
+subclasses `CannotAdmit` / `CannotApprove`) with the reasons.
 """
 
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
-from comment_review.desk.marks.table import INSTRUCTIONS, Stance
+from comment_review.desk.proof.chief_copy import (
+    ChiefCopy,
+    ChiefPlace,
+    ChiefSheet,
+    PlaceOutcome,
+)
+from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import MoveMark
 from comment_review.desk.proof.move import key_of
 from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Alteration, Docket, Schedule
 from comment_review.flows.human import HumanPrompt, prompts_from_asks
 from comment_review.flows.on_the_page import PageCache, no_page, page_named
+from comment_review.flows.reading_context import admit_pages
 from comment_review.flows.verify import admit
 from comment_review.reading.addresser import cue_of, flatten
-from comment_review.reading.context import Imprint
+from comment_review.reading.context import Imprint, ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
+
+
+class _ImprintedSheet(NamedTuple):
+    """Non-optional reading view of a `ChiefSheet` for `admit_pages`."""
+
+    path: str
+    sha: str
+    reading: ReadingContext
 
 
 class CannotTranscribe(Exception):
@@ -52,12 +61,7 @@ class CannotTranscribe(Exception):
 
 
 class CannotAdmit(CannotTranscribe):
-    """A page identity the copy claims will not admit, and nothing is set.
-
-    It is an input that cannot be read -- regathered, or the invocation
-    corrected -- and never a ruling to send back to a role, so
-    `commands/proof.py` catches it first and exits 2.
-    """
+    """A page identity the input claims will not admit, and nothing is set."""
 
 
 class CannotApprove(CannotTranscribe):
@@ -71,11 +75,9 @@ def cue_order_key(address: str, order: Mapping[str, int]) -> tuple[int, str]:
 
 
 def _touched_by_page(copy: EditCopy) -> dict[str, list[str]]:
-    """The flattened page name -> every address this copy's marks write there.
+    """The flattened page name -> every address this copy's marks write there."""
+    from comment_review.desk.marks.table import INSTRUCTIONS
 
-    Sorted within a page, so two runs over one copy name them in one order.
-    Where a mark writes is its row's answer (`desk.marks.table.Row.places`).
-    """
     out: dict[str, set[str]] = {}
     for sheet in copy.sheets:
         for mark in sheet.marks:
@@ -118,9 +120,17 @@ def _pages_of(
     return out, refused
 
 
+class _Scheduled(NamedTuple):
+    """One alteration candidate passed to `_schedules_of`."""
+
+    address: str
+    anchor: str
+    text: str | None
+
+
 def _schedules_of(
     pages: dict[str, tuple[str, Page]],
-    decided: dict[str, list[Place]],
+    decided: dict[str, list[_Scheduled]],
     shas: dict[str, str],
     role: str,
 ) -> tuple[Schedule, ...]:
@@ -131,18 +141,18 @@ def _schedules_of(
         if not here:
             continue
         order = {cue: i for i, cue in enumerate(page.cues.places)}
-        here.sort(key=lambda place: cue_order_key(place.address, order)[0])
+        here.sort(key=lambda item: cue_order_key(item.address, order)[0])
         schedules.append(
             Schedule(
                 path=rel,
                 sha=shas[name],
                 alterations=tuple(
                     Alteration(
-                        cue=cue_of(place.address).cue,
-                        text=place.text or None,
-                        anchor=place.anchor,
+                        cue=cue_of(item.address).cue,
+                        text=item.text,
+                        anchor=item.anchor,
                     )
-                    for place in here
+                    for item in here
                 ),
                 role=role,
                 reading=page.reading,
@@ -152,14 +162,7 @@ def _schedules_of(
 
 
 class CopyTranscription(NamedTuple):
-    """One edit copy transcribed into a docket with its fold and pending queries.
-
-    Attributes:
-        docket: the transcribed `Docket`, empty when only human queries stand.
-        pages: flattened page name -> `(real relative path, Page)`.
-        places: address -> folded `Place` with the copy's role text applied.
-        pending: unanswered human queries and unapproved matter changes.
-    """
+    """One single-role edit copy transcribed into a docket and pending queries."""
 
     docket: Docket
     pages: dict[str, tuple[str, Page]]
@@ -167,99 +170,141 @@ class CopyTranscription(NamedTuple):
     pending: tuple[HumanPrompt, ...]
 
 
-def _scope_to_only(
-    copy: EditCopy, only: tuple[str, ...]
-) -> tuple[EditCopy | None, set[str]]:
-    """Validate `only` against `copy` and keep only sheets and marks it touches.
+class ChiefTranscription(NamedTuple):
+    """One post-fold `ChiefCopy` transcribed directly into a docket."""
 
-    Returns:
-        `(None, set())` when `only` is empty; otherwise `(filtered_copy, wanted)`.
+    docket: Docket
+    pages: dict[str, tuple[str, Page]]
+    places: dict[str, ChiefPlace]
 
-    Raises:
-        CannotApprove: an address in `only` is not carried by `copy`, or only
-            one end of a move on `copy` is approved.
-    """
+
+def _validate_chief_only(chief: ChiefCopy, only: tuple[str, ...]) -> set[str]:
+    """Validate `--only` addresses and two-end move atomicity on `chief`."""
     named = list(dict.fromkeys(only))
-    if not named:
-        return None, set()
     wanted = set(named)
-    carried: set[str] = set()
-    move_problems: list[str] = []
-    seen_moves: set[str] = set()
-    for sheet in copy.sheets:
-        for mark in sheet.marks:
-            row = INSTRUCTIONS[mark.instruction]
-            if row.pairs(mark) in (Stance.UNSETTLABLE, Stance.DEFERS):
-                continue
-            for address, _touch in row.places(mark):
-                carried.add(address)
-            if isinstance(mark, MoveMark):
-                move_key = key_of(mark.address, mark.destination)
-                if (
-                    move_key not in seen_moves
-                    and len(wanted.intersection((mark.address, mark.destination))) == 1
-                ):
-                    seen_moves.add(move_key)
-                    move_problems.append(
-                        f"{copy.role} {move_key}: approve both ends of this"
-                        " move together"
-                    )
+    carried = {place.address for sheet in chief.sheets for place in sheet.places}
     problems = [
-        f"{copy.role} {address}: this copy carries no place here, so nothing"
+        f"{CHIEF} {address}: this chief copy carries no place here, so nothing"
         " was decided to approve"
         for address in named
         if address not in carried
     ]
-    problems.extend(move_problems)
+    for move in chief.moves:
+        if len(wanted.intersection((move.origin, move.destination))) == 1:
+            problems.append(
+                f"{CHIEF} {key_of(move.origin, move.destination)}: approve both"
+                " ends of this move together"
+            )
     if problems:
         raise CannotApprove(tuple(problems))
-
-    wanted_pages = {cue_of(address).path for address in wanted}
-    sheets = tuple(
-        replace(
-            sheet,
-            marks=tuple(
-                mark
-                for mark in sheet.marks
-                if any(
-                    address in wanted
-                    for address, _touch in INSTRUCTIONS[mark.instruction].places(mark)
-                )
-            ),
-        )
-        for sheet in copy.sheets
-        if flatten(sheet.path) in wanted_pages
-    )
-    return replace(copy, sheets=sheets), wanted
+    return wanted
 
 
-def transcribe_copy(
-    copy: EditCopy, repo: Path, *, only: tuple[str, ...] | None = None
-) -> CopyTranscription:
-    """Fold one `edit_copy` into its docket, keeping its places and open queries.
+def transcribe_chief(
+    chief: ChiefCopy, repo: Path, *, only: tuple[str, ...] | None = None
+) -> ChiefTranscription:
+    """Project a post-fold `ChiefCopy` directly into a `Docket` without folding.
 
     Args:
-        copy: a returned edit_copy, already through `EditCopy.deserialize`.
-        repo: the checkout whose pages the write end sets.
-        only: the places approved by the author, or None to transcribe every
-            changed place on `copy`.
+        chief: validated post-fold `ChiefCopy`.
+        repo: checkout whose pages are read for cue ordering and reading checks.
+        only: optional approved addresses; naming an absent address or only one
+            end of a `ChiefMove` raises `CannotApprove`.
+
+    Raises:
+        CannotAdmit: a sheet reading context fails admission.
+        CannotApprove: `only` is invalid or splits a `ChiefMove`.
+        CannotTranscribe: a page holding changes cannot be read.
+    """
+    wanted: set[str] | None = None
+    if only is not None:
+        if not only:
+            return ChiefTranscription(Docket(()), {}, {})
+        wanted = _validate_chief_only(chief, only)
+
+    target_sheets: tuple[ChiefSheet, ...] = (
+        chief.sheets
+        if wanted is None
+        else tuple(
+            sheet
+            for sheet in chief.sheets
+            if any(place.address in wanted for place in sheet.places)
+        )
+    )
+    imprinted: list[_ImprintedSheet] = []
+    missing_identity: list[str] = []
+    for sheet in target_sheets:
+        if sheet.reading is None:
+            missing_identity.append(
+                f"chief copy: {sheet.path}: reading context is missing; regather"
+            )
+            continue
+        if not sheet.sha.strip():
+            missing_identity.append(
+                f"chief copy: {sheet.path}: original sha is missing; regather"
+            )
+            continue
+        imprinted.append(_ImprintedSheet(sheet.path, sheet.sha, sheet.reading))
+    if missing_identity:
+        raise CannotAdmit(tuple(missing_identity))
+    imprints, unadmitted = admit_pages(("chief copy", imprinted))
+    if unadmitted:
+        raise CannotAdmit(tuple(one.text for one in unadmitted))
+
+    changed_by_page: dict[str, list[_Scheduled]] = {}
+    places_out: dict[str, ChiefPlace] = {}
+    for sheet in target_sheets:
+        flat = flatten(sheet.path)
+        for place in sheet.places:
+            if wanted is not None and place.address not in wanted:
+                continue
+            places_out[place.address] = place
+            if place.outcome in (PlaceOutcome.SET, PlaceOutcome.DELETED):
+                changed_by_page.setdefault(flat, []).append(
+                    _Scheduled(
+                        place.address,
+                        place.anchor,
+                        None if place.outcome is PlaceOutcome.DELETED else place.text,
+                    )
+                )
+
+    known = [sheet.path for sheet in target_sheets]
+    touched = {
+        name: sorted(item.address for item in here)
+        for name, here in changed_by_page.items()
+    }
+    cache: PageCache = {}
+    pages, unreadable = _pages_of(
+        repo, known, touched, CHIEF, "places", cache, imprints
+    )
+    if unreadable:
+        raise CannotTranscribe(tuple(unreadable))
+
+    shas = {name: page.sha for name, (_rel, page) in pages.items()}
+    shas.update({flatten(sheet.path): sheet.sha for sheet in target_sheets})
+    return ChiefTranscription(
+        docket=Docket(schedules=_schedules_of(pages, changed_by_page, shas, CHIEF)),
+        pages=pages,
+        places=places_out,
+    )
+
+
+def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
+    """Fold one single-role `edit_copy` into its docket for draft preview.
 
     Raises:
         CannotAdmit: a page identity the copy claims will not admit.
-        CannotApprove: `only` names a place the copy does not carry, or one end
-            of a move without the other.
-        CannotTranscribe: `flows.verify.admit` refuses the copy, or an edited
-            page is unreadable.
+        CannotTranscribe: `copy.role` is `CHIEF`, `flows.verify.admit` refuses
+            the copy, or an edited page is unreadable.
     """
-    if only is not None:
-        target, wanted = _scope_to_only(copy, only)
-        if target is None:
-            return CopyTranscription(Docket(()), {}, {}, ())
-    else:
-        target = copy
-        wanted = None
-
-    admission = admit([target], repo)
+    if copy.role == CHIEF:
+        raise CannotTranscribe(
+            (
+                f"{copy.role}: transcribe_copy reads single-role edit copies"
+                " only; use transcribe_chief for a post-fold ChiefCopy",
+            )
+        )
+    admission = admit([copy], repo)
     if admission.unadmitted:
         raise CannotAdmit(tuple(one.message for one in admission.unadmitted))
     refused = [
@@ -270,21 +315,16 @@ def transcribe_copy(
         raise CannotTranscribe(tuple(refused))
     fold = admission.fold
 
-    decided: dict[str, list[Place]] = {}
+    decided: dict[str, list[_Scheduled]] = {}
     for address, place in fold.decided.items():
-        # A copy is its role's draft: each place reads as that role's marks
-        # set it, though a change no other role read is carried to the chief
-        # and a move it alone filed waits on the chief's placement ruling.
         place.text = place.sides.get(copy.role, place.text)
-        if place.text is not None and (wanted is None or address in wanted):
-            decided.setdefault(cue_of(address).path, []).append(place)
+        if place.text is not None:
+            decided.setdefault(cue_of(address).path, []).append(
+                _Scheduled(address, place.anchor, place.text or None)
+            )
 
-    known = [sheet.path for sheet in target.sheets]
-    touched = (
-        _touched_by_page(target)
-        if wanted is None
-        else {name: sorted(p.address for p in here) for name, here in decided.items()}
-    )
+    known = [sheet.path for sheet in copy.sheets]
+    touched = _touched_by_page(copy)
     pages, unreadable = _pages_of(
         repo,
         known,
@@ -298,7 +338,7 @@ def transcribe_copy(
         raise CannotTranscribe(tuple(unreadable))
 
     shas = {name: page.sha for name, (_rel, page) in pages.items()}
-    shas.update({flatten(sheet.path): sheet.sha for sheet in target.sheets})
+    shas.update({flatten(sheet.path): sheet.sha for sheet in copy.sheets})
     pending = tuple([*prompts_from_asks(admission.asks), *admission.approvals])
     return CopyTranscription(
         docket=Docket(schedules=_schedules_of(pages, decided, shas, copy.role)),

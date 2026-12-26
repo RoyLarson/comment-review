@@ -31,6 +31,7 @@ from comment_review.desk.proof.mark import (
     a_type,
     as_text,
     filled,
+    paragraph_problems,
 )
 from comment_review.desk.proof.source import problems as source_entry_problems
 from comment_review.desk.proof.wire import (
@@ -193,8 +194,16 @@ class Answer:
             out.append(f"{where}: {cls.name} is not admitted on an f place")
         if not filled(reason):
             out.append(f"{where}: {cls.name} needs a `reason`")
-        if owes_change and not filled(change):
-            out.append(f"{where}: {cls.name} needs a `change`")
+        if owes_change:
+            out += paragraph_problems(
+                where,
+                cls.name,
+                "change",
+                change,
+                anchor,
+                may_empty=False,
+                address=address,
+            )
         out += [
             f"{where}: {cls.name} needs `claim.{key}`"
             for key in claim_keys

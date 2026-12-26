@@ -77,6 +77,15 @@ def moves_in(
     return out
 
 
+def note_prior_stage(place: Place) -> None:
+    """Attach an advisory note naming `place.prior_stage` once when set."""
+    if not place.prior_stage:
+        return
+    note = f"{CHIEF}: stage {place.prior_stage}: {place.prior_reason}"
+    if note not in place.notes:
+        place.notes = (*place.notes, note)
+
+
 def placement_pass(
     move: Move,
     places: dict[str, Place],
@@ -129,7 +138,7 @@ def placement_pass(
     if reasons:
         move.placement, move.reasons, move.owed = Placement.REFUSED, tuple(reasons), ()
         return move
-    if move.placement in FINAL:
+    if move.placement in FINAL and move.disposition is None:
         return move
     deferring = _deferring_on(move, places)
     movers = dict(move.filed)
@@ -202,7 +211,15 @@ def placement_pass(
             and not (set(move.readers) - set(movers) - deferring - withdrawn)
             and (touches_matter or not downstream_readers)
         )
-        move.placement = Placement.OPEN if owed or unread else Placement.AGREED
+        prior_ends = [end for end in ends if end.prior_stage]
+        if owed:
+            move.placement = Placement.OPEN
+        elif prior_ends and move.disposition is None:
+            move.placement = Placement.CONTESTED
+        elif unread:
+            move.placement = Placement.OPEN
+        else:
+            move.placement = Placement.AGREED
     if move.disposition is not None:
         _ruled(move, move.disposition)
     return move
@@ -311,7 +328,12 @@ def cover_ends(move: Move, places: dict[str, Place]) -> None:
         (move.destination, Touch.DESTINATION),
     ):
         end = places.get(address)
-        if end is None or end.state is not State.COMPOSED:
+        if end is None:
+            continue
+        if not (
+            end.state is State.COMPOSED
+            or (end.state is State.CONTESTED and bool(end.prior_stage))
+        ):
             continue
         if set(end.owed) - deferring:
             continue
@@ -409,6 +431,8 @@ def hold_ends(move: Move, places: dict[str, Place]) -> None:
         end for end in (places.get(move.origin), places.get(move.destination)) if end
     ]
     for end in ends:
+        if move.placement is Placement.CONTESTED and move.disposition is None:
+            note_prior_stage(end)
         if end.state is not State.REFUSED:
             end.state, end.text, end.question, end.owed = (
                 State.TO_COME,

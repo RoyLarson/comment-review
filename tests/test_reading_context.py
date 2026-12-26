@@ -609,7 +609,7 @@ def test_saved_mixed_proof_transcribes_original_extra_destination(tmp_path):
     docket = chief_docket_of(loaded, tmp_path)
     assert len(docket.schedules) == 1
     schedule = docket.schedules[0]
-    assert schedule.reading is loaded.page_readings["extra.py"]
+    assert schedule.reading == loaded.page_readings["extra.py"]
     assert schedule.sha == page.sha
 
 

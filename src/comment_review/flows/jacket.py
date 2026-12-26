@@ -81,14 +81,14 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 @dataclass(frozen=True)
 class Closed:
-    """A stage's closed proof.
+    """A stage's closed post-fold `ChiefCopy`.
 
     Attributes:
-        proof: the closed proof's path, relative to the jacket file.
+        chief: the closed chief copy's path, relative to the jacket file.
         sha256: the hex sha256 of that file's bytes when the stage closed.
     """
 
-    proof: str
+    chief: str
     sha256: str
 
 
@@ -145,7 +145,7 @@ def jacket_to_wire(jacket: Jacket) -> dict:
                 "dispatched": list(entry.dispatched),
                 "closed": None
                 if entry.closed is None
-                else {"proof": entry.closed.proof, "sha256": entry.closed.sha256},
+                else {"chief": entry.closed.chief, "sha256": entry.closed.sha256},
             }
             for name, entry in jacket.stages.items()
         },
@@ -239,16 +239,16 @@ def _entry(raw: object) -> tuple[StageEntry | None, str]:
     raw_closed = wire["closed"]
     closed = None
     if raw_closed is not None:
-        why = _keys(raw_closed, {"proof", "sha256"}, "closed")
+        why = _keys(raw_closed, {"chief", "sha256"}, "closed")
         if why:
             return None, why
-        why = _stored(raw_closed["proof"], "closed proof")
+        why = _stored(raw_closed["chief"], "closed chief")
         if why:
             return None, why
         sha = raw_closed["sha256"]
         if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
             return None, "closed sha256 must be 64 lowercase hex digits"
-        closed = Closed(raw_closed["proof"], sha)
+        closed = Closed(raw_closed["chief"], sha)
     return (
         StageEntry(wire["root"], wire["binder"], tuple(wire["dispatched"]), closed),
         "",

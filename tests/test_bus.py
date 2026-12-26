@@ -1922,9 +1922,12 @@ def test_a_recast_at_a_place_riding_to_the_human_is_refused(tmp_path):
     the stage back; the state is planted to show the ruling still cannot
     reach one."""
     proof = deepcopy(_settled(tmp_path))
-    (place,) = [one for one in proof.places if one.address == PLACE]
-    place.state = State.REFUSED
-    place.reasons = ("block-context: human query must be replaced before folding",)
+    for place in (*proof.places, *proof.role_places):
+        if place.address == PLACE:
+            place.state = State.REFUSED
+            place.reasons = (
+                "block-context: human query must be replaced before folding",
+            )
     out, result = handle(
         DispositionsWritten(
             proof,
@@ -1939,12 +1942,13 @@ def test_a_recast_at_a_place_riding_to_the_human_is_refused(tmp_path):
 def test_sourceless_recast_without_message_root_is_refused(tmp_path, prose):
     proof = deepcopy(_settled(tmp_path))
     assert proof.read_from.get("root")
-    (place,) = [one for one in proof.places if one.address == PLACE]
-    place.filed = []
-    place.answers = {}
-    place.state = State.CONTESTED
-    place.owed = ()
-    place.text = None
+    for place in (*proof.places, *proof.role_places):
+        if place.address == PLACE:
+            place.filed = []
+            place.answers = {}
+            place.state = State.CONTESTED
+            place.owed = ()
+            place.text = None
     out, result = handle(
         DispositionsWritten(
             proof,

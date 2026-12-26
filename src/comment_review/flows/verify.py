@@ -36,7 +36,6 @@ from comment_review.binder.binder import Binder
 from comment_review.desk import report as events
 from comment_review.desk.collator import Cache, CueLookup, Problem, verify_report
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Touch
 from comment_review.desk.stages import Role, Stage, deals, not_admitted, not_dealt
@@ -111,6 +110,7 @@ def admit(
     downstream_readers: bool = False,
     wrap_width: int | None = None,
     pages: PageCache | None = None,
+    prior_settled: Mapping[str, tuple[str, str]] | None = None,
 ) -> Admission:
     """Every rule the inputs allow, then the trial fold over the copies.
 
@@ -139,6 +139,8 @@ def admit(
         wrap_width: optional run wrap width checked against every copy; when
             omitted, copies must agree among themselves.
         pages: optional shared `PageCache` for reading pages once across calls.
+        prior_settled: address -> `(stage_name, reason)` for places modified
+            by earlier closed stages in the chain.
 
     Returns:
         The `Admission`.
@@ -242,8 +244,14 @@ def admit(
                 for d in held.diagnostics
             ]
     else:
+        places = places_of(folding, *held)
+        if prior_settled:
+            for address, place in places.items():
+                prior = prior_settled.get(address)
+                if prior is not None:
+                    place.prior_stage, place.prior_reason = prior
         fold = Fold(
-            places_of(folding, *held),
+            places,
             downstream_readers=downstream_readers,
             wrap_width=effective_width,
         ).run()
@@ -776,7 +784,6 @@ def matter_mark_problem(
     *,
     admitted_on_matter: bool,
     is_move: bool,
-    allow_chief: bool = False,
 ) -> str:
     """Refusal text when a mark violates `f`-series admission, or ""."""
     matter = [where for where in places if is_matter(where)]
@@ -787,10 +794,7 @@ def matter_mark_problem(
             f"{instruction} is not admitted on an f place"
             " -- only clean, query, and ownership-context move are"
         )
-    allowed = (
-        (Role.OWNERSHIP_CONTEXT, CHIEF) if allow_chief else (Role.OWNERSHIP_CONTEXT,)
-    )
-    if is_move and role not in allowed:
+    if is_move and role != Role.OWNERSHIP_CONTEXT:
         return f"only {Role.OWNERSHIP_CONTEXT} may move an f place ({matter[0]})"
     return ""
 
@@ -809,7 +813,6 @@ def _matter_problems(copies: list[EditCopy]) -> list[Problem]:
                     places,
                     admitted_on_matter=mark.admitted_on_matter,
                     is_move=row.is_move,
-                    allow_chief=True,
                 )
                 if why:
                     problems.append(Problem(copy.role, mark.address, why))

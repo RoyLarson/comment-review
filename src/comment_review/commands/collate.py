@@ -141,9 +141,12 @@ def main() -> int:
             human,
             tuple(received),
             dispatched=names,
-            returned=names,
             downstream_readers=stage.downstream_readers,
             wrap_width=stage.wrap_width,
+            prior_settled={
+                address: (prior_stage, prior_reason)
+                for address, prior_stage, prior_reason in stage.prior_settled
+            },
         )
     )
     return _reported(args, out, result, stage.root)

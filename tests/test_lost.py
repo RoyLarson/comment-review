@@ -4,11 +4,14 @@ from helpers import git_in
 
 from comment_review.__main__ import main
 from comment_review.binder.page import Page
+from comment_review.desk.proof.chief_copy import (
+    CHIEF_COPY_FORMAT,
+    ChiefCopy,
+    ChiefMove,
+    ChiefSheet,
+)
 from comment_review.desk.proof.disposition import CHIEF
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import MoveMark
 from comment_review.desk.proof.move import Placement
-from comment_review.desk.proof.sheet import Sheet
 from comment_review.flows.jacket import (
     Closed,
     Jacket,
@@ -61,8 +64,11 @@ def _lost(capsys, repo, *args) -> list[str]:
     """`lost`'s output lines; a run with no `--jacket` gets one with no move."""
     if "--jacket" not in args:
         tmp = repo.parent
-        empty = EditCopy(
-            role=CHIEF, read_from={"root": str(repo)}, sheets=(), stage="4a"
+        empty = ChiefCopy(
+            format=CHIEF_COPY_FORMAT,
+            stage="4a",
+            dispatched=(),
+            sheets=(),
         )
         save_json(tmp / "empty.json", empty.serialize())
         args = ("--jacket", _jacket(tmp, tmp / "empty.json"), *args)
@@ -95,41 +101,33 @@ def _move_proof(tmp_path, repo, placement: Placement):
     origin, destination = _page(repo, "mod.py"), _page(repo, "other.py")
     moved = next(p for p in origin.paragraphs if "cache holds" in p.text)
     to = next(p for p in destination.paragraphs if p.text)
-    marks = ()
+    moves = ()
     if placement is Placement.AGREED:
-        marks = (
-            MoveMark(
-                address=moved.address,
-                anchor=moved.anchor,
-                raw_text=to.raw_text + "\n" + moved.raw_text,
+        moves = (
+            ChiefMove(
+                origin=moved.address,
+                destination=to.address,
+                snippet=moved.raw_text,
+                roles=(CHIEF,),
                 reason="moved",
-                sources=(
-                    {
-                        "cite": "mod.py:1",
-                        "verbatim": (repo / "mod.py")
-                        .read_text(encoding="utf-8")
-                        .splitlines()[0]
-                        .strip(),
-                    },
-                ),
-                from_="moved",
-                to=to.address,
-                change=moved.raw_text,
             ),
         )
-    chief = EditCopy(
-        role=CHIEF,
-        read_from={"root": str(repo)},
+    chief = ChiefCopy(
+        format=CHIEF_COPY_FORMAT,
         stage="4a",
+        dispatched=(),
         sheets=(
-            Sheet(path="mod.py", sha=origin.sha, marks=marks, reading=origin.reading),
-            Sheet(
+            ChiefSheet(
+                path="mod.py", sha=origin.sha, places=(), reading=origin.reading
+            ),
+            ChiefSheet(
                 path="other.py",
                 sha=destination.sha,
-                marks=(),
+                places=(),
                 reading=destination.reading,
             ),
         ),
+        moves=moves,
     )
     path = tmp_path / f"chief-{placement.name}.json"
     save_json(path, chief.serialize())

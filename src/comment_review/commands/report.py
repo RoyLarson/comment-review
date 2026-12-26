@@ -107,7 +107,7 @@ def expand_args(args: argparse.Namespace, value_fields: Sequence[str]) -> list[s
 
 
 def write_chief_copy(out_path: str | None, proof, root: Path | None) -> int | None:
-    """Synthesize and save `EditCopy(role='copy-chief')` to `out_path` if given.
+    """Synthesize and save a post-fold `ChiefCopy` to `out_path` if given.
 
     Returns None on success or when `out_path` is unset, else an exit code.
     """

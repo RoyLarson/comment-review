@@ -22,6 +22,7 @@ from comment_review.desk.evaluate.move import (
     hold_ends,
     keep_ends,
     keep_movers,
+    note_prior_stage,
     placement_pass,
 )
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
@@ -470,6 +471,11 @@ def answers_pass(
         if was_composition
         else prior_sides
     )
+    next_composed = (
+        (dict(place.composed_sides) if place.composed_sides else dict(authored_prior))
+        if was_composition
+        else {}
+    )
     proposer_dropped = was_composition and any(
         role in authored_prior and effect in (SideEffect.REMOVES, SideEffect.DEFERS)
         for role, _answer, effect in resolved
@@ -477,6 +483,7 @@ def answers_pass(
     bystander_accepts: set[str] = set()
     if proposer_dropped:
         sides = dict(authored_prior)
+        next_composed = dict(authored_prior)
         prior_bystanders = set(prior_sides) - set(authored_prior)
         bystander_accepts.update(prior_bystanders - set(turn_answers))
     for role, answer, effect in resolved:
@@ -493,8 +500,10 @@ def answers_pass(
                         ),
                     )
                 sides.pop(role, None)
+                next_composed.pop(role, None)
             case SideEffect.DEFERS:
                 sides.pop(role, None)
+                next_composed.pop(role, None)
             case SideEffect.REPLACES:
                 change = replacement_text(answer)
                 if change is None:
@@ -504,6 +513,8 @@ def answers_pass(
                         reasons=(f"{role}: replacement requires a rewrite",),
                     )
                 sides[role] = change
+                if was_composition:
+                    next_composed[role] = change
             case SideEffect.ACCEPTS:
                 if prior_text is None:
                     return _set(
@@ -533,6 +544,8 @@ def answers_pass(
                         reasons=(f"{role}: {side!r} proposed no side here",),
                     )
                 sides[role] = prior_sides[side]
+                if was_composition:
+                    next_composed[role] = prior_sides[side]
             case SideEffect.HUMAN_QUERY:
                 return _set(
                     place,
@@ -563,6 +576,7 @@ def answers_pass(
         downstream_readers=downstream_readers,
         wrap_width=wrap_width,
         bystander_accepts=frozenset(bystander_accepts),
+        composed_sides=_kept_composed(next_composed),
     )
 
 
@@ -607,6 +621,64 @@ def dispositions_pass(place: Place) -> Place:
     return _set(place, State.STANDS, text=text)
 
 
+def decide_roles(
+    places: dict[str, Place],
+    moves: "dict[str, Move] | None" = None,
+    turn: int = 0,
+    *,
+    downstream_readers: bool = False,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> dict[str, Place]:
+    """Evaluate moves and places from marks and turn answers only."""
+    moves = {} if moves is None else moves
+    for move in moves.values():
+        placement_pass(move, places, turn, downstream_readers=downstream_readers)
+        decide_ends(move, places)
+    for place in places.values():
+        marks_pass(
+            place,
+            downstream_readers=downstream_readers,
+            wrap_width=wrap_width,
+        )
+        for t in range(1, turn + 1):
+            answers_pass(
+                place,
+                t,
+                downstream_readers=downstream_readers,
+                wrap_width=wrap_width,
+            )
+    for move in moves.values():
+        keep_movers(move, places, turn)
+        cover_ends(move, places)
+        hold_ends(move, places)
+    return places
+
+
+def decide_dispositions(
+    places: dict[str, Place],
+    moves: "dict[str, Move] | None" = None,
+    turn: int = 0,
+    *,
+    downstream_readers: bool = False,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> dict[str, Place]:
+    """Apply chief move and place dispositions over post-role-turn state."""
+    moves = {} if moves is None else moves
+    if any(move.disposition is not None for move in moves.values()):
+        decide_roles(
+            places,
+            moves,
+            turn,
+            downstream_readers=downstream_readers,
+            wrap_width=wrap_width,
+        )
+    for place in places.values():
+        dispositions_pass(place)
+    for move in moves.values():
+        keep_ends(move, places)
+    return places
+
+
 def decide(
     places: dict[str, Place],
     moves: "dict[str, Move] | None" = None,
@@ -642,30 +714,21 @@ def decide(
         `places`, decided.
     """
     moves = {} if moves is None else moves
-    for move in moves.values():
-        placement_pass(move, places, turn, downstream_readers=downstream_readers)
-        decide_ends(move, places)
-    for place in places.values():
-        marks_pass(
-            place,
+    if not any(move.disposition is not None for move in moves.values()):
+        decide_roles(
+            places,
+            moves,
+            turn,
             downstream_readers=downstream_readers,
             wrap_width=wrap_width,
         )
-        for t in range(1, turn + 1):
-            answers_pass(
-                place,
-                t,
-                downstream_readers=downstream_readers,
-                wrap_width=wrap_width,
-            )
-    for move in moves.values():
-        keep_movers(move, places, turn)
-        cover_ends(move, places)
-        hold_ends(move, places)
-    for place in places.values():
-        dispositions_pass(place)
-    for move in moves.values():
-        keep_ends(move, places)
+    decide_dispositions(
+        places,
+        moves,
+        turn,
+        downstream_readers=downstream_readers,
+        wrap_width=wrap_width,
+    )
     return places
 
 
@@ -704,6 +767,26 @@ def _reconcile_bystanders(
             sides[role] = target
 
 
+def _kept_composed(sides: dict[str, str] | None) -> dict[str, str]:
+    """Return a copy of `sides` only when two or more distinct texts remain."""
+    if not sides or len(sides) < 2 or len(set(sides.values())) < 2:
+        return {}
+    return dict(sides)
+
+
+def _hold_prior_stage(place: Place, text: str, sides: dict[str, str]) -> Place:
+    """Hold a downstream edit to a previously settled place for `copy-chief`."""
+    note_prior_stage(place)
+    return _set(
+        place,
+        State.CONTESTED,
+        text=text,
+        sides=sides,
+        question=Question.ESCALATION,
+        owed=(),
+    )
+
+
 def _settled_single_side(
     place: Place,
     text: str,
@@ -712,10 +795,19 @@ def _settled_single_side(
     *,
     downstream_readers: bool = False,
     from_escalation: bool = False,
+    composed_sides: dict[str, str] | None = None,
 ) -> Place:
     """Place state when every proposing role holds the same text `text`."""
     if from_escalation and len(sides) >= 2:
-        return _set(place, State.AGREED, text=text, sides=sides)
+        if place.prior_stage and text != place.base and place.disposition is None:
+            return _hold_prior_stage(place, text, sides)
+        return _set(
+            place,
+            State.AGREED,
+            text=text,
+            sides=sides,
+            composed_sides=composed_sides,
+        )
     owed = owed_a_say(place, text, sides, turn)
     if owed:
         return _set(
@@ -725,7 +817,10 @@ def _settled_single_side(
             sides=sides,
             question=Question.COMPOSITION,
             owed=owed,
+            composed_sides=composed_sides,
         )
+    if place.prior_stage and text != place.base and place.disposition is None:
+        return _hold_prior_stage(place, text, sides)
     if (
         len(sides) == 1
         and text != place.base
@@ -736,7 +831,13 @@ def _settled_single_side(
             for one in proposing(place.filed)
         )
         if downstream_readers and not whole_drop and not is_matter(place.address):
-            return _set(place, State.STANDS, text=text, sides=sides)
+            return _set(
+                place,
+                State.STANDS,
+                text=text,
+                sides=sides,
+                composed_sides=composed_sides,
+            )
         # A change no role but its proposer read (or a whole-paragraph drop)
         # is put to the chief, and no role is owed a turn for it.
         return _set(
@@ -745,12 +846,13 @@ def _settled_single_side(
             text=text,
             sides=sides,
             question=Question.COMPOSITION,
+            composed_sides=composed_sides,
         )
     state = State.STANDS if len(sides) == 1 else State.AGREED
     # !! The sides are kept. They are what the roles proposed, which is a
     # fact about the marks and not about the state the place came to, and
     # the fold's report names the roles holding the text that stands.
-    return _set(place, state, text=text, sides=sides)
+    return _set(place, state, text=text, sides=sides, composed_sides=composed_sides)
 
 
 def _from_sides(
@@ -761,6 +863,7 @@ def _from_sides(
     downstream_readers: bool = False,
     wrap_width: int = DEFAULT_WRAP_WIDTH,
     bystander_accepts: frozenset[str] = frozenset(),
+    composed_sides: dict[str, str] | None = None,
 ) -> Place:
     """The place's state from the one text its sides hold, or from their disagreement.
 
@@ -781,6 +884,7 @@ def _from_sides(
     if len(distinct) == 1:
         text = next(iter(distinct))
         _reconcile_bystanders(place, text, sides, bystander_accepts, prior_text)
+        kept = _kept_composed(composed_sides) or None
         return _settled_single_side(
             place,
             text,
@@ -788,6 +892,7 @@ def _from_sides(
             turn,
             downstream_readers=downstream_readers,
             from_escalation=from_escalation,
+            composed_sides=kept,
         )
     try:
         composed = compose_comment(
@@ -809,6 +914,7 @@ def _from_sides(
             owed=tuple(sorted(sides)),
         )
     _reconcile_bystanders(place, composed, sides, bystander_accepts, prior_text)
+    kept = _kept_composed(composed_sides) or dict(sides)
     return _set(
         place,
         State.COMPOSED,
@@ -816,6 +922,7 @@ def _from_sides(
         sides=sides,
         question=Question.COMPOSITION,
         owed=owed_a_say(place, composed, sides, turn),
+        composed_sides=kept,
     )
 
 
@@ -827,10 +934,12 @@ def _set(
     reasons=(),
     question=None,
     owed=(),
+    composed_sides=None,
 ) -> Place:
     place.state = state
     place.text = text
     place.sides = sides or {}
+    place.composed_sides = dict(composed_sides) if composed_sides else {}
     place.reasons = reasons
     place.owed = owed
     place.question = question

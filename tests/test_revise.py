@@ -43,6 +43,13 @@ from helpers import (
 
 from comment_review.commands import proof as proof_command
 from comment_review.commands import report
+from comment_review.desk.proof.chief_copy import (
+    CHIEF_COPY_FORMAT,
+    ChiefCopy,
+    ChiefPlace,
+    ChiefSheet,
+    PlaceOutcome,
+)
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Shape
 from comment_review.desk.proof.master_proof import MasterProof
@@ -59,6 +66,7 @@ from comment_review.flows.revise import (
 from comment_review.flows.transcribe import (
     CannotApprove,
     CannotTranscribe,
+    transcribe_chief,
     transcribe_copy,
 )
 from comment_review.reading.diagnostics import ReadFailure
@@ -958,8 +966,8 @@ class TestDocketOfProof:
         with pytest.raises(CannotTranscribe) as raised:
             chief_docket_of(proof, repo)
         assert any(
-            one.startswith("copy-chief m.py@b1: ")
-            and "m.py" in one
+            one.startswith("copy-chief m.py: ")
+            and "m.py@b1" in one
             and "No such file" in one
             for one in raised.value.reasons
         ), raised.value.reasons
@@ -1150,64 +1158,112 @@ class TestOnlyTheApprovedPlaces:
 
     def test_only_empty_skips_unrelated_stale_sheet(self, tmp_path):
         root = tmp_path / "repo"
-        copy = a_copy(
+        a_copy(
             root,
-            "copy-chief",
+            "block-context",
             {"m.py@b1": BASE, "n.py@b1": "# alpha\n# beta\n"},
             {
                 "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
                 "n.py@b1": a_clean("n.py@b1"),
             },
         )
+        chief = ChiefCopy(
+            format=CHIEF_COPY_FORMAT,
+            stage="4c",
+            dispatched=(),
+            sheets=(
+                ChiefSheet(
+                    path="m.py",
+                    sha="a" * 64,
+                    places=(
+                        ChiefPlace(
+                            address="m.py@b1",
+                            anchor="v0 = 0",
+                            outcome=PlaceOutcome.SET,
+                            base=BASE,
+                            text=TWO,
+                            roles=("block-context",),
+                            reason="fix",
+                        ),
+                    ),
+                ),
+            ),
+        )
         (root / "m.py").write_text(
             "v0 = 0\n# one\n# changed\n# three\nv1 = 1\n",
             encoding="utf-8",
             newline="\n",
         )
-        tx = transcribe_copy(copy, root, only=())
+        tx = transcribe_chief(chief, root, only=())
         assert tx.docket.schedules == ()
         assert tx.pages == {}
         assert tx.places == {}
-        assert tx.pending == ()
 
-    def test_only_skips_unrelated_stale_sheet_and_unapproved_cross_file_cite(
-        self, tmp_path
-    ):
+    def test_only_skips_unrelated_stale_sheet_and_keeps_approved_place(self, tmp_path):
         root = tmp_path / "repo"
-        cross_cite = {
-            **a_correct_setting("n.py@b2", "delta", "# gamma\n# DELTA\n"),
-            "sources": [{"cite": "m.py:1", "verbatim": "v0 = 0"}],
-        }
         copy = a_copy(
             root,
-            "copy-chief",
-            {
-                "m.py@b1": BASE,
-                "n.py@b1": "# alpha\n# beta\n",
-                "n.py@b2": "# gamma\n# delta\n",
-            },
+            "block-context",
+            {"m.py@b1": BASE, "n.py@b1": "# alpha\n# beta\n"},
             {
                 "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
-                "n.py@b1": a_correct_setting("n.py@b1", "beta", "# alpha\n# BETA\n"),
-                "n.py@b2": cross_cite,
+                "n.py@b1": a_clean("n.py@b1"),
             },
+        )
+        m_sheet = next(s for s in copy.sheets if s.path == "m.py")
+        n_sheet = next(s for s in copy.sheets if s.path == "n.py")
+        chief = ChiefCopy(
+            format=CHIEF_COPY_FORMAT,
+            stage="4c",
+            dispatched=(),
+            sheets=(
+                ChiefSheet(
+                    path="m.py",
+                    sha=m_sheet.sha,
+                    reading=m_sheet.reading,
+                    places=(
+                        ChiefPlace(
+                            address="m.py@b1",
+                            anchor="v0 = 0",
+                            outcome=PlaceOutcome.SET,
+                            base=BASE,
+                            text=TWO,
+                            roles=("block-context",),
+                            reason="fix",
+                        ),
+                    ),
+                ),
+                ChiefSheet(
+                    path="n.py",
+                    sha=n_sheet.sha,
+                    reading=n_sheet.reading,
+                    places=(
+                        ChiefPlace(
+                            address="n.py@b1",
+                            anchor="v0 = 0",
+                            outcome=PlaceOutcome.SET,
+                            base="# alpha\n# beta\n",
+                            text="# alpha\n# BETA\n",
+                            roles=("block-context",),
+                            reason="fix",
+                        ),
+                    ),
+                ),
+            ),
         )
         (root / "m.py").write_text(
             "other = 99\n# one\n# changed\n# three\nv1 = 1\n",
             encoding="utf-8",
             newline="\n",
         )
-        tx = transcribe_copy(copy, root, only=("n.py@b1",))
+        tx = transcribe_chief(chief, root, only=("n.py@b1",))
         (schedule,) = tx.docket.schedules
         assert schedule.path == "n.py"
         assert [(one.cue, one.text) for one in schedule.alterations] == [
             ("b1", "# alpha\n# BETA\n")
         ]
-        with pytest.raises(CannotTranscribe) as raised:
-            transcribe_copy(copy, root, only=("n.py@b1", "n.py@b2"))
-        assert any("m.py:1" in one or "v0 = 0" in one for one in raised.value.reasons)
 
-    def test_only_refuses_defers_query_address(self, tmp_path):
+    def test_only_refuses_absent_address(self, tmp_path):
         root = tmp_path / "repo"
         copy = a_copy(
             root,
@@ -1218,8 +1274,32 @@ class TestOnlyTheApprovedPlaces:
                 "m.py@b2": a_query("m.py@b2", Shape.OUTSIDE_MY_ROLE),
             },
         )
+        m_sheet = next(s for s in copy.sheets if s.path == "m.py")
+        chief = ChiefCopy(
+            format=CHIEF_COPY_FORMAT,
+            stage="4c",
+            dispatched=(),
+            sheets=(
+                ChiefSheet(
+                    path="m.py",
+                    sha=m_sheet.sha,
+                    reading=m_sheet.reading,
+                    places=(
+                        ChiefPlace(
+                            address="m.py@b1",
+                            anchor="v0 = 0",
+                            outcome=PlaceOutcome.SET,
+                            base=BASE,
+                            text=TWO,
+                            roles=("module-context",),
+                            reason="fix",
+                        ),
+                    ),
+                ),
+            ),
+        )
         with pytest.raises(CannotApprove) as raised:
-            transcribe_copy(copy, root, only=("m.py@b2",))
+            transcribe_chief(chief, root, only=("m.py@b2",))
         assert "m.py@b2" in str(raised.value)
         assert "carries no place here" in str(raised.value)
 

@@ -7,7 +7,7 @@ is only the console face of them.
 
 Each overlay is a directory of drafts at their repo paths: the `proof --out`
 directory and the freeform drafts. `--jacket` is the run's jacket, and every
-stage's closed chief edit copy is read from it for its moves.
+stage's closed post-fold `ChiefCopy` is read from it for its moves.
 
 Prints one tab-separated `<path>`, `<sentence>` line per removed sentence found
 neither in its own file nor where a move sent it, then `<N> sentences in no
@@ -37,7 +37,7 @@ def main() -> int:
     ap.add_argument(
         "--jacket",
         required=True,
-        help="the run's jacket.json -- its closed copy-chief edit copies",
+        help="the run's jacket.json -- its closed post-fold chief copies",
     )
     args = ap.parse_args()
 

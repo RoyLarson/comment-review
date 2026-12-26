@@ -23,7 +23,13 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Self
 
 from comment_review.desk.proof.answer import answer_type
-from comment_review.desk.proof.mark import INSTRUCTION_NAMES, as_text, filled, read_text
+from comment_review.desk.proof.mark import (
+    INSTRUCTION_NAMES,
+    as_text,
+    filled,
+    paragraph_problems,
+    read_text,
+)
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
 from comment_review.desk.proof.wire import surrogate_problems, unknown_field_problems
@@ -213,6 +219,16 @@ class RecastRuling(Disposition):
         if values["side"] and values["side"] != CHIEF:
             problems.append(
                 f"{where}: {cls.name} takes no non-chief `side` ({values['side']!r})"
+            )
+        if "prose" in data and isinstance(data.get("prose"), str):
+            problems += paragraph_problems(
+                where,
+                cls.name,
+                "prose",
+                values["prose"],
+                "",
+                may_empty=True,
+                address=values["address"],
             )
         raw_sources = data.get("sources")
         if raw_sources is None:

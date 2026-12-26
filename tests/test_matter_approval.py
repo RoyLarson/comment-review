@@ -26,7 +26,7 @@ from comment_review.commands import check as check_command
 from comment_review.commands import disposition as disposition_command
 from comment_review.commands import report
 from comment_review.desk import report as events
-from comment_review.desk.proof.edit_copy import EditCopy
+from comment_review.desk.proof.chief_copy import ChiefCopy
 from comment_review.flows.bus import (
     CopiesReturned,
     DispositionsWritten,
@@ -38,8 +38,8 @@ from comment_review.flows.human import (
     corrections_to_matter,
 )
 from comment_review.flows.page_for import page_of
-from comment_review.flows.proof_io import load_copy, save_proof
-from comment_review.flows.transcribe import transcribe_copy
+from comment_review.flows.proof_io import load_chief_copy, save_proof
+from comment_review.flows.transcribe import transcribe_chief
 
 F0 = "m.py@f0"
 B0 = "m.py@b0"
@@ -197,10 +197,8 @@ def test_approved_ownership_f0_move_closes_with_taken_in_and_refuses_recast(
     assert (tmp_path / "final.json").exists()
     assert (tmp_path / "chief.json").exists()
 
-    wire, why = load_copy(tmp_path / "chief.json")
-    assert why == [] and wire is not None
-    chief_copy, why = EditCopy.deserialize("chief.json", wire)
+    chief_copy, why = load_chief_copy(tmp_path / "chief.json")
     assert why == [] and chief_copy is not None
-    assert chief_copy.role == "copy-chief"
-    transcription = transcribe_copy(chief_copy, root)
+    assert isinstance(chief_copy, ChiefCopy)
+    transcription = transcribe_chief(chief_copy, root)
     assert transcription.docket.schedules
