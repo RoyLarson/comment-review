@@ -119,12 +119,21 @@ alternative is filing a TODO and shipping a file that is wrong in the meantime.*
 
 ## How a `P` gets written, and when
 
-A `docs/plans/*.md` entry names the `T` tasks it works, and it is what says when the branch is
-finished.
+A `T` names an owed outcome on a TODO; a `P` names one concrete step of how the
+plan accomplishes its `T`s. **Once TODO tasks are selected for a plan, decompose
+the work into `P` steps rather than splitting new implementation sub-steps into
+`T`s or grouping several `T`s under one umbrella `P`.** Include requested review
+passes (such as `simplify` and `code-review`) as `P` steps when the plan mandates
+them between units, so a non-trivial plan carries at least as many active `P`
+steps as `T` tasks (`P >= T`).
 
-**Where a design deliberately reaches into territory that will later belong somewhere
-else, mark it provisional in the code AND in the records.** Necessary now is not correct
-forever, and a boundary never written down as temporary calcifies by silence.
+A `docs/plans/*.md` entry names the `T` tasks it works, and its `T` and `P` boxes
+together say when the branch is finished.
+
+**Where a design deliberately reaches into territory that will later belong
+somewhere else, mark it provisional in the code and in the records.** Necessary
+now is not correct forever, and a boundary never written down as temporary
+calcifies by silence.
 
 ---
 

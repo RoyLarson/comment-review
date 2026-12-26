@@ -118,6 +118,13 @@ In this repo a plan in `docs/plans/` is one release's scope and closes with it. 
 `docs/superpowers/plans/`, which is written for an engineer with no context: exact files, TDD
 steps, a commit per task.
 
+In `docs/plans/*.md`, `T` rows name the TODO outcomes the plan owes, and `P` rows
+are the decomposed engineering and review steps that accomplish them (see
+`docs/conventions.md`, *How a `P` gets written, and when*). `docs/superpowers/plans/`
+adds zero-context code blocks, exact TDD commands, and commit-by-commit execution
+packaging around those `P` steps; it does not replace decomposing `P` steps on the
+board plan.
+
 ### The suite
 
 A skip that needs symlinks runs only where they exist.
