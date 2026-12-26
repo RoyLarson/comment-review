@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 2 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -36,9 +36,11 @@ and mixed-EOL inputs in `differences.diff3` (`Process: #456`).
 
 ## Tasks
 
-- [ ] T1 | Bind ReaderBinding.scan_paragraph in reading/source.py
+- [x] T1 | ParagraphScanner bound on ReaderBinding for Python plus Rust; 653 focused pass | d225816d | Bind
+      ReaderBinding.scan_paragraph in reading/source.py
         > 2026-12-25 Check: comment.py plus passes.py drop rust-lexical branches (P19)
-- [ ] T2 | Consolidate structural wrap folding in reading/prose.py
+- [x] T2 | One-pass fold_sections backs fragment_paragraphs, wrap_key, lost; passes.py deduplicated | d225816d | Consolidate
+      structural wrap folding in reading/prose.py
         > 2026-12-25 Check: wrap_key plus lost share fold_sections plus quotes (P19)
 - [ ] T3 | Handle mixed line breaks plus final lines in differences.diff3
         > 2026-12-25 Check: unterminated raw_text separates diff3 markers (P20)

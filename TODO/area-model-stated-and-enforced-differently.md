@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 6 tasks closed
+Progress: 1 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-23 (broken review, 2026-11-23)
@@ -48,5 +48,6 @@ another [A-F2, A-F4, A-F6, A-F7, I-F9; V25]
 - [ ] T4 | Determine where the non-middle modules in desk belong
 - [ ] T5 | Determine the entry skeleton every command shares
         > 2026-11-23 Related: command-entry-points.md; one-obvious-way.md T14
-- [ ] T6 | Refuse reading.<lang> imports outside reading/ in area gate
+- [x] T6 | language_crossings() enforced with direct plus relative reader import witnesses | d225816d | Refuse
+      reading.<lang> imports outside reading/ in area gate
         > 2026-12-25 Check: planted reading.rust import in desk/ fails gate (P19, P23)

@@ -248,7 +248,7 @@ that changed a published name or rule:
 | [mark-stance-metadata-prose](mark-stance-metadata-prose.md) | backend | -- | 0/2 | Clarify mark stance and reading metadata prose |
 | [paragraph-is-a-passage](paragraph-is-a-passage.md) | backend | -- | 0/9 | The addressed unit of prose is a passage, not a paragraph |
 | [edit-path-isolation](edit-path-isolation.md) | backend | -- | 6/7 | Isolate the edit path from comment reading |
-| [one-reader-builder](one-reader-builder.md) | backend | -- | 6/16 | One reader builder from each language's definition |
+| [one-reader-builder](one-reader-builder.md) | backend | -- | 7/16 | One reader builder from each language's definition |
 | [freeform-run-findings](freeform-run-findings.md) | agents | -- | 24/26 | What the first live freeform run showed |
 | [topology-defects](topology-defects.md) | backend | -- | 4/10 | Topology defects |
 | [reading-settings-have-no-setting](reading-settings-have-no-setting.md) | backend | -- | 4/5 | Reading settings have no setting |
@@ -261,7 +261,7 @@ that changed a published name or rule:
 | [flow-helpers-placement](flow-helpers-placement.md) | backend | -- | 0/2 | Determine where the flow helpers belong |
 | [a-mark-states-its-edit-three-times](a-mark-states-its-edit-three-times.md) | backend | -- | 2/3 | A mark states its edit up to three times and no field is authoritative |
 | [boundary-records-have-no-typed-form](boundary-records-have-no-typed-form.md) | backend | -- | 0/5 | Records crossing boundaries have no single typed form |
-| [area-model-stated-and-enforced-differently](area-model-stated-and-enforced-differently.md) | backend | -- | 0/6 | The area architecture is stated in one model and enforced against another |
+| [area-model-stated-and-enforced-differently](area-model-stated-and-enforced-differently.md) | backend | -- | 1/6 | The area architecture is stated in one model and enforced against another |
 | [freeform-rules-have-no-source](freeform-rules-have-no-source.md) | agents | -- | 1/8 | Freeform is a second pipeline run only by prose, sharing rules with no source |
 | [names-persist-before-they-settle](names-persist-before-they-settle.md) | systems | -- | 0/2 | Names reach four persisted layers before their meaning settles |
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
@@ -272,7 +272,7 @@ that changed a published name or rule:
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 2/16 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
 | [chief-copy-post-fold-settlement](chief-copy-post-fold-settlement.md) | backend | -- | 0/12 | Settle Stage 5 outputs in post-fold ChiefCopy over frozen role baselines |
-| [reading-prose-and-wrap-composition](reading-prose-and-wrap-composition.md) | backend | -- | 0/6 | Unify comment delimiter scanning, prose wrap folding, and wrap-aware merging |
+| [reading-prose-and-wrap-composition](reading-prose-and-wrap-composition.md) | backend | -- | 2/6 | Unify comment delimiter scanning, prose wrap folding, and wrap-aware merging |
 | [set-proof-bundles-and-manuscript-sha](set-proof-bundles-and-manuscript-sha.md) | backend | -- | 0/7 | Partition set-proof bundles and preserve MANUSCRIPT ROOT page shas |
 | [copy-chief-subagent-and-skill-alignment](copy-chief-subagent-and-skill-alignment.md) | agents | -- | 1/18 | Separate copy-chief subagent and align skill prompts with 0.2.4 CLI |
 
