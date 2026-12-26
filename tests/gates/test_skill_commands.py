@@ -37,7 +37,7 @@ AGENT_FACING = (
 )
 
 #: Commands present in `COMMANDS` before agent prose adopts them.
-DEV_ONLY: frozenset[str] = frozenset({"freeform"})
+DEV_ONLY: frozenset[str] = frozenset()
 
 #: `comment-review.py <name>` (quoted or unquoted) -- the name is the first
 #: token after the script, never a flag (starts with `-`).

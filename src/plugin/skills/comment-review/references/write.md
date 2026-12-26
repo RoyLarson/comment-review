@@ -11,8 +11,11 @@ drafts, and writes them into the working tree.
 
 - **All of it.** Blanket approval uses `<run-dir>/proof` (set pages in `<run-dir>/proof/pages`), already read by the Proofreader before
   stage 7a presented it, one draft per page.
-- **Some places.** Set those places alone into a fresh directory, naming each by the stage that
-  decided it; its drafts are the ones this prints:
+- **Some places.** The author may name accepted or excluded files, hunks, or comments in plain
+  language (or by `<stage>:<address>`). Resolve plain-language selections against each stage's
+  `<run-dir>/<stage>_chief.json` (`sheets[].places` and `moves`, honoring the move and
+  `drop`+`add` wholeness rules below; freeform drafts are selected by whole file path under
+  **Freeform files**, not `--only`), then set those places alone into a fresh directory:
 
   ```bash
   "<python>" "<skill>/scripts/comment-review.py" proof --jacket "<run-dir>/jacket.json" --repo . \
@@ -38,8 +41,7 @@ drafts, and writes them into the working tree.
   that file and triggers the re-read below; step 1 checks the draft unchecked as freeform.
 - **A `drop` and an `add` that name each other** are approved as a whole. When a selection holds
   one half, show the author both and ask.
-- **None.** Remove any remaining `"<run-dir>/root<stage>"` worktrees with
-  `git worktree remove --force "<run-dir>/root<stage>"`; the run ends here, with the tree as it was.
+- **None.** Run **Worktree cleanup** below; the run ends here, with the tree as it was.
 
 ## Re-read on selective approval
 
@@ -62,7 +64,9 @@ working tree until every review finding is accepted.
 ## Step 1 -- prove unchanged
 
 Prove the code in every draft reads the same as the file in the working tree (`<bundle>` is
-`<run-dir>/proof` or `<run-dir>/accepted`):
+`<run-dir>/proof` or `<run-dir>/accepted`). Run the first command on accepted reader-backed pages
+when any are accepted, and the second (omitting `--imprimatur`) on accepted freeform drafts when
+any are accepted:
 
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" prove_unchanged --drafts "<bundle>/pages" \
@@ -70,25 +74,31 @@ Prove the code in every draft reads the same as the file in the working tree (`<
   --repo . <path> ...
 ```
 
-It prints `PROVEN` for each page whose code is unchanged. When it refuses a page, write nothing:
-bring the author what it printed. For a freeform file it prints `UNCHECKED  <path>: no reader --
-formatter and compiler are the check`. That is the expected answer, and the report states it as
-unchecked, never as proven.
+```bash
+"<python>" "<skill>/scripts/comment-review.py" prove_unchanged --drafts "<run-dir>/freeform/draft" \
+  --repo . <freeform-path> ...
+```
+
+`prove_unchanged` prints `PROVEN` for each page whose code is unchanged. When it refuses a page,
+write nothing: bring the author what it printed. For a freeform file it prints `UNCHECKED  <path>:
+no reader -- formatter and compiler are the check` and exits `0`. That is the expected answer, and
+the report states it as unchecked, never as proven.
 
 ## Step 2 -- validate locally
 
 After `prove_unchanged` succeeds, check the drafts in a temporary worktree holding the working
-tree as it is now, and on every exit from this stage -- written, refused, or declined -- remove
-`"<run-dir>/build"` and any remaining `"<run-dir>/root<stage>"` with
-`git worktree remove --force "<worktree>"`:
+tree as it is now, and on every exit from this stage -- written, refused, or declined -- run
+**Worktree cleanup** below:
 
-1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing, and run
+1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing (capturing all
+   current tracked working-tree edits, including out-of-scope edits made mid-run), and run
    `git worktree add --detach "<run-dir>/build" <that commit>`.
-2. Overlay every file under `"<run-dir>/manuscript/"` onto `"<run-dir>/build"` (and delete any
-   path listed in `"<run-dir>/manuscript-deleted.json"` when present) so untracked manuscript
-   files are present in the worktree. Then run the check command stage 1 recorded in
-   `"<run-dir>/build"`, the project's doctests where it has them, and any compilation or syntax
-   check the project's local tools support, and keep the results as the baseline.
+2. Copy every current unignored untracked file reported by
+   `git -c core.quotePath=false ls-files --others --exclude-standard` from `<repo>` to its
+   repo-relative path under `"<run-dir>/build"`, creating parent directories. Then run the check
+   command stage 1 recorded in `"<run-dir>/build"`, the project's doctests where it has them, and
+   any compilation or syntax check the project's local tools support, and keep the results as the
+   baseline.
 3. Copy each accepted page from `"<bundle>/pages/<path>"` (and each accepted freeform draft from
    `"<run-dir>/freeform/draft/<path>"`) over its `<path>` in `"<run-dir>/build"` and run the same
    checks again.
@@ -100,12 +110,16 @@ baseline passed, write nothing: bring the author the output and the pages it nam
 
 For each draft (`"<bundle>/pages/<path>"` for a page, or `"<run-dir>/freeform/draft/<path>"` for a
 freeform file), keep the output of `git diff --no-index "<path>" "<draft>"` for the report, then
-copy the draft over its `<path>` in the working tree. Write the updated style sheet to
-`.claude/comment-review/style-sheet.md` (or `style` when given).
+copy the draft over its `<path>` in the working tree. When the author approved appending removed
+history facts to the history home recorded in stage 1's style sheet, append that approved entry
+there and keep the diff of the history-home file (`git diff --no-index` for a new file, or
+`git diff` for an existing one) for the report alongside the draft diffs. Write the updated style
+sheet to `.claude/comment-review/style-sheet.md` (or `style` when given).
 
 ## Report
 
 - the pages and freeform files written, and the places accepted and left
+- any history-home entry appended for removed history facts
 - what any selective-approval Proofreader re-read reported and how the author accepted it
 - what `prove_unchanged` printed
 - separately, the check command and the doctests, their baseline, and their result with the drafts
@@ -117,3 +131,14 @@ With the accepted, Proofreader-read, `prove_unchanged`-proven, locally validated
 sheet written into the working tree (and temporary worktrees removed), close out with the author:
 they already hold the Proofreader's separate list of pre-existing defects and choose whether the
 run is done, starts a new round on those defects, or asks for an immediate follow-up.
+
+## Worktree cleanup
+
+On every exit from stage 7b -- written, refused, or declined -- remove stage worktrees with:
+
+```bash
+"<python>" "<skill>/scripts/comment-review.py" stage cleanup --jacket "<run-dir>/jacket.json" --repo .
+```
+
+and remove `"<run-dir>/build"` (plus `"<run-dir>/freeform-precheck"` or `"<run-dir>/freeform-build"`
+if present) with `git worktree remove --force "<worktree>"`.

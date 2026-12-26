@@ -24,7 +24,7 @@ definitions and retired words.
 | `prose tree`, `pCST` | -> **page**. Both named one file's classified lines. `pCST` -- *pseudo Concrete Syntax Tree* -- was borrowed because libcst made moving comments easy in Python, and this is not that. Roy, 2026-08-20: *"it never really fit."* Naming it for a syntax tree invited an apology for not being one |
 | `angle` | -> **editorial role** in prose, **reviewer** in identifiers. Six senses, defined nowhere |
 | `--angles`, `ANGLE FILES` | -> `--reviewers`, `REVIEWER FILES` |
-| `sweep` | not a term. Stage 7b is **WRITE** |
+| `sweep` | not a term. Stage 7b is **WRITE** (`freeform sweep` is the Stage-4 freeform comment-line subcommand in `commands/freeform.py`, not Stage 7b) |
 | `reanchor` | -> **`move`**. A relocation is ONE judgment; the destination is payload |
 | `HOME` | -> **owner**. It named the same site under a second stem |
 | `jurisdiction` | -> **remit**. Judicial on an editorial system |

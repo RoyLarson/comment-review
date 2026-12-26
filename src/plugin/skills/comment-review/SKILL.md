@@ -63,9 +63,9 @@ that sets the scope in place of the diff. `style` is the style sheet from an ear
      `<run-dir>/<stage>_chief.json` (and Stage 5 `<run-dir>/freeform/draft/<path>` and
      `<run-dir>/freeform/decided_<stage>.json`);
    - the Stage `7a` presentation to the author;
-   - the Stage `7b` copy of accepted drafts into the working tree and
-     `.claude/comment-review/style-sheet.md` (or `style`) after Proofreader clearance,
-     `prove_unchanged`, and local validation succeed.
+   - the Stage `7b` copy of accepted drafts, any author-approved history-home entry, and
+     `.claude/comment-review/style-sheet.md` (or `style`) into the working tree after Proofreader
+     clearance, `prove_unchanged`, and local validation succeed.
 3. **What the task agent leaves untouched.**
    - **Executable code** is untouched at every stage; code problems stay code concerns for the
      author and are never repaired by any agent during the run.
@@ -168,7 +168,7 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
 
 1. **Pre-edit ref.** Record the commit `git stash create` prints, or `HEAD` when it prints
    nothing, as it does when no tracked file has an uncommitted change. Stage 2's topology and
-   stage 7a's freeform check build from it.
+   freeform precheck build from it.
 2. **Scope.** Use `target` when given. Otherwise take `git merge-base HEAD <upstream>` and list
    `git diff --name-only --diff-filter=d <base>` (committed and uncommitted tracked changes
    against `<base>`, excluding paths deleted in the working tree) plus
@@ -437,9 +437,15 @@ has closed `4a`, `stage open --stage 4c` builds `<run-dir>/root4c` from the manu
 
 On every exit from the run -- normal completion after stage 7b, an early stop (nothing to
 review, unformatted freeform file, repeated `check` failure, or unverified refusal), or the
-author declining all changes at stage 7a or 7b -- remove every temporary worktree the run created
-(`"<run-dir>/freeform-precheck"`, `"<run-dir>/root<stage>"`, `"<run-dir>/freeform-build"`,
-`"<run-dir>/build"`) with `git worktree remove --force "<worktree>"`.
+author declining all changes at stage 7a or 7b -- remove any remaining stage worktrees (when
+`<run-dir>/jacket.json` exists) with:
+
+```bash
+"<python>" "<skill>/scripts/comment-review.py" stage cleanup --jacket "<run-dir>/jacket.json" --repo .
+```
+
+and remove any ad-hoc temporary worktree the run created (`"<run-dir>/freeform-precheck"`,
+`"<run-dir>/freeform-build"`, `"<run-dir>/build"`) with `git worktree remove --force "<worktree>"`.
 
 ### Stage 5 -- collate, dispatch copy chief, and close
 
@@ -663,22 +669,23 @@ it.
 
 **Freeform files.** Check the drafts stage 5 wrote, in this order:
 
-1. Run `git worktree add --detach "<run-dir>/freeform-build" <pre-edit ref>`, overlay every
-   file under `"<run-dir>/manuscript/"` onto `"<run-dir>/freeform-build"`, and delete any path
-   listed in `"<run-dir>/manuscript-deleted.json"` when present, so untracked and uncommitted
-   manuscript files are in place. Then run the stage 1 check command in
-   `"<run-dir>/freeform-build"` and keep its result as the baseline.
-2. Copy each draft over its `<path>` in `"<run-dir>/freeform-build"`, run the formatter on those
+1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing (capturing all
+   current tracked working-tree edits, including out-of-scope edits made mid-run), and run
+   `git worktree add --detach "<run-dir>/freeform-build" <that commit>`.
+2. Copy every current unignored untracked file reported by
+   `git -c core.quotePath=false ls-files --others --exclude-standard` from `<repo>` to its
+   repo-relative path under `"<run-dir>/freeform-build"`, creating parent directories. Then run the
+   stage 1 check command in `"<run-dir>/freeform-build"` and keep its result as the baseline.
+3. Copy each draft over its `<path>` in `"<run-dir>/freeform-build"`, run the formatter on those
    paths, and run the check command again.
-3. Copy the formatted files back over the drafts.
+4. Copy the formatted files back over the drafts.
 
 The check passes when the second run passes everything the baseline passed. When it fails
-something the baseline passed, hold the run at this stage: re-dispatch
-`comment-review:comment-review-copy-chief` to repair the draft and `decided_<stage>.json`, and run
-steps 2 and 3 again. When the failure comes from code no finding touched, bring the author the output
-and the files it names. A language with no formatter or no check command, one whose command cannot run in the
-worktree, or one whose baseline passes nothing is reported as not verified. On every exit from
-this check -- pass, report, or early stop -- remove the worktree with
+something the baseline passed, hold the run at this stage and run **Stage 7a repair** below for the
+owning stage and freeform file (when the failure comes from code no finding touched, bring the
+author the output and the files it names). A language with no formatter or no check command, one
+whose command cannot run in the worktree, or one whose baseline passes nothing is reported as not
+verified. On every exit from this check -- pass, report, or early stop -- remove the worktree with
 `git worktree remove --force "<run-dir>/freeform-build"`.
 
 Then audit each draft:
@@ -688,9 +695,8 @@ git diff --no-index -U0 "<path>" "<run-dir>/freeform/draft/<path>"
 ```
 
 Every changed line belongs to a decided finding, and every decided finding has its change. Any
-other change holds the run at this stage: re-dispatch `comment-review:comment-review-copy-chief` to
-repair the draft and `decided_<stage>.json`, and audit it again. Nothing is presented until the
-audit passes. The command exits 1 when the files differ.
+other change holds the run at this stage: run **Stage 7a repair** below for the owning stage and
+freeform file before presenting. The command exits 1 when the files differ.
 
 **Sentences in no file.** List each sentence the write removes that is neither still in its own
 file nor in the file an agreed `move` sent it to. Name the jacket and the `proof` output, and
@@ -702,16 +708,51 @@ add `<run-dir>/freeform/draft` when stage 5 wrote freeform drafts:
 ```
 
 Present the list with the proposal, so the author can give a sentence a home before accepting.
+When `lost` reports dropped history sentences and stage 1's style sheet recorded a repository
+history home (not `none`), name the candidate target file (picking the appropriate file inside a
+directory-style history home) alongside `[lost]` and offer to append those removed history facts
+there on acceptance.
 
 **Pre-presentation Proofreader read.** After `proof --jacket` sets `<run-dir>/proof` (pages under
-`<run-dir>/proof/pages`, including
-every copy-chief `recast`), the freeform check and audit finish on `<run-dir>/freeform/draft`,
-and `lost` runs, dispatch `comment-review:comment-review-review` (read-only; see **Stage 8 --
-review** below) over `PROOF DIR` (`"<run-dir>/proof/pages"`), any `FREEFORM DRAFTS`
-(`"<run-dir>/freeform/draft/<path>"`), and `MANUSCRIPT ROOT` (`.`). If it flags a defect introduced by a stage 5 freeform draft, re-dispatch
-`comment-review:comment-review-copy-chief` to repair the draft and `decided_<stage>.json`, re-run
-its check and audit, and re-run `comment-review:comment-review-review` on the repaired draft before
-presenting. Present every
+`<run-dir>/proof/pages`, including every copy-chief `recast`), the freeform check and audit finish
+on `<run-dir>/freeform/draft`, and `lost` runs, dispatch `comment-review:comment-review-review`
+(read-only; see **Stage 8 -- review** below) over `PROOF DIR` (`"<run-dir>/proof/pages"`), any
+`FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), and `MANUSCRIPT ROOT` (`.`). If it flags an
+edit-introduced defect (not a pre-existing defect) on a set page in `<run-dir>/proof/pages` or on a
+freeform draft in `<run-dir>/freeform/draft`, run **Stage 7a repair** below before presenting.
+
+**Stage 7a repair.** Because every stage is closed by stage 7a, repair both freeform build/audit
+failures and Proofreader edit-introduced defects through `stage reopen`:
+
+1. Identify the owning `<stage>` (and place or freeform file) from `<run-dir>/<stage>_chief.json`
+   or `freeform/decided_<stage>.json`.
+2. If the defect is an `f`-place move on `4a` (`f` places cannot take `recast`), run
+   `stage reopen` on `4a` and re-run `4a` normally (`ownership-context` -> `collate` -> copy chief
+   -> `stage close`). Otherwise, back up `<stage>`'s latest master proof (`<stage>_ruling*.json` or
+   `<stage>_proof*.json`), `<run-dir>/proof_<stage>` (when present), and any `<stage>` freeform
+   artifacts (`freeform/<stage>_*`, `freeform/decided_<stage>.json`, and
+   `freeform/snapshots/<stage>/` when present) to `<run-dir>/reopen-backup-<stage>`.
+3. Unlock `<stage>` and roll back downstream stages (preserving the jacket's `wrap_width`) with:
+
+   ```bash
+   "<python>" "<skill>/scripts/comment-review.py" stage reopen --jacket "<run-dir>/jacket.json" --stage <stage> --repo .
+   ```
+
+   `stage reopen` verifies the checkout is unchanged, clears `<stage>` and downstream stages back
+   to the prior stage's freeform snapshot, and re-opens `<stage>` with its `dispatched` paths.
+4. Restore the backed-up master proof, `proof_<stage>`, `freeform/<stage>_*`, and
+   `freeform/decided_<stage>.json`, and set `<run-dir>/freeform/draft/` from backed-up
+   `snapshots/<stage>/` (or clear `<stage>`'s freeform paths from `freeform/draft/` when
+   `snapshots/<stage>/` was absent). Dispatch `comment-review:comment-review-copy-chief` with the
+   Proofreader or build finding and target place or freeform path verbatim: for a set-page defect it
+   applies `recast` via `disposition` (leaving settled freeform files untouched); for a freeform
+   defect it updates the draft and records the change with `freeform decide`. Close `<stage>` with
+   `stage close` and remove `<run-dir>/reopen-backup-<stage>` (also remove it on any early exit).
+5. Open and re-run any downstream stages cleared by `stage reopen` in topology order, then re-run
+   `proof --jacket`, the stage 7a freeform check and audit (when freeform drafts exist), `lost`,
+   and `comment-review:comment-review-review` before presenting.
+
+Present every
 Proofreader finding alongside the proposal below so no copy-chief `recast` or freeform draft
 reaches the author or disk without an independent fresh reader. This read covers **blanket
 approval** of `<run-dir>/proof/pages` and `<run-dir>/freeform/draft`; selective approval (`--only`) or
@@ -737,9 +778,10 @@ Present directly to the author:
 When the author asks why any change was made, answer from the stage's `<stage>_chief.json` /
 master proof or `decided_<stage>.json`. The author may edit a freeform draft line by line. Close
 by asking the author to accept all of it (covered by the pre-presentation Proofreader read),
-accept the places they name as `<stage>:<address>` and the freeform files they name by path
-(selective approval, which triggers stage 7b's Proofreader re-read on changed pages and edited
-drafts), or accept none.
+accept or exclude specific files, hunks, or comments in plain language (or by `<stage>:<address>`)
+and freeform files by path -- resolved in stage 7b, which triggers stage 7b's Proofreader re-read on
+changed pages and edited drafts -- or accept none. When you offered a history-home append above,
+ask whether to write it on acceptance.
 
 ### Stage 7b -- write
 
@@ -753,7 +795,7 @@ drafts and style sheet into the working tree.
 
 The proofreader runs read-only **before** anything is written into the working tree: at stage 7a
 over `<run-dir>/proof/pages` and `<run-dir>/freeform/draft` before author presentation (and again on
-any freeform draft repaired during stage 7a), and again at stage 7b over changed pages in
+any repaired stage proof or freeform draft during stage 7a), and again at stage 7b over changed pages in
 `<run-dir>/accepted/pages` (when selective `--only` approval created it) and any freeform draft edited
 after the last Proofreader read.
 

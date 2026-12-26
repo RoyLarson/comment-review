@@ -79,14 +79,26 @@ While places or move ends remain carried forward, `disposition` writes `--proof-
 When freeform files are in scope, follow the freeform sheet. Read each role's `<run-dir>/freeform/<stage>_<role>_<n>/findings.json` and diff each role copy against `<PROOF ROOT>/<path>` with `git diff --no-index -U0 "<PROOF ROOT>/<path>" "<run-dir>/freeform/<stage>_<role>_<n>/files/<path>"` (exits `1` when files differ):
 
 1. Match each hunk to one finding and each non-`query` finding to a hunk (`-N,0` insertions match an `add` at line N or N+1). Flag anything unmatched for return to its role.
-2. Open every `source` and confirm it supports the finding; flag failing sources for return.
-3. Return each `human-review-necessary` `query` (including code concerns) for the managing editor to ask the author; once answered, write the settled edit into the draft without resuming a role. Other query shapes defer.
+2. Open every `sources` entry and confirm it supports the finding; flag failing sources for return.
+3. Return each `human-review-necessary` `query` (including code concerns) for the managing editor to ask the author; once answered, write the decided edit into the draft without resuming a role. Other query shapes defer.
 4. Copy the base of each file with a standing change to `<run-dir>/freeform/draft/<path>` unless an earlier stage already drafted it.
 5. Take changes to one comment together (`correct` before `patch`) and write one combined edit per comment in the draft.
 6. Read each edit against surrounding code and hold it to the cap.
 7. Shorten any over-cap freeform comment no finding reached in the draft as a `patch`.
 
-Leave out any item that still fails on its second return and list that role as unanswered on it. Write `<run-dir>/freeform/decided_<stage>.json` holding only standing changes, in the findings shape with `roles` (every role whose change stands) and `at` (line in the draft).
+Leave out any item that still fails on its second return and list that role as unanswered on it. Record each standing change in `<run-dir>/freeform/decided_<stage>.json` with `freeform decide` (never hand-write it), with `--roles` naming every role whose change stands and `--at` naming its line in the draft:
+
+```bash
+"<python>" "<skill>/scripts/comment-review.py" freeform decide \
+  --decided "<run-dir>/freeform/decided_<stage>.json" \
+  --jacket "<run-dir>/jacket.json" --stage <stage> --repo "<PROOF ROOT>" \
+  --at "<path>:<line>" --instruction correct|patch|drop|add \
+  --roles <role[,role...]> --reason '<why>' \
+  [--moved-from "<orig_path>:<line>"] [--moved-to "<dest>"] \
+  [--cite <path>:<line>|<path>@<cue> [--verbatim '<text>'] [--ran '<cmd>']]
+```
+
+Pass `--clear` in place of the filing flags (with `--decided`, `--jacket`, `--stage`, `--repo`, and `--at`) to remove a decision; multi-line `--reason`, `--verbatim`, and `--ran` values accept `'@<SCRATCH DIR>/...'`. `stage close` checks file-level byte accounting between `<run-dir>/freeform/draft/` and `decided_<stage>.json`; a stage with zero freeform byte changes needs no `decided_<stage>.json`.
 
 ## Return
 

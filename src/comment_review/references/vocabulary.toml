@@ -98,7 +98,7 @@ topology = "Which roles each stage dispatches, in what order, how many ways each
 "master proof" = "Every place the fold has seen: its base text, the marks on it, and its state -- decided, carried forward, or to come. `collate` writes it, each `turn` and `disposition` advance it, and it is closed when every place is decided."
 batch = "One slot for each carried-forward place, for each role it is put to, sent out in a turn."
 dispositions = "The copy chief's rulings: one per undecided move, `taken_in` a mover's side or the original, and one per carried-forward place, `taken_in` a side's text or `recast` in the chief's own prose."
-jacket = "The run's record, `<run-dir>/jacket.json`, written only by `topology --run`, `stage open` and `stage close`: the pre-edit commit, the scope, the topology, and for each stage its tree, its binder, the copies it dispatched and the closed copy-chief edit copy it closed on. `collate` and `proof` read it."
+jacket = "The run's record, `<run-dir>/jacket.json`, written only by `topology --run`, `stage open`, `stage reopen` and `stage close`: the pre-edit commit, the scope, the topology, and for each stage its tree, its binder, the copies it dispatched and the closed copy-chief edit copy it closed on. `collate` and `proof` read it."
 "stage open" = "Builds a stage's tree from the manuscript and each earlier stage's closed copy-chief edit copy (with comparison views in `<run-dir>/views<stage>/` for later stages), gathers it, seeds the stage's copies from its row and records them in the jacket. A stage opens once every stage before it has closed."
 "stage close" = "Records a stage's closed copy-chief edit copy in the jacket, once it names every copy the stage dispatched, and builds `<run-dir>/proof_<stage>/` (`pages/`, `views/`, and `imprimatur.json`). The next stage opens on it."
 "to come" = "An end of a move whose placement is not yet decided -- the trade's TK. It holds no text, asks no role anything, and takes no ruling; once the placement is decided it is read as any place."
@@ -180,6 +180,7 @@ all = ["paragraph", "sentence", "move"]
   "comment run",
   "copy chief",
   "correct",
+  "cue",
   "declaration",
   "drop",
   "edit copy",
