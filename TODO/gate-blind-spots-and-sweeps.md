@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 9 of 16 tasks closed
+Progress: 14 of 16 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -58,11 +58,14 @@ found eleven checks that pass green over defects they exist to catch:
 - [x] T7 | Audited recursive Mark subclasses for undeclared ClassVars and fields | ae642b67 | Audit
       Mark subclasses in test_mark_shape.py prose-field checks
         > 2026-12-25 Check: ClassVar[str] added on MoveMark fails test_mark_shape
-- [ ] T8 | Scope retired-word mention exemptions by file in check_vocabulary
+- [x] T8 | Scoped retired_words.toml mention exemptions to verified repo-relative POSIX files | a81e1665 | Scope
+      retired-word mention exemptions by file in check_vocabulary
         > 2026-12-25 Check: backticked retired word outside its target file fails
-- [ ] T9 | Narrow line exemptions in test_vocabulary.py container checks
+- [x] T9 | Removed blanket page and decision-log skips in test_vocabulary.py with witnesses | a81e1665 | Narrow
+      line exemptions in test_vocabulary.py container checks
         > 2026-12-25 Check: role-sheet misuse on a line mentioning page fails gate
-- [ ] T10 | Read known_terms from vocabulary.toml in vocabulary_sweep.py
+- [x] T10 | Read known_terms solely from vocabulary.toml in vocabulary_sweep.py (76 settled terms) | a81e1665 | Read
+      known_terms from vocabulary.toml in vocabulary_sweep.py
         > 2026-12-25 Check: vocabulary_sweep stops suppressing 169 retired/prose words
 - [x] T11 | test_agent_tools forbids Write and Edit on proofreader agent | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Scope
       test_agent_tools.py write tools to roles that write files
@@ -70,9 +73,11 @@ found eleven checks that pass green over defects they exist to catch:
 - [x] T12 | Replaced row-table regex with single-pass AST visitor and MoveFiling Protocol | ae642b67 | Widen
       row-table gate to string literals plus subclass checks
         > 2026-12-25 Check: planted RecastRuling isinstance in flows/ fails gate (P3)
-- [ ] T13 | Reconcile docs/vocabulary.md with 0.2.4 terms plus Kind polysemy
+- [x] T13 | Reconciled docs/vocabulary.md and vocabulary.toml for 0.2.4 contracts and Kind polysemy | a81e1665 | Reconcile
+      docs/vocabulary.md with 0.2.4 terms plus Kind polysemy
         > 2026-12-25 Check: docs/vocabulary.md matches vocabulary.toml plus Kind (P32)
-- [ ] T14 | Extend check_vocabulary.py across all docs/vocabulary.md lines
+- [x] T14 | Extended check_vocabulary.py duplicate and retired checks across non-Retired vocabulary.md | a81e1665 | Extend
+      check_vocabulary.py across all docs/vocabulary.md lines
         > 2026-12-25 Check: retired word below line 14 in vocabulary.md fails (P32)
 - [ ] T15 | Remove <script> placeholder alias in test_skill_commands.py
         > 2026-12-25 Check: test_skill_commands drops compact.md <script> branch (A13)

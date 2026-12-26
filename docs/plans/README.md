@@ -25,7 +25,7 @@
 | [0.2.4-restore-desk-cli-systems](0.2.4-restore-desk-cli-systems.md) | closed | 9/9 | 2/2 |
 | [0.2.4-review-write-boundaries](0.2.4-review-write-boundaries.md) | closed | 4/4 | 4/4 |
 | [0.2.4-rework-the-binder-hands-the-repo](0.2.4-rework-the-binder-hands-the-repo.md) | closed | 6/6 | 5/5 |
-| [0.2.4-settle-gates-vocabulary-and-smoke-systems](0.2.4-settle-gates-vocabulary-and-smoke-systems.md) | in-progress | 7/13 | 11/26 |
+| [0.2.4-settle-gates-vocabulary-and-smoke-systems](0.2.4-settle-gates-vocabulary-and-smoke-systems.md) | in-progress | 12/13 | 18/26 |
 | [0.2.4-settle-merges-bundles-and-contracts-backend](0.2.4-settle-merges-bundles-and-contracts-backend.md) | closed | 95/95 | 127/127 |
 | [0.2.4-simplify-followups-backend](0.2.4-simplify-followups-backend.md) | closed | 21/21 | 6/6 |
 | [0.2.4-simplify-followups-testing](0.2.4-simplify-followups-testing.md) | closed | 1/1 | 1/1 |
