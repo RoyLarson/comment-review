@@ -13,15 +13,17 @@ The managing editor hands you a packet; read the vocabulary from its path first 
 - `PYTHON` -- `<python>`, the Python 3.11 or newer executable used for every helper command
 - `VOCABULARY` -- path to `vocabulary.toml`
 - `SKILL DIR` -- `<skill>`, holding `scripts/comment-review.py`
-- `ORIGINAL ROOT` -- absolute repository root holding the untouched manuscript
+- `MANUSCRIPT ROOT` -- absolute repository root holding the untouched manuscript
 - `PROOF ROOT` -- `<stage-root>`, the tree this stage read
+- `PROOF VIEWS` -- `<run-dir>/views<stage>`, or `NONE` at the first stage
 - `STAGE` -- `<stage>` (`4a`, `4c`, or `6`), `JACKET` -- `<run-dir>/jacket.json`
 - `MASTER PROOF` -- `<last proof>` from `collate` or final `turn` (plus `<run-dir>/human.toml` when present)
 - `CHIEF OUT` -- `<run-dir>/<stage>_chief.json`
-- `STAGE PROOF` -- `<run-dir>/proof_<stage>`, refreshed by `collate`, `turn`, and `disposition --proof-out` on exit codes `0`, `3`, and `4`
+- `STAGE PROOF` -- `<run-dir>/proof_<stage>` (`pages/`, `views/`, and `imprimatur.json`), refreshed by `collate`, `turn`, and `disposition --proof-out` on exit codes `0`, `3`, and `4`
 - `PRIOR CHIEF COPIES` -- earlier closed `<prev>_chief.json` files for checking cross-stage changes
 - `STYLE SHEET` -- the run's style sheet, templates included
-- `FREEFORM SHEET`, role `findings.json` / freeform copy paths, and `<run-dir>/freeform/` -- when freeform files are in scope
+- `SCRATCH DIR` -- `<run-dir>/scratch/copy-chief-<stage>` for `@path` `.txt` prose files
+- `FREEFORM SHEET`, each role's `<run-dir>/freeform/<stage>_<role>_<n>/findings.json` and `<run-dir>/freeform/<stage>_<role>_<n>/files/<path>` copies, and `<run-dir>/freeform/` -- when freeform files are in scope
 
 Run every helper command through `"<python>" "<skill>/scripts/comment-review.py"`. Leave executable code, `<repo>`, `<stage-root>`, `jacket.json`, `human.toml`, and every reviewer's edit copy, turn answer file, copy, and `findings.json` untouched.
 
@@ -48,7 +50,7 @@ Verify every clause you keep: each path it cites is tracked, each name exists, a
 
 ## 3. Whole-paragraph read and style-sheet sweep
 
-Even when `collate` or the final `turn` exited `0`, inspect every place whose text changed on `STAGE PROOF` (refreshed by `collate`, `turn`, or `disposition --proof-out` before closing) against surrounding prose and code. Confirm every remaining sentence is grammatical, every pronoun, contrast word, and pointer keeps its referent, and no spacing or punctuation slip remains. Check `PRIOR CHIEF COPIES` before reversing an earlier stage's settled decision.
+Even when `collate` or the final `turn` exited `0`, inspect every place whose text changed on `STAGE PROOF` (`<STAGE PROOF>/pages/<path>` and `<STAGE PROOF>/views/<path>.diff`, plus `.diff3` where marks compose) against surrounding prose and code. Confirm every remaining sentence is grammatical, every pronoun, contrast word, and pointer keeps its referent, and no spacing or punctuation slip remains. Check `PRIOR CHIEF COPIES` before reversing an earlier stage's decided place.
 
 Sweep every changed place (excluding `f` places, which do not take `recast`) -- decided role marks, turn outcomes, and your own rulings -- against `STYLE SHEET`: dialect, review-round and history labels, Stage 1 width, and templates. File a `recast` via `disposition` naming the style-sheet entry in `--reason` for each violation, keeping every claim the text makes.
 
@@ -60,7 +62,7 @@ When `<last proof>` is closed and needs no `recast`, emit `CHIEF OUT` directly w
 "<python>" "<skill>/scripts/comment-review.py" disposition --proof "<last proof>" --out "<run-dir>/<stage>_chief.json"
 ```
 
-Otherwise apply each ruling incrementally, writing multi-line `--prose` or `--reason` values to scratch `.txt` files under `<run-dir>`:
+Otherwise apply each ruling incrementally, writing multi-line `--prose` or `--reason` values to scratch `.txt` files under `SCRATCH DIR`:
 
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" disposition --proof "<last proof>" \
@@ -74,7 +76,7 @@ While places or move ends remain carried forward, `disposition` writes `--proof-
 
 ## 5. Freeform adjudication
 
-When freeform files are in scope, follow the freeform sheet. Read each role's `findings.json` and diff each role copy against `<stage-root>/<path>` with `git diff --no-index -U0 "<PROOF ROOT>/<path>" "<role copy>"` (exits `1` when files differ):
+When freeform files are in scope, follow the freeform sheet. Read each role's `<run-dir>/freeform/<stage>_<role>_<n>/findings.json` and diff each role copy against `<PROOF ROOT>/<path>` with `git diff --no-index -U0 "<PROOF ROOT>/<path>" "<run-dir>/freeform/<stage>_<role>_<n>/files/<path>"` (exits `1` when files differ):
 
 1. Match each hunk to one finding and each non-`query` finding to a hunk (`-N,0` insertions match an `add` at line N or N+1). Flag anything unmatched for return to its role.
 2. Open every `source` and confirm it supports the finding; flag failing sources for return.

@@ -70,8 +70,8 @@ laundering = "Applying a `patch` to a FALSE claim: the wording gets polished, an
 template = "A shape written out with its slots, not a shape NAMED. Measured from the tree for each kind of documentation."
 cap = "The published line limit a comment run may not exceed."
 width = "The published column limit for a line."
-original = "The text a stage read -- the manuscript at the first stage, and that text with every earlier stage's decided changes at a later one, kept by `taken_in original`. In a packet, `ORIGINAL ROOT` names the untouched repository root holding the manuscript, paired with `PROOF ROOT`."
-manuscript = "The text as it stood when THIS RUN began -- every file a stage can read, copied when the first stage opens. Not the first version ever written: a file this run edits is the next run's manuscript."
+original = "The text a stage read -- the manuscript at the first stage, and that text with every earlier stage's decided changes at a later one, kept by `taken_in original`."
+manuscript = "The text as it stood when THIS RUN began -- every file a stage can read, copied when the first stage opens. Not the first version ever written: a file this run edits is the next run's manuscript. In a packet, `MANUSCRIPT ROOT` names the untouched repository root holding the manuscript, paired with `PROOF ROOT`."
 proofreader = "Who reads the finished PROOF and decides whether the document deserves more marks."
 
 # --- how a place is NAMED ---------------------------------------------------
@@ -91,7 +91,7 @@ proof = "Pages as set, pulled to be judged -- what a PROOFREADER reads. It is re
 docket = "Every alteration the compositor is to set, as one SCHEDULE per page. `proof` transcribes it from each stage's closed copy-chief EDIT COPY (`proof --jacket`), or from one role's copy (`proof --copy`)."
 schedule = "One page's ALTERATIONS, with the page's path and the sha of its text when it was read."
 alteration = "One place, and what the compositor sets there: its replacement text, or its deletion."
-imprimatur = "The licence to print: `imprimatur.json`, which `proof` writes beside its drafts, naming for each page the `a` places (docstrings) and `f0` (approved interpreter-line changes) an accepted alteration set. `prove_unchanged --imprimatur` lets a docstring appear or disappear, or an interpreter line change, there and nowhere else."
+imprimatur = "The licence to print: `imprimatur.json`, which `proof` writes at the bundle root (beside `pages/` and `views/`), naming for each page the `a` places (docstrings) and `f0` (approved interpreter-line changes) an accepted alteration set. `prove_unchanged --imprimatur` lets a docstring appear or disappear, or an interpreter line change, there and nowhere else."
 
 # --- what carries the work between the stages --------------------------------
 topology = "Which roles each stage dispatches, in what order, how many ways each role is split, and the pages each dispatch covers. A stage may also name a cap, the series it deals and the instructions it admits. `topology --build` writes one that fits the binder."
@@ -99,8 +99,8 @@ topology = "Which roles each stage dispatches, in what order, how many ways each
 batch = "One slot for each carried-forward place, for each role it is put to, sent out in a turn."
 dispositions = "The copy chief's rulings: one per undecided move, `taken_in` a mover's side or the original, and one per carried-forward place, `taken_in` a side's text or `recast` in the chief's own prose."
 jacket = "The run's record, `<run-dir>/jacket.json`, written only by `topology --run`, `stage open` and `stage close`: the pre-edit commit, the scope, the topology, and for each stage its tree, its binder, the copies it dispatched and the closed copy-chief edit copy it closed on. `collate` and `proof` read it."
-"stage open" = "Builds a stage's tree from the manuscript and each earlier stage's closed copy-chief edit copy (with comparison views), gathers it, seeds the stage's copies from its row and records them in the jacket. A stage opens once every stage before it has closed."
-"stage close" = "Records a stage's closed copy-chief edit copy in the jacket, once it names every copy the stage dispatched, and builds `<run-dir>/proof_<stage>/` with its set drafts, imprimatur and comparison views. The next stage opens on it."
+"stage open" = "Builds a stage's tree from the manuscript and each earlier stage's closed copy-chief edit copy (with comparison views in `<run-dir>/views<stage>/` for later stages), gathers it, seeds the stage's copies from its row and records them in the jacket. A stage opens once every stage before it has closed."
+"stage close" = "Records a stage's closed copy-chief edit copy in the jacket, once it names every copy the stage dispatched, and builds `<run-dir>/proof_<stage>/` (`pages/`, `views/`, and `imprimatur.json`). The next stage opens on it."
 "to come" = "An end of a move whose placement is not yet decided -- the trade's TK. It holds no text, asks no role anything, and takes no ruling; once the placement is decided it is read as any place."
 
 # --- the empty places, which are what an `add` cites -------------------------
@@ -185,6 +185,7 @@ all = ["paragraph", "sentence", "move"]
   "edit copy",
   "finding",
   "freeform",
+  "imprimatur",
   "instruction",
   "jacket",
   "line of code",
@@ -227,7 +228,6 @@ all = ["paragraph", "sentence", "move"]
   "copy chief",
   "edit copy",
   "gather",
-  "original",
   "proof",
   "sheet",
   "correct",
@@ -279,7 +279,6 @@ all = ["paragraph", "sentence", "move"]
   "copy chief",
   "edit copy",
   "gather",
-  "original",
   "proof",
   "sheet",
   "correct",
@@ -331,7 +330,6 @@ all = ["paragraph", "sentence", "move"]
   "copy chief",
   "edit copy",
   "gather",
-  "original",
   "proof",
   "sheet",
   "correct",
@@ -384,7 +382,6 @@ all = ["paragraph", "sentence", "move"]
   "copy chief",
   "edit copy",
   "gather",
-  "original",
   "proof",
   "sheet",
   "correct",
@@ -433,7 +430,6 @@ compact = [
   "edit copy",
   "instruction",
   "mark",
-  "original",
   "owner",
   "page",
   "patch",
@@ -452,7 +448,6 @@ review = [
   "comment run",
   "finding",
   "manuscript",
-  "original",
   "proof",
   "sheet",
   "page",

@@ -24,12 +24,13 @@ Your packet gives you:
 - `VOCABULARY` -- the vocabulary file. Read the `[definitions]` entries whose keys are listed
   under your role in `[roles]`, plus the `all` list.
 - `SKILL DIR` -- the directory holding the helper script, written `<skill>` in the commands below.
-- `ORIGINAL ROOT` -- the repository root holding the untouched manuscript as the run began, so
+- `MANUSCRIPT ROOT` -- the repository root holding the untouched manuscript as the run began, so
   you can compare what earlier stages changed.
 - `PROOF ROOT` -- your stage's set proof tree, which every path, `addresses find`, `mark`,
-  `check`, and `proof --copy` resolves against: equal to `ORIGINAL ROOT` at the first stage,
-  and `<run-dir>/root<stage>` with earlier stages' decided changes and `.diff`/`.diff3`
-  comparison views set at a later stage.
+  `check`, and `proof --copy` resolves against: equal to `MANUSCRIPT ROOT` at the first stage,
+  and `<run-dir>/root<stage>` with earlier stages' decided changes set at a later stage.
+- `PROOF VIEWS` -- `<run-dir>/views<stage>` holding `.diff`/`.diff3` comparison views for
+  earlier stages' decided changes, or `NONE` at the first stage.
 - `BINDER` -- your assigned review places, each with its address, anchor, start
   and end line and text. Every review place in this binder requires your ruling.
 - `EDIT COPY` -- your copy, holding one slot per paragraph of prose your role is dealt, each
@@ -40,9 +41,11 @@ Your packet gives you:
 - `STYLE SHEET` -- this repo's documentation templates and conventions.
 - `LANGUAGE SERVERS` -- which languages answered the task agent's probe.
 - `CODEGRAPH` -- whether a CodeGraph tool answered the task agent's probe and a `.codegraph/` index exists.
-- `FREEFORM DIR` -- your own directory for freeform work and every scratch file you write.
-- `FREEFORM SHEET` -- the path of `references/freeform.md`, given when your binder lists a
-  freeform file.
+- `SCRATCH DIR` -- your own directory outside the repo root for `@path` prose files and
+  temporary `proof --copy` bundles.
+- `FREEFORM DIR` -- your own directory for freeform work (`files/<path>` and `findings.json`),
+  and `FREEFORM SHEET` -- the path of `references/freeform.md`; both are given only when your
+  binder lists a freeform file.
 
 Read the binder and the copy from their paths. When your edit copy is missing from the packet,
 say so and stop.
@@ -181,7 +184,7 @@ One invocation per ruling:
   place the two are the same text, and `--raw-text` may be left off; a `move` always takes it.
 - **A source is `--cite path:line`**, repeatable. `--verbatim` and `--ran` bind to the `--cite`
   before them. Without `--verbatim`, the cited line is read from the file for you.
-- **A value that spans lines is a file**: write it under `FREEFORM DIR` with your file-write tool
+- **A value that spans lines is a file**: write it under `SCRATCH DIR` with your file-write tool
   and pass `'@path'`, quoted so PowerShell does not read the `@`. A value opening with `@` is
   always read as a path, so a literal one goes in a file too, as does one holding a `'`.
   Single-quote every other value, so the shell passes it as typed.
@@ -290,7 +293,7 @@ paragraph as it will read:
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<PROOF ROOT>" \
   --address <the origin> --instruction move --from <the origin> --to <the destination> \
-  --change '@<FREEFORM DIR>/snippet.txt' --raw-text '@<FREEFORM DIR>/destination.txt' \
+  --change '@<SCRATCH DIR>/snippet.txt' --raw-text '@<SCRATCH DIR>/destination.txt' \
   --reason 'why it belongs there' --cite path:line
 ```
 
@@ -393,7 +396,7 @@ your binder lists one.
 
 A run that takes turns sends each role a batch: one slot for every carried-forward place the
 role owes. Your turn packet hands you `BATCH` (your shard's or role's sent turn batch), your
-`role`, `ORIGINAL ROOT`, `PROOF ROOT`, and `ANSWERS OUT` (`<ANSWERS>`, the path `diff_mark`
+`role`, `MANUSCRIPT ROOT`, `PROOF ROOT`, `PROOF VIEWS`, `SCRATCH DIR`, and `ANSWERS OUT` (`<ANSWERS>`, the path `diff_mark`
 writes in `{ "<role>": [ ... ] }` shape). Never hand-edit `ANSWERS OUT` with a file-write tool;
 inspect and answer every slot solely with `diff_mark`:
 
@@ -401,7 +404,7 @@ inspect and answer every slot solely with `diff_mark`:
    `<<<<<<< conflict`, `||||||| base`, each role's side separated by `======= <role>`, and
    `>>>>>>> end` (with `sides` listed above it). Each `composition` slot carries `sides` and the
    composed `raw_text` (no `diff3` field; inspect the slot in `BATCH` and any `<path>.diff3`
-   under `PROOF ROOT` when earlier stages composed edits). Each `placement` slot carries
+   under `PROOF VIEWS` when earlier stages composed edits). Each `placement` slot carries
    `address`, `to`, and `movers` with each mover's `snippet` and arrival `raw_text`.
 
    ```bash
@@ -411,12 +414,12 @@ inspect and answer every slot solely with `diff_mark`:
    Narrow to one slot with `--address <address>` and, for a placement, `--to <destination>`.
 
 2. **File one validated answer per slot with `diff_mark`.** Write multi-line `--change` or
-   `--reason` to a file under `FREEFORM DIR` and pass `'@<path>'`, single-quoted:
+   `--reason` to a file under `SCRATCH DIR` and pass `'@<path>'`, single-quoted:
 
    ```bash
    "<python>" "<skill>/scripts/comment-review.py" diff_mark --sent "<BATCH>" --answers "<ANSWERS>" \
      --role <your role> --address <address> [--to <destination>] --instruction <instruction> \
-     [--side <other role>] [--change '@<FREEFORM DIR>/answer.txt'] \
+     [--side <other role>] [--change '@<SCRATCH DIR>/answer.txt'] \
      [--shape <shape> --attempted '<what you tried>' --settles '<what settles it>'] \
      --reason '<why>' [--cite path:line [--ran '<command>']] [--repo "<PROOF ROOT>"] [--append]
    ```
@@ -484,17 +487,17 @@ Whenever your marks change any page (on exit 0, or on exit 5 while human queries
 pull and read your own proof before returning:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<PROOF ROOT>" --out "<FREEFORM DIR>/proof"
+"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<PROOF ROOT>" --out "<SCRATCH DIR>/proof"
 ```
 
-Use a fresh directory under `FREEFORM DIR` (for example `<FREEFORM DIR>/proof`, removing the
-temporary proof directory before returning or picking a fresh name if re-pulling). Read
-`<path>.diff` (every changed paragraph's diff against its base, plus any pending human
-queries) and, when two or more marks compose on one paragraph, `<path>.diff3` (base, each
-mark's side, and the composed paragraph) alongside the set page. Check for misplaced delimiter or
-quote boundaries, doubled or orphaned words, broken pointers, or spacing slips at `drop`
-boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a fresh
-`proof --copy` until the comparison views read right before returning the copy.
+Use `<SCRATCH DIR>/proof` (or another fresh directory under `SCRATCH DIR` on a later preview) as
+`--out`, removing temporary proof output before returning. Inside that directory, read
+`views/<path>.diff` (every changed paragraph's diff against its base, plus any pending human
+queries) and, when two or more marks compose on one paragraph, `views/<path>.diff3` (base, each
+mark's side, and the composed paragraph) alongside the set page in `pages/<path>`. Check for
+misplaced delimiter or quote boundaries, doubled or orphaned words, broken pointers, or spacing
+slips at `drop` boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a
+fresh `proof --copy` until the comparison views read right before returning the copy.
 
 Exit 5 means human input is pending: a `human-review-necessary` query or approval of a change
 to the file's matter. After checking and inspecting your proof views whenever your marks change

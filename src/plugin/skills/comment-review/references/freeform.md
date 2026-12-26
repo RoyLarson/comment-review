@@ -9,14 +9,14 @@ edit copy or `check`, read this procedure's finding, copy and return.
 
 ## Reviewing a file
 
-1. **Copy the file** into `FREEFORM DIR`, keeping its path, from `PROOF ROOT` (`ORIGINAL ROOT` holds the untouched manuscript for comparison). Your citations resolve against the file you copied.
+1. **Copy the file** into `FREEFORM DIR/files/<path>`, keeping its path, from `PROOF ROOT` (`MANUSCRIPT ROOT` holds the untouched manuscript for comparison). Your citations resolve against the file you copied.
 2. **List every comment in the file by line**, before you judge any. This list is `swept`.
 3. **Rule on each comment** with your role's remit. A comment with nothing to report takes no
    finding, and `swept` records that you read it.
 4. **Edit your copy.** Each change is the one full text of that comment.
-5. **File each finding** in `FREEFORM DIR/findings.json`. The diff of your copy supplies the text,
+5. **File each finding** in `FREEFORM DIR/findings.json`. The diff of your copy under `FREEFORM DIR/files/<path>` supplies the text,
    so a finding carries why, and never the text.
-6. **Return the paths** of `findings.json` and your copies, with one line per file:
+6. **Return the paths** of `findings.json` and your copies under `FREEFORM DIR/files/`, with one line per file:
    `<path>: N swept, M raised`.
 
 ```json

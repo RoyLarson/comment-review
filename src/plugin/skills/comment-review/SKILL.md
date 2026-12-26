@@ -5,7 +5,7 @@ description: Review the comments and docstrings in the files a change touched, a
 
 # comment-review
 
-`/comment-review [cap] [target] [style]`
+`/comment-review [cap] [target] [style] [--turns <n>]`
 
 ## What you are doing
 
@@ -43,6 +43,7 @@ here.
 **What you are given.** `cap` is the most lines one comment paragraph may hold; use the number given,
 or the one the repo publishes, and when neither exists the run has no cap. `target` is a path
 that sets the scope in place of the diff. `style` is the style sheet from an earlier run.
+`--turns <n>` sets the per-stage turn cap (see **Turns** under stage 5).
 
 ## Order and boundaries
 
@@ -92,7 +93,7 @@ that sets the scope in place of the diff. `style` is the style sheet from an ear
 | 6 | compact, when a cap applies | the condenser, then copy chief | stage 6 closed on a copy-chief edit copy whose text fits the cap |
 | 7a | set, proofread, and present | `proof`, `lost`, the proofreader, then you | the set proof pages, Proofreader findings, and proposal in front of the author |
 | 7b | re-read if selective, and write | the author, the proofreader (when selective), then you | the accepted text in the working tree, its code proved unchanged |
-| 8 | review (proofreader) | the proofreader | a read-only reading of `<run-dir>/proof` and freeform drafts before stage 7a presentation (and changed pages in `<run-dir>/accepted` before stage 7b write) |
+| 8 | review (proofreader) | the proofreader | a read-only reading of `<run-dir>/proof/pages` and freeform drafts before stage 7a presentation (and changed pages in `<run-dir>/accepted/pages` before stage 7b write) |
 
 ## What passes between the stages
 
@@ -110,7 +111,7 @@ Each stage hands the next one of these; your vocabulary defines each one:
 | **docket** | `proof`, from each stage's closed copy-chief **edit copy** | the compositor |
 | **schedule**, one per page in the docket | `proof` | the compositor |
 | **alteration**, one per place in a schedule | `proof` | the compositor |
-| **proof**, the pages as set (`<run-dir>/root<stage>`, `<run-dir>/proof_<stage>/`, `<run-dir>/proof`, or `<run-dir>/accepted`) | the compositor, through `stage open`, `collate`, `turn`, the copy chief's incremental rulings, `stage close`, and `proof` | `<run-dir>/root<stage>` by later stages (`stage 4c`, `stage 6`); `<run-dir>/proof_<stage>/` by the copy chief before `stage close`; `<run-dir>/proof` (or `<run-dir>/accepted`) by the proofreader, the author, and stage 7b |
+| **proof**, the pages as set (`<run-dir>/root<stage>`, or a `{pages,views,imprimatur.json}` bundle at `<run-dir>/proof_<stage>/`, `<run-dir>/proof`, or `<run-dir>/accepted`) | the compositor, through `stage open`, `collate`, `turn`, the copy chief's incremental rulings, `stage close`, and `proof` | `<run-dir>/root<stage>` by later stages (`stage 4c`, `stage 6`, with views in `<run-dir>/views<stage>`); `<run-dir>/proof_<stage>/` by the copy chief before `stage close`; `<bundle>/pages` (under `<run-dir>/proof` or `<run-dir>/accepted`) by the proofreader, the author, and stage 7b |
 | `human.toml` | `human` | `check`, `collate`, `turn`, the copy chief |
 | a role's freeform copies and `findings.json` | the reviewers | the copy chief, at stage 5 |
 | `freeform/draft/<path>`, one per freeform file changed | the copy chief, at stage 5 | stage 7a, the proofreader, the author, stage 7b |
@@ -191,7 +192,9 @@ Work from the git repository at the repo root, and pass `--repo` to every comman
    enforcing-test status rather than re-reading those files. Otherwise find what the repo
    publishes -- a contributing guide, `.editorconfig`, a formatter config -- and how it counts.
    Record where you found each. When the repo cites a test that enforces the cap, confirm the
-   test exists, and report whether it does.
+   test exists, and report whether it does. Record the effective wrap width (the published width
+   or measured comment wrap, whichever is less, when determined) to forward on the first
+   `stage open`.
 4. **Style sheet.** When `style` is given, read that path; otherwise read
    `.claude/comment-review/style-sheet.md` when present, or start a new one. Stage 1 reads
    only: write the updated style sheet to `.claude/comment-review/style-sheet.md` (or `style`)
@@ -362,8 +365,12 @@ it: this builds the stage's tree, gathers it into `<run-dir>/binder<stage>.json`
 edit copy and one received binder per dispatch:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" stage open --jacket "<run-dir>/jacket.json" --stage <stage> --repo .
+"<python>" "<skill>/scripts/comment-review.py" stage open --jacket "<run-dir>/jacket.json" --stage <stage> --repo . [--wrap-width <width>]
 ```
+
+On the first `stage open`, pass stage 1's effective wrap width via `--wrap-width <width>` when
+determined so `collate` uses it instead of `88`. Later stages inherit the width recorded in the
+jacket and refuse a differing value.
 
 It refuses a stage whose stage before has not closed. It prints the stage's root, which is
 `<stage-root>`, then each edit copy, named `<stage>_<role>_<n>.json`, and its received binder,
@@ -388,24 +395,22 @@ Each agent's prompt is its packet, every section filled --
      the role reads the `[definitions]` entries whose keys are listed under it in `[roles]`, plus
      the `all` list
    - `SKILL DIR` -- absolute path of `<skill>`
-   - `ORIGINAL ROOT` -- absolute path of the repository root holding the untouched manuscript
-   - `PROOF ROOT` -- `<stage-root>`, absolute (the repository root at `4a`, and `<run-dir>/root<stage>` at `4c`, holding the manuscript with earlier stages' decided changes set plus `.diff`/`.diff3` comparison views)
+   - `MANUSCRIPT ROOT` -- absolute path of the repository root holding the untouched manuscript
+   - `PROOF ROOT` -- `<stage-root>`, absolute (the repository root at `4a`, and `<run-dir>/root<stage>` at `4c`, holding the manuscript with earlier stages' decided changes set)
+   - `PROOF VIEWS` -- absolute path of `<run-dir>/views<stage>` holding `.diff`/`.diff3` comparison views for earlier stages' decided changes, or `NONE` at `4a`
    - `BINDER` -- absolute path of this agent's received binder
    - `EDIT COPY` -- absolute path of this agent's own copy
    - `FILES UNDER REVIEW` and `REFERENCE ONLY` (including the selection rule and counts when narrowed or when `referrers` reported `DROPPED` tokens)
    - `STYLE SHEET`, templates included
    - `LANGUAGE SERVERS` -- which languages answered at stage 1
    - `CODEGRAPH` -- whether a CodeGraph tool and `.codegraph/` index are both available, or `UNAVAILABLE`
-   - `FREEFORM DIR` -- absolute path of `<run-dir>/freeform/<stage>_<role>_<n>`, this agent's own
-     directory
-   - `FREEFORM SHEET` -- absolute path of [`references/freeform.md`](references/freeform.md), when
-     the received binder lists a freeform file
+   - `SCRATCH DIR` -- absolute path of `<run-dir>/scratch/<stage>_<role>_<n>` (outside the repo root), always dealt, for `@path` `.txt` prose files and temporary `proof` (`--copy`) bundles
+   - `FREEFORM DIR` -- absolute path of `<run-dir>/freeform/<stage>_<role>_<n>` (`files/<path>` and `findings.json`), dealt only when the received `BINDER` lists a freeform file
+   - `FREEFORM SHEET` -- absolute path of [`references/freeform.md`](references/freeform.md), dealt only when the received `BINDER` lists a freeform file
 
-An agent whose received binder lists no page takes a shorter packet: `FREEFORM SHEET` in place of
-`BRIEF`, then `PYTHON`, `VOCABULARY`, `SKILL DIR`, `ORIGINAL ROOT`, `PROOF ROOT`, `BINDER`,
-`EDIT COPY`, `FILES UNDER REVIEW`, `REFERENCE ONLY` (with any selection rule and counts),
-`STYLE SHEET` and `FREEFORM DIR`. Its edit copy holds no place and
-returns as seeded; `collate` still reads it.
+An agent whose received binder lists no page takes the same packet with `FREEFORM SHEET` in place
+of `BRIEF`, omitting `LANGUAGE SERVERS`, `CODEGRAPH`, and `PROOF VIEWS`. It leaves `EDIT COPY`
+untouched (`collate` reads the empty seeded copy).
 
 Each agent fills its copy in place and runs `check` on it. An agent dealt a freeform file also
 returns the paths of its `findings.json` and its copies. An agent that never returns is
@@ -452,7 +457,7 @@ Act on the exit code first:
 |---|---|---|
 | `0` | every place decided | dispatch the copy chief below (even with no carried-forward places) before closing the stage |
 | `1` | the round rolled back; each refusal line names `<role> <place>: <reason>`, and any `asks the human` lines are questions still pending | send each refusal line to its role to withdraw the mark the line names on its edit copy and re-mark; re-check and re-run, and ask the questions when the re-run exits `5` |
-| `2` | a file could not be read, or a page will not admit: its saved reading no longer matches the installed reader, or its sha or reading disagrees with another input's | where a line ends `regather`, run `stage reopen` with the `--jacket`, `--stage` and `--repo` the stage opened with, which gathers the stage again and seeds fresh copies, and relaunch each of its dispatches with its packet; otherwise correct the invocation. No role is sent a line |
+| `2` | a file could not be read, or a page will not admit: its saved reading no longer matches the installed reader, or its sha or reading disagrees with another input's | where a line ends `regather`, run `stage reopen` with the `--jacket`, `--stage`, `--repo`, and optional `--wrap-width` the stage opened with (a differing `--wrap-width` is refused), which gathers the stage again and seeds fresh copies, and relaunch each of its dispatches with its packet; otherwise correct the invocation. No role is sent a line |
 | `3`, `4` | places or moves carried forward -- `composed`, `contested` or `open` -- to the roles each line names, or to `copy-chief` | run the turns when a batch was written, then dispatch the copy chief, below |
 | `5` | human questions are owed, and nothing was refused | ask them, below, then re-run with `--human` |
 | `6` | a dispatch never returned its copy; each line reads `not returned <copy>: <role>`, and nothing was folded | relaunch that dispatch as a new instance with its packet, then re-run |
@@ -534,27 +539,32 @@ to compose into one text. For a freeform comment, no edit copy holds a `query` m
 author's answer to the copy chief to settle directly in the freeform draft without resuming any
 role.
 
-**Turns.** When `collate` writes a batch, run one turn even when you are told no number, so
-every role owed a say reads the text composed from the marks before the copy chief rules. A place
-or move put to `copy-chief` is in no batch; dispatch the copy chief below.
-Run more turns only when you are told a number above one. `collate` and `turn` emit
+**Turns.** When `collate` writes a batch, apply `--turns`: when `--turns <n>` is passed explicitly,
+cap turns at `<n>` (`0` skips turns and sends carried-forward items directly to
+`comment-review:comment-review-copy-chief`). When `--turns` is omitted, run **1 turn**, plus **at
+most 1 follow-up turn (capped at 2 turns total)** only when turn 1 opens a newly split move end or
+a turn-1 composition that roles have not yet read; otherwise stop after turn 1 and hand any
+remaining carried-forward items to `comment-review:comment-review-copy-chief`. A place or move put
+to `copy-chief` is in no batch; dispatch the copy chief below. `collate` and `turn` emit
 `<run-dir>/<stage>_batch<t>.json` and, for any role that ran across multiple dispatches,
 per-dispatch shard batches `<run-dir>/<stage>_batch<t>_<role>_<n>.json` scoped to each dispatch's
 pages. Dispatch one agent per shard batch (or one per role when unsharded), with a full packet:
 `BRIEF` (absolute path of [`references/reviewer-brief.md`](references/reviewer-brief.md)),
 `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading its role's
-`[roles]` keys plus `all`), `PYTHON` (`<python>`), `SKILL DIR` (`<skill>`), `ORIGINAL ROOT`
+`[roles]` keys plus `all`), `PYTHON` (`<python>`), `SKILL DIR` (`<skill>`), `MANUSCRIPT ROOT`
 (absolute repo root holding the untouched manuscript), `PROOF ROOT` (`<stage-root>`),
-`STYLE SHEET`, `FREEFORM DIR`, `BATCH` (that agent's shard batch, or the stage batch
-`<run-dir>/<stage>_batch<t>.json` when unsharded), and `ANSWERS OUT` (that agent's answer path,
-filled via the role's answer command). Check each returned file with
+`PROOF VIEWS` (`<run-dir>/views<stage>`, or `NONE` at `4a`), `SCRATCH DIR`
+(`<run-dir>/scratch/<stage>_turn<t>_<role>[_<n>]`, outside the repo root), `STYLE SHEET`, `BATCH`
+(that agent's shard batch, or the stage batch `<run-dir>/<stage>_batch<t>.json` when unsharded),
+and `ANSWERS OUT` (that agent's answer path, filled via the role's answer command). Check each
+returned file with
 `check --answers "<file>" --sent "<shard-or-stage-batch>" --role <role> --repo "<stage-root>"`; and
 fold them with
 `turn --proof "<last proof>" --answers <role>="<file>" ... --proof-out "<run-dir>/<stage>_proof<t>.json" --batch-out "<run-dir>/<stage>_batch<t+1>.json" --chief-out "<run-dir>/<stage>_chief.json"`.
 Repeated `--answers <role>="<file>"` across a sharded role's dispatches joins those shard answer
 files (refusing overlapping slot keys), rather than replacing the first. `turn` exits with the
 codes in the table above: on `1` each role corrects its answers file, and on `5` you run the same
-`turn` again with `--human`. The turns end when a turn writes no batch or the count is reached.
+`turn` again with `--human`. The turns end when a turn writes no batch or the cap is reached.
 
 **Copy chief.** Whenever `collate` or the final `turn` exits `0`, `3`, or `4` -- or freeform files
 are in scope -- dispatch `comment-review:comment-review-copy-chief` (even on exit `0`, so the
@@ -564,8 +574,9 @@ whole-paragraph read and style-sheet sweep run before `stage close --chief`). Pa
 - `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading
   `[roles]."copy-chief"` plus `all`)
 - `SKILL DIR` (`<skill>`)
-- `ORIGINAL ROOT` (absolute repository root holding the untouched manuscript)
+- `MANUSCRIPT ROOT` (absolute repository root holding the untouched manuscript)
 - `PROOF ROOT` (`<stage-root>`, absolute)
+- `PROOF VIEWS` (`<run-dir>/views<stage>`, or `NONE` at `4a`)
 - `STAGE` (`<stage>`)
 - `JACKET` (`<run-dir>/jacket.json`)
 - `MASTER PROOF` (`<last proof>`, plus `<run-dir>/human.toml` when present)
@@ -574,7 +585,8 @@ whole-paragraph read and style-sheet sweep run before `stage close --chief`). Pa
   incremental rulings before `stage close`)
 - `PRIOR CHIEF COPIES` (earlier closed `<prev>_chief.json` files)
 - `STYLE SHEET`
-- when freeform files are in scope: `FREEFORM SHEET`, each role's `findings.json` and freeform
+- `SCRATCH DIR` (`<run-dir>/scratch/copy-chief-<stage>`, outside the repo root, for multi-line `@path` `.txt` prose files)
+- when freeform files are in scope: `FREEFORM SHEET`, each role's `<run-dir>/freeform/<stage>_<role>_<n>/findings.json` and `<run-dir>/freeform/<stage>_<role>_<n>/files/<path>`
   copy paths, and `<run-dir>/freeform/`
 
 Include any `for the chief` advisory lines and any answered freeform queries. When the copy chief
@@ -594,9 +606,8 @@ set proof:
 
 It refuses a copy-chief edit copy that has not closed, that is another stage's, or that did not
 fold every copy the stage dispatched. It records `<stage>_chief.json` in the jacket and builds
-`<run-dir>/proof_<stage>/` holding the stage's set proof pages, `imprimatur.json`, and cumulative
-`.diff`/`.diff3` views against the manuscript in `<repo>`. Then go on to `4c`, or after `4c` to
-stage 6 when the topology holds it, or to 7a.
+`<run-dir>/proof_<stage>/` (cumulative `views/` against the manuscript in `<repo>`). Then go on to
+`4c`, or after `4c` to stage 6 when the topology holds it, or to 7a.
 
 ### Stage 6 -- compact, when a cap applies
 
@@ -618,10 +629,10 @@ Otherwise dispatch `comment-review:comment-review-compact` with `VOCABULARY`
 (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].compact` plus
 `all`), `PYTHON` (`<python>`), its edit copy and received binder,
 [`references/compact.md`](references/compact.md) pasted whole, the style sheet, the cap, the
-helper script's path (`<skill>/scripts/comment-review.py`) and `<skill>`, `ORIGINAL ROOT`
+helper script's path (`<skill>/scripts/comment-review.py`) and `<skill>`, `MANUSCRIPT ROOT`
 (absolute repo root, the manuscript), `PROOF ROOT` (`"<run-dir>/root6"`, the set proof pages
-root), and `<scratch-dir>` (a scratch directory outside the repo root, such as
-`"<run-dir>/compact"`). Check the copy against its received binder with `--repo "<run-dir>/root6"`, fold with
+root), `PROOF VIEWS` (`"<run-dir>/views6"`), and `SCRATCH DIR` (a scratch directory outside the
+repo root, such as `"<run-dir>/scratch/compact"`). Check the copy against its received binder with `--repo "<run-dir>/root6"`, fold with
 `collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json" --chief-out "<run-dir>/6_chief.json"`,
 dispatch `comment-review:comment-review-copy-chief` as in stage 5 with `MASTER PROOF`
 (`"<run-dir>/6_proof0.json"`) and `CHIEF OUT` (`"<run-dir>/6_chief.json"`), and close with
@@ -683,31 +694,32 @@ add `<run-dir>/freeform/draft` when stage 5 wrote freeform drafts:
 
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" lost --repo . --jacket "<run-dir>/jacket.json" \
-  "<run-dir>/proof" ["<run-dir>/freeform/draft"]
+  "<run-dir>/proof/pages" ["<run-dir>/freeform/draft"]
 ```
 
 Present the list with the proposal, so the author can give a sentence a home before accepting.
 
-**Pre-presentation Proofreader read.** After `proof --jacket` sets `<run-dir>/proof` (including
+**Pre-presentation Proofreader read.** After `proof --jacket` sets `<run-dir>/proof` (pages under
+`<run-dir>/proof/pages`, including
 every copy-chief `recast`), the freeform check and audit finish on `<run-dir>/freeform/draft`,
 and `lost` runs, dispatch `comment-review:comment-review-review` (read-only; see **Stage 8 --
-review** below) over `PROOF DIR` (`"<run-dir>/proof"`), any `FREEFORM DRAFTS`
-(`"<run-dir>/freeform/draft/<path>"`), and `ORIGINAL ROOT` (`.`). If it flags a defect introduced by a stage 5 freeform draft, re-dispatch
+review** below) over `PROOF DIR` (`"<run-dir>/proof/pages"`), any `FREEFORM DRAFTS`
+(`"<run-dir>/freeform/draft/<path>"`), and `MANUSCRIPT ROOT` (`.`). If it flags a defect introduced by a stage 5 freeform draft, re-dispatch
 `comment-review:comment-review-copy-chief` to repair the draft and `decided_<stage>.json`, re-run
 its check and audit, and re-run `comment-review:comment-review-review` on the repaired draft before
 presenting. Present every
 Proofreader finding alongside the proposal below so no copy-chief `recast` or freeform draft
 reaches the author or disk without an independent fresh reader. This read covers **blanket
-approval** of `<run-dir>/proof` and `<run-dir>/freeform/draft`; selective approval (`--only`) or
+approval** of `<run-dir>/proof/pages` and `<run-dir>/freeform/draft`; selective approval (`--only`) or
 any edit to a freeform draft after the last Proofreader read invalidates it on the affected files
 and triggers a re-read at stage 7b before anything is written.
 
 Present directly to the author:
 
 - one command per changed page and per drafted freeform file to compare it directly against the
-  untouched manuscript: `git diff --no-index "<path>" "<run-dir>/proof/<path>"` (and
+  untouched manuscript: `git diff --no-index "<path>" "<run-dir>/proof/pages/<path>"` (and
   `git diff --no-index "<path>" "<run-dir>/freeform/draft/<path>"` for freeform drafts)
-- the Proofreader's findings on `<run-dir>/proof` and `<run-dir>/freeform/draft`, with pre-existing
+- the Proofreader's findings on `<run-dir>/proof/pages` and `<run-dir>/freeform/draft`, with pre-existing
   defects listed separately
 - `lost`'s removed-sentences list and any external code concerns (`add a TODO`)
 - the count of places raised and places marked `clean`, and `N swept, M raised` per freeform file
@@ -729,22 +741,22 @@ drafts), or accept none.
 
 Load [`references/write.md`](references/write.md) and follow it. On selective approval (`--only`)
 or any edit to a freeform draft after the last Proofreader read, it re-runs the Proofreader on
-changed pages in `<run-dir>/accepted` (when created) and edited drafts before writing anything
+changed pages in `<run-dir>/accepted/pages` (when created) and edited drafts before writing anything
 into the working tree; then it runs `prove_unchanged`, validates locally, and writes the accepted
 drafts and style sheet into the working tree.
 
 ### Stage 8 -- review
 
 The proofreader runs read-only **before** anything is written into the working tree: at stage 7a
-over `<run-dir>/proof` and `<run-dir>/freeform/draft` before author presentation (and again on
+over `<run-dir>/proof/pages` and `<run-dir>/freeform/draft` before author presentation (and again on
 any freeform draft repaired during stage 7a), and again at stage 7b over changed pages in
-`<run-dir>/accepted` (when selective `--only` approval created it) and any freeform draft edited
+`<run-dir>/accepted/pages` (when selective `--only` approval created it) and any freeform draft edited
 after the last Proofreader read.
 
 Dispatch `comment-review:comment-review-review` with `VOCABULARY`
 (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus
-`all`), `PYTHON` (`<python>`), `ORIGINAL ROOT` (absolute repo root holding the untouched
-manuscript), `PROOF DIR` (`"<run-dir>/proof"`, or `"<run-dir>/accepted"` when selective `--only`
+`all`), `PYTHON` (`<python>`), `MANUSCRIPT ROOT` (absolute repo root holding the untouched
+manuscript), `PROOF DIR` (`"<run-dir>/proof/pages"`, or `"<run-dir>/accepted/pages"` when selective `--only`
 approval created it; omit when re-reading only edited freeform drafts), any changed
 `FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), the style sheet, the absolute path of
 `<skill>`, and [`references/review.md`](references/review.md) pasted into its prompt whole.

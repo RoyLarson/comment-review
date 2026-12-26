@@ -13,9 +13,11 @@ and checkable sentence.
 - **`PROOF ROOT` (`<proof pages root>`, `<run-dir>/root6`).** Your stage's tree: the manuscript,
   with every earlier stage's decided changes set. It holds the file you open, and every path
   resolves against it.
-- **`ORIGINAL ROOT` (the manuscript, in the repo root).** The untouched file as it stood when the
+- **`PROOF VIEWS` (`<run-dir>/views6`).** Cumulative `.diff`/`.diff3` comparison views for earlier
+  stages' decided changes on `<run-dir>/root6`.
+- **`MANUSCRIPT ROOT` (the manuscript, in the repo root).** The untouched file as it stood when the
   run began.
-- **A scratch directory (`<scratch-dir>`, outside the repo root).** Holds multi-line `@path`
+- **`SCRATCH DIR` (`<scratch-dir>`, outside the repo root).** Holds multi-line `@path`
   inputs and temporary `proof --copy` output.
 - **The cap**, in lines.
 - **The style sheet.**
@@ -63,12 +65,13 @@ own set proof before returning:
 "<python>" "<script>" proof --copy "<copy>" --repo "<proof pages root>" --out "<scratch-dir>/proof"
 ```
 
-Read `<path>.diff` (and `<path>.diff3` when marks compose on one paragraph) alongside the set
-page in `<scratch-dir>/proof` to verify comment delimiters, quote boundaries, line width against
-the style sheet, and spacing at `drop` boundaries. If any mark sets badly, run
-`mark --edit-copy "<copy>" --withdraw ...`, re-mark, re-run `check`, and re-pull `proof --copy`
-to a fresh `--out` directory (removing temporary proof output before returning) until the diff
-reads right.
+Use `<scratch-dir>/proof` (or another fresh directory under `SCRATCH DIR` on a later preview) as
+`--out`. Inside that directory, read `views/<path>.diff` (and `views/<path>.diff3` when marks
+compose on one paragraph) alongside the set page in `pages/<path>` to verify comment delimiters,
+quote boundaries, line width against the style sheet, and spacing at `drop` boundaries. If any mark
+sets badly, run `mark --edit-copy "<copy>" --withdraw ...`, re-mark, re-run `check`, and re-pull
+`proof --copy` to a fresh `--out` directory (removing temporary proof output before returning) until
+the diff reads right.
 
 Exit 2 from `check` or `mark` means an input will not read: hand the copy back to the task agent
 with the lines printed.

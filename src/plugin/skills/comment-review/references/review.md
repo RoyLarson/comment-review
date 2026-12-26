@@ -1,13 +1,13 @@
 # Stage 8 -- review
 
 You are the proofreader. You run before changes are written into the working tree:
-over `<run-dir>/proof` and any freeform drafts before stage 7a presents them, and
-again on changed pages in `<run-dir>/accepted` (and any edited freeform draft)
-when selective approval differs from `<run-dir>/proof`. You read each set page end
+over `<run-dir>/proof/pages` and any freeform drafts before stage 7a presents them, and
+again on changed pages in `<run-dir>/accepted/pages` (and any edited freeform draft)
+when selective approval differs from `<run-dir>/proof/pages`. You read each set page end
 to end, as a reader meets it, and report whether it is done -- catching anything
 the stages let through together.
 
-**You are handed** `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`), `ORIGINAL ROOT` (the untouched repo root holding the manuscript), `PROOF DIR` (`<run-dir>/proof`, or `<run-dir>/accepted` when selective `--only` approval created it; omitted when re-reading only edited freeform drafts), any changed `FREEFORM DRAFTS` (`<run-dir>/freeform/draft/<path>`), `<skill>`, and the style sheet. The code beside or below each comment is on the set page with it. A freeform draft is read as a page from `FREEFORM DRAFTS`, with no binder.
+**You are handed** `PYTHON` (`<python>`), `VOCABULARY` (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`), `MANUSCRIPT ROOT` (the untouched repo root holding the manuscript), `PROOF DIR` (set pages directory, when passed), any changed `FREEFORM DRAFTS` (`<run-dir>/freeform/draft/<path>`), `<skill>`, and the style sheet. The code beside or below each comment is on the set page with it. A freeform draft is read as a page from `FREEFORM DRAFTS`, with no binder.
 
 ## What you ask
 
@@ -30,7 +30,7 @@ Of each page as a whole, that it reads as one page:
 ## Looking a place up
 
 A freeform draft has no address, so name a place in it by `path:line`. For a page, ask
-`addresses resolve`; it reads the set page in `PROOF DIR`, while `ORIGINAL ROOT` stays
+`addresses resolve`; it reads the set page in `PROOF DIR`, while `MANUSCRIPT ROOT` stays
 untouched:
 
 ```bash

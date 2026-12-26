@@ -1,7 +1,7 @@
 # Stage 7b -- write
 
 The author has read each set page and freeform draft beside the manuscript (along with the
-Proofreader's pre-presentation findings on `<run-dir>/proof` and `<run-dir>/freeform/draft`) and
+Proofreader's pre-presentation findings on `<run-dir>/proof/pages` and `<run-dir>/freeform/draft`) and
 accepted all of it, some places, or none. This stage re-runs the Proofreader when selective
 approval or any edit to a freeform draft after the last Proofreader read invalidates that blanket
 read, proves the code in every accepted draft is unchanged, runs the repo's own check on the
@@ -9,7 +9,7 @@ drafts, and writes them into the working tree.
 
 ## Choose the drafts
 
-- **All of it.** Blanket approval uses `<run-dir>/proof`, already read by the Proofreader before
+- **All of it.** Blanket approval uses `<run-dir>/proof` (set pages in `<run-dir>/proof/pages`), already read by the Proofreader before
   stage 7a presented it, one draft per page.
 - **Some places.** Set those places alone into a fresh directory, naming each by the stage that
   decided it; its drafts are the ones this prints:
@@ -20,7 +20,7 @@ drafts, and writes them into the working tree.
   ```
 
   Selective approval invalidates the blanket Proofreader read on every page whose accepted places
-  differ from `<run-dir>/proof`.
+  differ from `<run-dir>/proof/pages`.
 
   A later stage read the pages the earlier ones left. Where the author declined an earlier
   stage's place on a page a later stage changed, `proof` refuses, naming that place: show the
@@ -46,16 +46,14 @@ drafts, and writes them into the working tree.
 Under blanket approval with no edits to any freeform draft after the last Proofreader read, skip
 to Step 1.
 
-When selective approval ran `proof --jacket` into `<run-dir>/accepted` or any edit was made to a
-freeform draft after the last Proofreader read, dispatch `comment-review:comment-review-review`
+When selective approval ran `proof --jacket` into `<run-dir>/accepted` or a freeform draft was
+edited after the last Proofreader read, dispatch `comment-review:comment-review-review`
 (read-only, pasting `references/review.md` whole) with `PYTHON` (`<python>`), `VOCABULARY`
 (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].review` plus `all`),
-`ORIGINAL ROOT` (`.`), `PROOF DIR` (`"<run-dir>/accepted"` when selective `--only` approval
-created it; omit when only freeform drafts were edited after the last Proofreader read), any
-edited `FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), `<skill>`, and the style sheet.
-Scope the re-read to the pages in `<run-dir>/accepted` whose accepted places differ from
-`<run-dir>/proof` (when `<run-dir>/accepted` exists) and any freeform draft edited after the last
-Proofreader read.
+`MANUSCRIPT ROOT` (`.`), `PROOF DIR` (`"<run-dir>/accepted/pages"`, omitted when only freeform
+drafts changed), any edited `FREEFORM DRAFTS` (`"<run-dir>/freeform/draft/<path>"`), `<skill>`,
+and the style sheet. Scope the re-read to changed pages (against `<run-dir>/proof/pages`) and
+edited drafts.
 
 If that re-read reports any finding on the selectively set pages or edited drafts, bring it to the
 author for acceptance before copying anything into the working tree. Nothing is written to the
@@ -63,13 +61,12 @@ working tree until every review finding is accepted.
 
 ## Step 1 -- prove unchanged
 
-Prove the code in every draft reads the same as the file in the working tree, naming each
-`<path>` in the working tree, the `--out` that holds the drafts, and the imprimatur `proof` wrote
-there:
+Prove the code in every draft reads the same as the file in the working tree (`<bundle>` is
+`<run-dir>/proof` or `<run-dir>/accepted`):
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" prove_unchanged --drafts "<drafts>" \
-  --imprimatur "<drafts>/imprimatur.json" \
+"<python>" "<skill>/scripts/comment-review.py" prove_unchanged --drafts "<bundle>/pages" \
+  --imprimatur "<bundle>/imprimatur.json" \
   --repo . <path> ...
 ```
 
@@ -92,14 +89,17 @@ tree as it is now, and on every exit from this stage -- written, refused, or dec
    files are present in the worktree. Then run the check command stage 1 recorded in
    `"<run-dir>/build"`, the project's doctests where it has them, and any compilation or syntax
    check the project's local tools support, and keep the results as the baseline.
-3. Copy each draft over its `<path>` in `"<run-dir>/build"` and run the same checks again.
+3. Copy each accepted page from `"<bundle>/pages/<path>"` (and each accepted freeform draft from
+   `"<run-dir>/freeform/draft/<path>"`) over its `<path>` in `"<run-dir>/build"` and run the same
+   checks again.
 
 The drafts pass when they pass everything the baseline passed. Where they fail something the
 baseline passed, write nothing: bring the author the output and the pages it names.
 
 ## Step 3 -- write
 
-For each draft, keep the output of `git diff --no-index "<path>" "<draft>"` for the report, then
+For each draft (`"<bundle>/pages/<path>"` for a page, or `"<run-dir>/freeform/draft/<path>"` for a
+freeform file), keep the output of `git diff --no-index "<path>" "<draft>"` for the report, then
 copy the draft over its `<path>` in the working tree. Write the updated style sheet to
 `.claude/comment-review/style-sheet.md` (or `style` when given).
 

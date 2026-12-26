@@ -29,6 +29,7 @@ FORBIDDEN_BACKDOORS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("distribute --seed", re.compile(r"\bdistribute\s+--seed\b")),
     ("[[answer]]", re.compile(r"\[\[\s*answer\s*\]\]")),
     ("closed.proof", re.compile(r"""['"]closed['"]\s*:\s*\{[^}]*['"]proof['"]""")),
+    ("ORIGINAL ROOT", re.compile(r"\bORIGINAL ROOT\b")),
 )
 
 #: Retired tokens still present in `src/plugin/` pending the `agents` update.
@@ -131,6 +132,7 @@ class TestTheBackdoorGateItselfFires(unittest.TestCase):
             ("distribute --seed", "comment-review.py distribute --seed 1\n"),
             ("[[answer]]", "Record replies in [[answer]].\n"),
             ("closed.proof", '{"closed": {"proof": "p.json"}}\n'),
+            ("ORIGINAL ROOT", "Compare against ORIGINAL ROOT.\n"),
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

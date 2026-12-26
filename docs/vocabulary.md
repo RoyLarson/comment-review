@@ -62,7 +62,7 @@ definitions and retired words.
 | `census` | -> **gather** for the stage, the act and the command; **binder** for what it hands over. `gather` has been stage 2's word since 2026-08-23 and a second `gather` had taken it for building the master proof, which `flows.bus` does now. `censused` -> gathered, and where the lexer classified a line, **read**. No alias. Roy, 2026-09-04; `decision-log.md Vocabulary: #34` |
 | `lexer` (`reading/lexer.py`, and the `lexical` tier) | -> the language's own **reader**, `reading/python/` or `reading/rust/`. The module read every language with no reader package of its own from a row of comment syntax, and it left with those languages. `comment_form` went to `reading/comment.py`. The reader ids `python-lexical` and `rust-lexical` are not this word: they name how those readers compare code. `decision-log.md Process: #259` |
 | the revise number (`read_from.revise`, `gather --revise`, `distribute --revise`, `Pulled.revise`) | -> **`read_from.stage`**. A gathered tree was numbered 0 for the checkout and 1, 2 for each revise pulled after it, and nothing but the hand steps kept the numbers true. The jacket names each stage's tree by its stage, and `stage open` stamps it. `decision-log.md Process: #404` |
-| `original` (the text as the run began) | -> **manuscript**. `original` is the text a stage read, the side `taken_in original` keeps; the run-start text a later stage's tree is built from is the manuscript. `decision-log.md Process: #396`, `#409`. Dispatched packets rename `ORIGINAL ROOT` to **`MANUSCRIPT ROOT`** (`Vocabulary: #40`, `Process: #453`); the `agents` lane applies that packet-key rename after backend and systems settle |
+| `original` (the text as the run began) | -> **manuscript**. `original` is the text a stage read, the side `taken_in original` keeps; the run-start text a later stage's tree is built from is the manuscript. `decision-log.md Process: #396`, `#409`. Dispatched packets use **`MANUSCRIPT ROOT`** in place of `ORIGINAL ROOT` (`Vocabulary: #40`, `Process: #453`). |
 | `language row` (a row of the language table) | -> the **language definition**, `LanguageDefinition`, read from `references/languages/<lang>.toml`. The table it was a row of became one TOML file per language. `decision-log.md Process: #275` |
 
 ## Held in reserve -- publishing's word for something we already have
@@ -605,9 +605,8 @@ check refuses a term no role uses. Adding it to tidy the numbers is writing to t
     | **a PLACE or decision closed by the fold/chief** | use **`decided`**, never `settled` (`Process: #333`) | live -- `desk.proof.state.DECIDED`, `Decided`, `decided <address>`, and `vocabulary.toml` `"copy chief"` and `original` |
 
     ! **Residual wording outside `vocabulary.toml`:** `flows/chief_copy.py` and
-    `desk/proof/chief_copy.py` docstrings (and `SKILL.md` before the `agents` lane updates it)
-    still contain historical `settled` phrasing for places; the contract is `decided` per
-    `Process: #333`.
+    `desk/proof/chief_copy.py` docstrings still contain historical `settled` phrasing for places;
+    the contract is `decided` per `Process: #333`.
 
     ! **MEASURED 2026-08-24: 94 uses across 19 shipped files, 35 more in `docs/`.** Of the
     shipped, 40 are the claim sense (`settles` 32, `needs_settles` 6, `unsettled` 2). **43 are
