@@ -35,9 +35,8 @@ AGENT_FACING = (
     *sorted(AGENTS_DIR.glob("*.md")),
 )
 
-#: Zero shipped subcommands in `COMMANDS` are dev-only; every command in
-#: `COMMANDS` must be named in `AGENT_FACING`.
-DEV_ONLY: frozenset[str] = frozenset()
+#: Commands present in `COMMANDS` before agent prose adopts them.
+DEV_ONLY: frozenset[str] = frozenset({"freeform"})
 
 #: `comment-review.py <name>` or `python <script> <name>` (quoted or unquoted;
 #: `<script>` stands for `<skill>/scripts/comment-review.py` in `compact.md`) --

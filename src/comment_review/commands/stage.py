@@ -64,6 +64,13 @@ def main() -> int:
     closing.add_argument(
         "--chief", required=True, help="the stage's copy-chief edit copy"
     )
+    closing.add_argument(
+        "--freeform-decided",
+        dest="freeform_decided",
+        default=None,
+        help="path to decided_<stage>.json"
+        " (default: <run-dir>/freeform/decided_<stage>.json)",
+    )
     for verb in (closing, cleanup_parser):
         verb.add_argument(
             "--repo",
@@ -87,9 +94,20 @@ def main() -> int:
             lines, problems = cleanup_worktrees(jacket, repo=repo)
         else:
             repo = Path(args.repo) if args.repo is not None else None
+            decided = (
+                Path(args.freeform_decided)
+                if args.freeform_decided is not None
+                else None
+            )
             lines, problems = (
                 [],
-                close_stage(jacket, args.stage, Path(args.chief), repo=repo),
+                close_stage(
+                    jacket,
+                    args.stage,
+                    Path(args.chief),
+                    repo=repo,
+                    freeform_decided=decided,
+                ),
             )
     except UnreadableInput as unread:
         return refused(unread.reasons)

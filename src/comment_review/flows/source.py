@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
+from comment_review.machine.repo import Source as FileSource
 from comment_review.machine.repo import (
-    Source,
     line_ending_of,
     read_source_checked,
     sha_of,
@@ -42,15 +42,15 @@ def _refusal_failure(refusal: str) -> ReadFailure:
     )
 
 
-def source_from_text(text: str, path: Path | None = None) -> Source | ReadFailure:
+def source_from_text(text: str, path: Path | None = None) -> FileSource | ReadFailure:
     """Identify `text` with its decided line ending, or report a decode failure."""
     ending, refusal = line_ending_of(text, path)
     if ending is None:
         return _refusal_failure(refusal or "mixed-line-endings")
-    return Source(text, sha_of(text), ending)
+    return FileSource(text, sha_of(text), ending)
 
 
-def source_of(path: Path) -> Source | ReadFailure:
+def source_of(path: Path) -> FileSource | ReadFailure:
     """Read a filesystem source or report an expected acquisition/decode failure."""
     try:
         source, refusal = read_source_checked(path)

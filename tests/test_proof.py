@@ -713,18 +713,21 @@ def test_out_refuses_dangling_symlink(tmp_path, monkeypatch, capsys):
     except OSError as exc:
         pytest.skip(f"symlinks unavailable: {exc}")
 
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        proof_command,
-        "--copy",
-        str(copy),
-        "--repo",
-        str(repo),
-        "--out",
-        str(dangling),
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "proof",
+            "--copy",
+            str(copy),
+            "--repo",
+            str(repo),
+            "--out",
+            str(dangling),
+        ],
     )
-    assert code == 2, out
-    assert "REFUSED: --out" in out
-    assert "already exists" in out
+    assert proof_command.main() == 2
+    got = capsys.readouterr()
+    assert got.out == ""
+    assert "REFUSED: --out" in got.err
+    assert "already exists" in got.err
     assert not missing.exists()

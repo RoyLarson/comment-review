@@ -16,7 +16,7 @@ The flow is `flows.fill`; this parses the console and reads and writes the copy.
 The ruling is admitted against `--repo`, or the checkout the copy's own
 `read_from` names, as `collate` admits the copy.
 
-One invocation per ruling, one flag per field, and any value may be `@path`. A
+One invocation per ruling, one flag per field, and prose flags may be `@path`. A
 value spelled `@path` is read from that file, so a clause that wraps a comment
 line or a `change` that is a whole paragraph never crosses the shell; a
 one-line clause goes inline. A false clause is one statement, not several
@@ -68,21 +68,14 @@ from comment_review.flows.fill import (
     admitted,
     build_entry,
     fill,
+    prose_claim_flags,
     withdraw,
 )
 from comment_review.flows.proof_io import load_copy, repo_root_of, save_wire
 
-#: String-valued options whose `@path` values are resolved after `parse_args`.
-_VALUE_FIELDS = (
-    "edit_copy",
-    "address",
-    "quote",
-    *CLAIM_FLAGS,
-    "reason",
-    "change",
-    "raw_text",
-    "repo",
-)
+#: Base prose-valued options whose `@path` values are resolved after `parse_args`.
+#: Claim prose flags are added per `--instruction` via `prose_claim_flags`.
+_VALUE_FIELDS = ("quote", "reason", "change", "raw_text")
 
 
 def _entry(args: argparse.Namespace) -> tuple[dict, list[str]]:
@@ -166,11 +159,12 @@ def main() -> int:
         " (default: the copy's own read_from.root)",
     )
     args = ap.parse_args()
-    why = expand_args(args, _VALUE_FIELDS)
-    if why:
-        return refused(why)
     if not args.instruction:
         ap.error("--instruction is required, and with --withdraw names what goes")
+    claim_prose = () if args.withdraw else prose_claim_flags(args.instruction)
+    why = expand_args(args, (*_VALUE_FIELDS, *claim_prose))
+    if why:
+        return refused(why)
     if args.quote is not None and not args.withdraw:
         ap.error("--quote names a ruling to withdraw; it takes --withdraw")
     # A withdraw places nothing, so a flag that only placing reads is refused

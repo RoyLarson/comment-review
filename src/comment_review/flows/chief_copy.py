@@ -24,7 +24,7 @@ from comment_review.desk.proof.disposition import CHIEF, ORIGINAL
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.move import Move, Placement
 from comment_review.desk.proof.place import Place
-from comment_review.desk.proof.source import Source
+from comment_review.desk.proof.source import Source as EvidenceSource
 from comment_review.desk.proof.state import DECIDED, State
 from comment_review.flows.bus import unclosed
 from comment_review.flows.reading_context import admit_proof
@@ -37,10 +37,10 @@ from comment_review.reading.addresser import cue_of, unflatten
 from comment_review.reading.context import Imprint
 
 
-def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
+def _dedupe_sources(items: list[EvidenceSource]) -> tuple[EvidenceSource, ...]:
     """Deduplicate sources preserving first-seen order."""
     seen: set[tuple[str, str, str]] = set()
-    out: list[Source] = []
+    out: list[EvidenceSource] = []
     for item in items:
         key = (
             str(item.get("cite", "")),
@@ -50,7 +50,10 @@ def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
         if key in seen:
             continue
         seen.add(key)
-        copy_item: Source = {"cite": item["cite"], "verbatim": item["verbatim"]}
+        copy_item: EvidenceSource = {
+            "cite": item["cite"],
+            "verbatim": item["verbatim"],
+        }
         if "ran" in item:
             copy_item["ran"] = item["ran"]
         out.append(copy_item)
@@ -62,9 +65,9 @@ def _sources_for(
     outcome: PlaceOutcome,
     *,
     allow_empty: bool = False,
-) -> tuple[Source, ...]:
+) -> tuple[EvidenceSource, ...]:
     """Collect sources from ruling, filed marks, and turn answers."""
-    collected: list[Source] = []
+    collected: list[EvidenceSource] = []
     if place.disposition is not None:
         row = DISPOSITIONS[place.disposition.name]
         collected.extend(row.sources_of(place.disposition))

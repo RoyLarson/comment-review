@@ -448,29 +448,56 @@ class TestProofTakesAnEditCopy:
         with pytest.raises(SystemExit):
             run_command(monkeypatch, capsys, proof_command, "--repo", ".", "--out", "o")
 
-    def test_a_copy_that_will_not_read_reports_and_writes_nothing(
+    def test_a_copy_with_invalid_json_or_missing_file_exits_two_on_stderr(
         self, tmp_path, monkeypatch, capsys
     ):
-        """! THE REFUSAL PATH KEEPS ITS SHAPE. `CANNOT READ` is what SKILL.md
-        tells the agent to look for, and the three load steps still fail for
-        their own reasons -- `Process: #67`."""
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        broken = tmp_path / "broken.json"
+        broken.write_text("{not json", encoding="utf-8", newline="")
+        missing = tmp_path / "missing.json"
+        for target in (broken, missing):
+            monkeypatch.setattr(
+                "sys.argv",
+                [
+                    "proof",
+                    "--copy",
+                    str(target),
+                    "--repo",
+                    str(repo),
+                    "--out",
+                    str(tmp_path / "r1"),
+                ],
+            )
+            assert proof_command.main() == 2
+            got = capsys.readouterr()
+            assert got.out == ""
+            assert "CANNOT READ" in got.err
+            assert not (tmp_path / "r1").exists()
+
+    def test_a_copy_with_invalid_schema_exits_one_on_stdout(
+        self, tmp_path, monkeypatch, capsys
+    ):
         bad = tmp_path / "copy.json"
         bad.write_text('{"role": "block-context"}', encoding="utf-8", newline="")
         repo = tmp_path / "repo"
         repo.mkdir()
-        code, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            str(bad),
-            "--repo",
-            str(repo),
-            "--out",
-            str(tmp_path / "r1"),
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "proof",
+                "--copy",
+                str(bad),
+                "--repo",
+                str(repo),
+                "--out",
+                str(tmp_path / "r1"),
+            ],
         )
-        assert code == 2
-        assert "CANNOT READ" in out
+        assert proof_command.main() == 1
+        got = capsys.readouterr()
+        assert got.err == ""
+        assert got.out
         assert not (tmp_path / "r1").exists()
 
 
@@ -767,21 +794,24 @@ class TestProofTakesAClosedProof:
         """It filters the closed proofs' places, and a copy has none: a run naming
         `--only` beside `--copy` asked for something this command cannot do,
         which is an input error rather than a refusal further down."""
-        code, out = run_command(
-            monkeypatch,
-            capsys,
-            proof_command,
-            "--copy",
-            "c.json",
-            "--repo",
-            ".",
-            "--only",
-            "m.py@b1",
-            "--out",
-            str(tmp_path / "r1"),
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "proof",
+                "--copy",
+                "c.json",
+                "--repo",
+                ".",
+                "--only",
+                "m.py@b1",
+                "--out",
+                str(tmp_path / "r1"),
+            ],
         )
-        assert code == 2, out
-        assert "--only" in out and "--jacket" in out
+        assert proof_command.main() == 2
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "--only" in got.err and "--jacket" in got.err
 
     def test_the_proof_is_exclusive_with_a_copy(self, tmp_path, monkeypatch, capsys):
         """One run has one input, and argparse states it rather than a
@@ -909,7 +939,9 @@ class TestTheCommand:
             ],
         )
         assert cmd.main() == 2
-        assert "REFUSED" in capsys.readouterr().out
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "REFUSED" in got.err
 
     def test_an_out_that_NAMES_A_FILE_prints_a_reason(
         self, tmp_path, capsys, monkeypatch
@@ -937,7 +969,9 @@ class TestTheCommand:
             ],
         )
         assert cmd.main() == 2
-        assert "is not a directory" in capsys.readouterr().out
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "is not a directory" in got.err
 
     def test_an_out_that_ALREADY_EXISTS_is_REFUSED(self, tmp_path, capsys, monkeypatch):
         """`--out` is the revise root, and this command's own `out.exists()`
@@ -964,7 +998,9 @@ class TestTheCommand:
             ],
         )
         assert cmd.main() == 2
-        assert "already exists" in capsys.readouterr().out
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "already exists" in got.err
 
 
 def test_a_file_no_reader_claims_is_unchecked(tmp_path, monkeypatch, capsys):

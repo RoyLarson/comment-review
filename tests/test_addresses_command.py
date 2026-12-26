@@ -27,18 +27,36 @@ class TestPaths:
     nothing outside the root is read.
     """
 
-    def _find(self, monkeypatch, capsys, repo, file, line="11", series="b"):
+    def _find(
+        self,
+        monkeypatch,
+        capsys,
+        repo,
+        file,
+        line="11",
+        series="b",
+        *,
+        with_stderr=False,
+    ):
         return run_command(
             monkeypatch,
             capsys,
             addresses,
             *("find", "--repo", str(repo), "--file", file),
             *("--line", line, "--series", series),
+            with_stderr=with_stderr,
         )
 
-    def _resolve(self, monkeypatch, capsys, repo, address):
+    def _resolve(self, monkeypatch, capsys, repo, address, *, with_stderr=False):
         return run_command(
-            monkeypatch, capsys, addresses, "resolve", address, "--repo", str(repo)
+            monkeypatch,
+            capsys,
+            addresses,
+            "resolve",
+            address,
+            "--repo",
+            str(repo),
+            with_stderr=with_stderr,
         )
 
     def test_a_file_in_a_subdirectory(self, monkeypatch, capsys, a_package):
@@ -72,31 +90,70 @@ class TestPaths:
     def test_a_file_outside_the_root_is_refused(
         self, monkeypatch, capsys, a_package, file
     ):
-        code, out = self._find(monkeypatch, capsys, a_package, file, "1", "c")
-        assert code == 2
-        assert "SECRET" not in out
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "addresses",
+                "find",
+                "--repo",
+                str(a_package),
+                "--file",
+                file,
+                "--line",
+                "1",
+                "--series",
+                "c",
+            ],
+        )
+        assert addresses.main() == 2
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "SECRET" not in got.err
 
     def test_an_address_outside_the_root_is_refused(
         self, monkeypatch, capsys, a_package
     ):
-        code, out = self._resolve(monkeypatch, capsys, a_package, "..:outside.py@c0")
-        assert code == 2
-        assert "SECRET" not in out
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "addresses",
+                "resolve",
+                "..:outside.py@c0",
+                "--repo",
+                str(a_package),
+            ],
+        )
+        assert addresses.main() == 2
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "SECRET" not in got.err
 
     def test_an_address_with_no_path_is_not_an_address(
         self, monkeypatch, capsys, a_package
     ):
-        code, out = self._resolve(monkeypatch, capsys, a_package, "@a1")
-        assert code == 2
-        assert "not an address" in out
+        monkeypatch.setattr(
+            "sys.argv",
+            ["addresses", "resolve", "@a1", "--repo", str(a_package)],
+        )
+        assert addresses.main() == 2
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "not an address" in got.err
 
 
 class TestResolve:
     """An address in, the lines that cover it out, read from the file now."""
 
-    def _ask(self, monkeypatch, capsys, repo, address):
+    def _ask(self, monkeypatch, capsys, repo, address, *, with_stderr=False):
         return run_command(
-            monkeypatch, capsys, addresses, "resolve", address, "--repo", str(repo)
+            monkeypatch,
+            capsys,
+            addresses,
+            "resolve",
+            address,
+            "--repo",
+            str(repo),
+            with_stderr=with_stderr,
         )
 
     def test_a_filled_place_prints_its_lines(self, monkeypatch, capsys, a_repo):
@@ -128,9 +185,14 @@ class TestResolve:
         self, monkeypatch, capsys, a_repo
     ):
         repo, name = a_repo
-        code, out = self._ask(monkeypatch, capsys, repo, name)
-        assert code == 2
-        assert "not an address" in out
+        monkeypatch.setattr(
+            "sys.argv",
+            ["addresses", "resolve", name, "--repo", str(repo)],
+        )
+        assert addresses.main() == 2
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "not an address" in got.err
 
     @pytest.mark.parametrize("query", ["M.py@b1", "m.py@B1", "M.py@B1"])
     def test_wrong_case_address_resolves_to_the_real_place(
@@ -173,9 +235,16 @@ class TestByLine:
     docstring (`a2`) and nothing beside it (`c2`) -- three places that hold no
     prose."""
 
-    def _ask(self, monkeypatch, capsys, repo, *flags):
+    def _ask(self, monkeypatch, capsys, repo, *flags, with_stderr=False):
         return run_command(
-            monkeypatch, capsys, addresses, "find", "--repo", str(repo), *flags
+            monkeypatch,
+            capsys,
+            addresses,
+            "find",
+            "--repo",
+            str(repo),
+            *flags,
+            with_stderr=with_stderr,
         )
 
     def test_an_empty_gap_answers(self, monkeypatch, capsys, a_repo):
@@ -265,10 +334,25 @@ class TestByLine:
         self, monkeypatch, capsys, a_repo
     ):
         repo, _ = a_repo
-        gone = ("--file", "gone.py", "--line", "1", "--series", "b")
-        code, out = self._ask(monkeypatch, capsys, repo, *gone)
-        assert code == 2
-        assert "gone.py" in out
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "addresses",
+                "find",
+                "--repo",
+                str(repo),
+                "--file",
+                "gone.py",
+                "--line",
+                "1",
+                "--series",
+                "b",
+            ],
+        )
+        assert addresses.main() == 2
+        got = capsys.readouterr()
+        assert got.out == ""
+        assert "gone.py" in got.err
 
     def test_a_line_that_is_neither_a_number_nor_a_sentinel_is_a_usage_error(
         self, monkeypatch, capsys, a_repo

@@ -34,6 +34,7 @@ class Command(StrEnum):
     COLLATE = auto()
     DIFF_MARK = auto()
     DISPOSITION = auto()
+    FREEFORM = auto()
     GATHER = auto()
     HUMAN = auto()
     LOST = auto()

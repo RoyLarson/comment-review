@@ -142,7 +142,7 @@ def main() -> int:
             return refused(problems)
         stages = loaded
     else:
-        ap.print_usage()
+        ap.print_usage(sys.stderr)
         return 2
     misfits = sorted(fit(stages, binder))
     for m in misfits:

@@ -18,10 +18,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from comment_review.binder.page import Page
+from comment_review.desk.collator import cite_address
 from comment_review.desk.proof.chief_copy import ChiefCopy
+from comment_review.desk.proof.freeform import FreeformDecisions, parse_freeform_at
+from comment_review.flows.on_the_page import real_path
 from comment_review.flows.page_for import page_of
 from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source
+from comment_review.machine.repo import Source as FileSource
 from comment_review.reading.addresser import cue_of, unflatten
 from comment_review.reading.comment import comment_form
 from comment_review.reading.diagnostics import ReadFailure
@@ -45,7 +48,10 @@ class UnreadableOverlay(Exception):
 
 
 def lost_sentences(
-    repo: Path, overlays: list[Path], copies: Sequence[ChiefCopy] = ()
+    repo: Path,
+    overlays: list[Path],
+    copies: Sequence[ChiefCopy] = (),
+    freeform_decisions: Sequence[FreeformDecisions] = (),
 ) -> list[tuple[str, str]]:
     """Each removed sentence found neither at its own cue nor where a move sent it.
 
@@ -54,6 +60,8 @@ def lost_sentences(
         overlays: directories holding draft pages at their repo paths. Any file
             not matching a real file inside `repo` raises `UnreadableOverlay`.
         copies: the run's closed post-fold `ChiefCopy`s, read for their moves.
+        freeform_decisions: closed `FreeformDecisions` records, read for
+            `moved_to` relocations out of freeform files.
 
     Returns:
         `(path, sentence)` pairs in path order, each sentence normalized.
@@ -75,14 +83,14 @@ def lost_sentences(
     if bad_overlay:
         raise UnreadableOverlay(bad_overlay)
 
-    sources: dict[tuple[str, Path], tuple[Source, str] | None] = {}
+    sources: dict[tuple[str, Path], tuple[FileSource, str] | None] = {}
     pages: dict[tuple[str, Path], Page | None] = {}
     cue_maps: dict[tuple[str, Path], dict[str, Paragraph]] = {}
     cue_raw: dict[tuple[str, Path, str], str] = {}
     cue_prose: dict[tuple[str, Path, str], str] = {}
     file_prose: dict[tuple[str, Path], str] = {}
 
-    def get_source(rel: str, path: Path) -> tuple[Source, str] | None:
+    def get_source(rel: str, path: Path) -> tuple[FileSource, str] | None:
         key = (rel, path)
         if key not in sources:
             got = _source(path)
@@ -147,16 +155,34 @@ def lost_sentences(
             )
         return sentence in cue_prose[key]
 
+    dest_paths: dict[str, Path | None] = {}
+
+    def destination_path(dest_rel: str) -> Path | None:
+        if dest_rel not in dest_paths:
+            path = written.get(dest_rel)
+            if path is None:
+                candidate = (repo_resolved / dest_rel).resolve()
+                path = (
+                    candidate
+                    if candidate.is_relative_to(repo_resolved) and candidate.is_file()
+                    else None
+                )
+            dest_paths[dest_rel] = path
+        return dest_paths[dest_rel]
+
     def destination_holds(dest_rel: str, dest_cue: str, sentence: str) -> bool:
-        path = written.get(dest_rel)
+        path = destination_path(dest_rel)
         if path is None:
-            candidate = (repo_resolved / dest_rel).resolve()
-            if not candidate.is_relative_to(repo_resolved) or not candidate.is_file():
-                return False
-            path = candidate
-        return holds_at_cue(dest_rel, path, dest_cue, sentence)
+            return False
+        if dest_cue:
+            return holds_at_cue(dest_rel, path, dest_cue, sentence)
+        return holds_in_file(dest_rel, path, sentence)
 
     moves = _moves(copies)
+    known_paths = sorted(
+        {*written, *(sheet.path for copy in copies for sheet in copy.sheets)}
+    )
+    freeform_moves = _freeform_moves(freeform_decisions, known_paths)
 
     def survives_move(origin_rel: str, origin_cue: str, sentence: str) -> bool:
         stack = [(origin_rel, origin_cue)]
@@ -172,6 +198,25 @@ def lost_sentences(
                 if nxt not in visited:
                     visited.add(nxt)
                     stack.append(nxt)
+        return False
+
+    def survives_freeform_move(origin_rel: str, sentence: str) -> bool:
+        stack = [origin_rel]
+        visited = {origin_rel}
+        while stack:
+            cur_rel = stack.pop()
+            for dest_rel, dest_cue in freeform_moves.get(cur_rel, ()):
+                if dest_cue:
+                    if destination_holds(dest_rel, dest_cue, sentence):
+                        return True
+                    if survives_move(dest_rel, dest_cue, sentence):
+                        return True
+                else:
+                    if destination_holds(dest_rel, "", sentence):
+                        return True
+                    if dest_rel not in visited:
+                        visited.add(dest_rel)
+                        stack.append(dest_rel)
         return False
 
     lost: list[tuple[str, str]] = []
@@ -210,8 +255,11 @@ def lost_sentences(
                 else freeform_paragraphs(rel, before_held[0].text)
             )
             for sentence in prose_sentences(before_paragraphs):
-                if not holds_in_file(rel, after_path, sentence):
-                    lost.append((rel, sentence))
+                if holds_in_file(rel, after_path, sentence):
+                    continue
+                if before_page is None and survives_freeform_move(rel, sentence):
+                    continue
+                lost.append((rel, sentence))
     return list(dict.fromkeys(lost))
 
 
@@ -244,7 +292,31 @@ def _moves(
     return out
 
 
-def _source(path: Path) -> Source | None:
+def _freeform_moves(
+    decisions_list: Sequence[FreeformDecisions], known_paths: Sequence[str]
+) -> dict[str, list[tuple[str, str]]]:
+    """Freeform `moved_to` relocations keyed by origin path to `(dest_rel, cue)`."""
+    known_list = list(known_paths)
+    out: dict[str, list[tuple[str, str]]] = {}
+    for record in decisions_list:
+        for decision in record.decisions:
+            dest = decision.moved_to
+            if not dest:
+                continue
+            parsed_line = parse_freeform_at(dest)
+            if parsed_line is not None:
+                out.setdefault(decision.path, []).append((parsed_line[0], ""))
+                continue
+            addr = cite_address(dest)
+            if addr is not None:
+                real = real_path(addr[0], known_list)
+                out.setdefault(decision.path, []).append((real, addr[1]))
+                continue
+            out.setdefault(decision.path, []).append((dest, ""))
+    return out
+
+
+def _source(path: Path) -> FileSource | None:
     """The file's source, or None when it does not read as text."""
     got = source_of(path)
     return None if isinstance(got, ReadFailure) else got

@@ -15,11 +15,12 @@ file`. It is an input to the author's ruling, so it exits 0 whatever it lists.
 """
 
 import argparse
+import sys
 from pathlib import Path
 
 from comment_review.commands import report
 from comment_review.flows.lost import UnreadableOverlay, lost_sentences
-from comment_review.flows.stage import UnreadableInput, closed_copies
+from comment_review.flows.stage import UnreadableInput, closed_run_records
 
 
 def main() -> int:
@@ -44,10 +45,10 @@ def main() -> int:
     overlays = [Path(raw) for raw in args.overlays]
     for overlay in overlays:
         if not overlay.is_dir():
-            print(f"CANNOT READ {overlay}: not a directory")
+            print(f"CANNOT READ {overlay}: not a directory", file=sys.stderr)
             return 2
     try:
-        closed, problems = closed_copies(Path(args.jacket))
+        closed, freeform_decisions, problems = closed_run_records(Path(args.jacket))
     except UnreadableInput as unread:
         return report.refused(unread.reasons)
     if problems:
@@ -56,7 +57,12 @@ def main() -> int:
         return 1
     copies = [copy for _, copy in closed]
     try:
-        lost = lost_sentences(Path(args.repo), overlays, copies)
+        lost = lost_sentences(
+            Path(args.repo),
+            overlays,
+            copies,
+            freeform_decisions=freeform_decisions,
+        )
     except UnreadableOverlay as bad:
         return report.refused(bad.reasons)
     for rel, sentence in lost:

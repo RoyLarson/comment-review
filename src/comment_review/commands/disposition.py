@@ -49,8 +49,8 @@ from comment_review.flows.proof_io import (
     save_proof,
 )
 
-#: String-valued options whose `@path` values are resolved after `parse_args`.
-_VALUE_FIELDS = ("address", "to", "side", "prose", "reason", "repo")
+#: Prose-valued options whose `@path` values are resolved after `parse_args`.
+_VALUE_FIELDS = ("prose", "reason")
 
 
 def _build_parser() -> argparse.ArgumentParser:

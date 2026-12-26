@@ -44,17 +44,8 @@ from comment_review.flows.diff_mark import (
 )
 from comment_review.flows.proof_io import load_batch
 
-#: String-valued options whose `@path` values are resolved after `parse_args`.
-_VALUE_FIELDS = (
-    "sent",
-    "answers",
-    "address",
-    "to",
-    *CLAIM_FLAGS,
-    "reason",
-    "change",
-    "repo",
-)
+#: Prose-valued options whose `@path` values are resolved after `parse_args`.
+_VALUE_FIELDS = ("attempted", "settles", "reason", "change")
 
 
 def _print_lines(lines: list[str]) -> int:

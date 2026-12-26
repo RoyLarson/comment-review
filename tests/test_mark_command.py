@@ -622,6 +622,87 @@ def test_mark_is_in_COMMANDS():
     assert "mark" in COMMANDS
 
 
+def test_mark_value_fields_exclude_non_prose_flags():
+    for name in ("edit_copy", "address", "shape", "to", "repo"):
+        assert name not in command._VALUE_FIELDS
+
+
+def test_mark_expands_to_at_path_on_patch_but_not_on_move(
+    tmp_path, monkeypatch, capsys
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    src = repo / "m.py"
+    src.write_text("x = 1\n# old note\ny = 2\n", encoding="utf-8")
+    binder = a_binder_over({"m.py@b1": "# old note"})
+    copy_path = tmp_path / "copy.json"
+    save_json = json.dumps(seed(binder, "block-context"))
+    copy_path.write_text(save_json, encoding="utf-8")
+
+    to_file = tmp_path / "to.txt"
+    to_file.write_text("new note\n", encoding="utf-8")
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        command,
+        "--edit-copy",
+        str(copy_path),
+        "--repo",
+        str(repo),
+        "--address",
+        "m.py@b1",
+        "--instruction",
+        "patch",
+        "--from",
+        "old note",
+        "--to",
+        f"@{to_file}",
+        "--reason",
+        "reword",
+        "--cite",
+        "m.py:2",
+    )
+    assert code == command.OK, out
+    slot = json.loads(copy_path.read_text(encoding="utf-8"))["sheets"][0]["marks"][0]
+    assert slot["claim"]["to"] == "new note"
+
+    # On `move`, `--to` is a destination locator and must NOT expand `@path`.
+    move_copy = tmp_path / "move_copy.json"
+    move_copy.write_text(save_json, encoding="utf-8")
+    missing_dest = tmp_path / "no-such-dest.txt"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "mark",
+            "--edit-copy",
+            str(move_copy),
+            "--repo",
+            str(repo),
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "move",
+            "--from",
+            "# old note",
+            "--to",
+            f"@{missing_dest}",
+            "--change",
+            "# old note",
+            "--raw-text",
+            "# old note",
+            "--reason",
+            "relocate",
+            "--cite",
+            "m.py:2",
+        ],
+    )
+    code = command.main()
+    got = capsys.readouterr()
+    assert code == command.BROKEN, (got.out, got.err)
+    assert got.err == ""
+    assert repr(f"@{missing_dest}") in got.out
+
+
 def test_mark_without_repo_resolves_cite_from_copy_read_from(
     tmp_path, monkeypatch, capsys
 ):

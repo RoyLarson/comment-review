@@ -22,7 +22,8 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.flows.page_for import page_of
 from comment_review.flows.reading_context import admit_proof, context_for
 from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source, can_escape
+from comment_review.machine.repo import Source as FileSource
+from comment_review.machine.repo import can_escape
 from comment_review.reading.addresser import (
     SEPARATOR,
     address_for,
@@ -40,7 +41,7 @@ from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, Read
 class HeldPage:
     """One acquired snapshot and its retained read outcome."""
 
-    source: Source | ReadFailure | None
+    source: FileSource | ReadFailure | None
     result: Page | ReadFailure
     _texts_by_cue: Mapping[str, str] = field(init=False, repr=False, compare=False)
     _lines_by_cue: Mapping[str, int] = field(init=False, repr=False, compare=False)
@@ -158,7 +159,7 @@ def page_named(
     cache: PageCache,
     *,
     imprints: Mapping[str, Imprint] | None = None,
-    source: Source | None = None,
+    source: FileSource | None = None,
 ) -> tuple[str, Page | ReadFailure]:
     """Return a real path and its page or retained expected failure.
 
@@ -209,7 +210,7 @@ def held_at(
     cache: PageCache,
     *,
     imprints: Mapping[str, Imprint] | None = None,
-    source: Source | None = None,
+    source: FileSource | None = None,
 ) -> Held | ReadFailure:
     """Return text and anchor at an address, or an explicit read failure.
 

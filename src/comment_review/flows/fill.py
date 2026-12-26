@@ -123,6 +123,18 @@ CLAIM_FLAGS: tuple[str, ...] = tuple(
 )
 
 
+def prose_claim_flags(instruction: str | None) -> tuple[str, ...]:
+    """Return prose claim flags for `instruction`, excluding locators and `shape`."""
+    if not instruction or instruction not in INSTRUCTIONS:
+        return ()
+    spec = mark_type(Instruction(instruction))
+    return tuple(
+        key
+        for key in spec.claim_all
+        if key != spec.names_destination and key != "shape"
+    )
+
+
 def build_entry(
     address: str,
     instruction: str,

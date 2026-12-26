@@ -210,7 +210,9 @@ def _exit(repo, jacket, *overlays) -> int:
 def test_an_overlay_that_is_not_a_directory_is_refused(tmp_path, capsys):
     repo = _repo(tmp_path, {"mod.py": MODULE})
     assert _exit(repo, _jacket(tmp_path, None), tmp_path / "absent") == 2
-    assert "not a directory" in capsys.readouterr().out
+    got = capsys.readouterr()
+    assert got.out == ""
+    assert "not a directory" in got.err
 
 
 def test_a_jacket_with_an_open_stage_is_refused(tmp_path, capsys):
@@ -656,3 +658,133 @@ def test_transitive_two_stage_move_saves_at_final_destination_cue(tmp_path, caps
         "a.py\tChained note.",
         "1 sentences in no file",
     ]
+
+
+def _jacket_with_freeform_decisions(tmp_path, proof, decisions_path):
+    """A one-stage closed jacket carrying both `proof` and `decisions_path`."""
+    jacket = tmp_path / "run" / "jacket.json"
+    jacket.parent.mkdir(exist_ok=True)
+    closed = Closed(
+        stored_path(proof, jacket),
+        sha256_hex(proof.read_bytes()),
+        freeform_decided=stored_path(decisions_path, jacket),
+        freeform_decided_sha256=sha256_hex(decisions_path.read_bytes()),
+    )
+    entry = StageEntry("root", "binder.json", (), closed)
+    save_jacket(jacket, Jacket("0" * 40, ("a.js", "b.js"), TOPOLOGY, {"4a": entry}))
+    return jacket
+
+
+def test_freeform_moved_to_another_freeform_file_survives_only_at_destination(
+    tmp_path, capsys
+):
+    from comment_review.desk.proof.freeform import (
+        DecidedFreeformFinding,
+        FreeformDecisions,
+    )
+
+    a_before = "// Relocated note.\nconst a = 1;\n"
+    b_before = "// Existing note.\nconst b = 2;\n"
+    c_before = "// Relocated note.\nconst c = 3;\n"
+    repo = _repo(tmp_path, {"a.js": a_before, "b.js": b_before, "c.js": c_before})
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    proof = tmp_path / "empty.json"
+    save_json(proof, empty.serialize())
+    decisions = FreeformDecisions(
+        stage="4a",
+        decisions=(
+            DecidedFreeformFinding(
+                at="a.js:1",
+                path="a.js",
+                instruction="patch",
+                roles=(CHIEF,),
+                reason="moved to b.js",
+                moved_to="b.js:1",
+            ),
+        ),
+    )
+    dec_path = tmp_path / "decided_4a.json"
+    save_json(dec_path, decisions.serialize())
+    jacket = _jacket_with_freeform_decisions(tmp_path, proof, dec_path)
+
+    kept = _draft(tmp_path / "kept", "a.js", "const a = 1;\n")
+    _draft(kept, "b.js", b_before + "// Relocated note.\n")
+    assert _lost(capsys, repo, "--jacket", jacket, kept) == ["0 sentences in no file"]
+
+    # Sentence in unrelated c.js does not save it when moved_to names b.js
+    missing = _draft(tmp_path / "missing", "a.js", "const a = 1;\n")
+    assert _lost(capsys, repo, "--jacket", jacket, missing) == [
+        "a.js\tRelocated note.",
+        "1 sentences in no file",
+    ]
+
+
+def test_freeform_moved_to_reader_cue_survives_only_at_named_cue(tmp_path, capsys):
+    from comment_review.desk.proof.freeform import (
+        DecidedFreeformFinding,
+        FreeformDecisions,
+    )
+
+    a_before = "// Cross-file note.\nconst a = 1;\n"
+    m_before = "def f():\n    x = 1\n    y = 2\n    return x + y\n"
+    repo = _repo(tmp_path, {"a.js": a_before, "m.py": m_before})
+    page = _page(repo, "m.py")
+    target = next(
+        p
+        for p in page.paragraphs
+        if p.anchor.strip() == "x = 1" and p.address.rsplit("@", 1)[-1].startswith("b")
+    )
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    proof = tmp_path / "empty.json"
+    save_json(proof, empty.serialize())
+    decisions = FreeformDecisions(
+        stage="4a",
+        decisions=(
+            DecidedFreeformFinding(
+                at="a.js:1",
+                path="a.js",
+                instruction="patch",
+                roles=(CHIEF,),
+                reason="moved to python cue",
+                moved_to=target.address,
+            ),
+        ),
+    )
+    dec_path = tmp_path / "decided_4a.json"
+    save_json(dec_path, decisions.serialize())
+    jacket = _jacket_with_freeform_decisions(tmp_path, proof, dec_path)
+
+    right = _draft(tmp_path / "right", "a.js", "const a = 1;\n")
+    _draft(
+        right,
+        "m.py",
+        "def f():\n    # Cross-file note.\n    x = 1\n    y = 2\n    return x + y\n",
+    )
+    assert _lost(capsys, repo, "--jacket", jacket, right) == ["0 sentences in no file"]
+
+    wrong = _draft(tmp_path / "wrong", "a.js", "const a = 1;\n")
+    _draft(
+        wrong,
+        "m.py",
+        "def f():\n    x = 1\n    # Cross-file note.\n    y = 2\n    return x + y\n",
+    )
+    assert _lost(capsys, repo, "--jacket", jacket, wrong) == [
+        "a.js\tCross-file note.",
+        "1 sentences in no file",
+    ]
+
+
+def test_tampered_freeform_decisions_are_refused_by_lost(tmp_path, capsys):
+    from comment_review.desk.proof.freeform import FreeformDecisions
+
+    repo = _repo(tmp_path, {"a.js": "// Note.\nconst a = 1;\n"})
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    proof = tmp_path / "empty.json"
+    save_json(proof, empty.serialize())
+    dec_path = tmp_path / "decided_4a.json"
+    save_json(dec_path, FreeformDecisions(stage="4a", decisions=()).serialize())
+    jacket = _jacket_with_freeform_decisions(tmp_path, proof, dec_path)
+    dec_path.write_bytes(dec_path.read_bytes() + b"\n")
+    drafts = _draft(tmp_path / "drafts", "a.js", "const a = 1;\n")
+    assert _exit(repo, jacket, drafts) == 1
+    assert "changed since it closed" in capsys.readouterr().out

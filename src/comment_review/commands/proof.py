@@ -18,6 +18,7 @@ publishes `<out>/{pages,views,imprimatur.json}` through `flows.set_proof`.
 """
 
 import argparse
+import sys
 from pathlib import Path
 
 from comment_review.commands import report
@@ -72,14 +73,15 @@ def main() -> int:
     if args.only and not args.jacket:
         print(
             "REFUSED: --only names places of the closed copy-chief edit copies,"
-            " so it needs --jacket"
+            " so it needs --jacket",
+            file=sys.stderr,
         )
         return 2
     if args.jacket:
         repo = Path(args.repo).resolve() if args.repo else Path(".").resolve()
         out, why = revise.validate_revise_out(Path(args.out), repo)
         if out is None:
-            print(f"REFUSED: --out {why}")
+            print(f"REFUSED: --out {why}", file=sys.stderr)
             return 2
         try:
             lines, problems = replay(
@@ -98,16 +100,20 @@ def main() -> int:
     if args.repo:
         out, why = revise.validate_revise_out(Path(args.out), Path(args.repo).resolve())
         if out is None:
-            print(f"REFUSED: --out {why}")
+            print(f"REFUSED: --out {why}", file=sys.stderr)
             return 2
     loaded, problems = load_copy(Path(args.copy))
     if problems:
         for line in problems:
-            print(f"CANNOT READ THE COPY: {line} -- nothing written")
+            print(f"CANNOT READ THE COPY: {line} -- nothing written", file=sys.stderr)
         return 2
     copy, problems = parse_copy(args.copy, loaded)
+    if copy is None:
+        for line in problems:
+            print(f"REFUSED: {line} -- nothing written")
+        return 1
     copy_path = Path(args.copy)
-    stage_name = copy.stage if copy is not None else ""
+    stage_name = copy.stage
     explicit_repo = Path(args.repo) if args.repo else None
     discovered_stage_root, manuscript_root, ancestor_documented = discover_run_roots(
         copy_path,
@@ -121,13 +127,11 @@ def main() -> int:
     )
     out, why = revise.validate_revise_out(Path(args.out), repo)
     if out is None:
-        print(f"REFUSED: --out {why}")
+        print(f"REFUSED: --out {why}", file=sys.stderr)
         return 2
     try:
-        transcription = (
-            transcribe.transcribe_copy(copy, repo) if copy is not None else None
-        )
-        held = transcription.docket if transcription is not None else None
+        transcription = transcribe.transcribe_copy(copy, repo)
+        held = transcription.docket
     except transcribe.CannotAdmit as unread:
         return report.refused(list(unread.reasons))
     except transcribe.CannotTranscribe as refused:
@@ -135,10 +139,6 @@ def main() -> int:
         for line in refused.reasons:
             print(line)
         return 1
-    if held is None:
-        for line in problems:
-            print(f"CANNOT READ THE COPY: {line} -- nothing written")
-        return 2
 
     try:
         result = set_proof.publish_docket(

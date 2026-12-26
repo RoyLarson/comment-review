@@ -38,14 +38,16 @@ their jacket entries, and opens the target stage again.
 import json
 import shutil
 import tempfile
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
-from comment_review import exceptions
+from comment_review import constants, exceptions
+from comment_review.desk.collator import Cache, CueLookup
 from comment_review.desk.proof.chief_copy import ChiefCopy, PlaceOutcome
+from comment_review.desk.proof.freeform import FreeformDecisions
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
@@ -60,12 +62,21 @@ from comment_review.flows.fan_out import (
     received_binder_of,
     write_dealt,
 )
+from comment_review.flows.freeform import (
+    _cue_lookup_for,
+    decode_freeform_decisions,
+    load_freeform_report,
+    validate_stage_freeform_decisions,
+    validate_stage_freeform_report,
+)
 from comment_review.flows.gather import (
     admitted_files_in_scope,
     gather,
     not_gathered,
 )
 from comment_review.flows.jacket import (
+    FREEFORM_DIR,
+    FREEFORM_DRAFTS,
     JACKET_FILE,
     MANUSCRIPT,
     MANUSCRIPT_DELETED,
@@ -112,11 +123,22 @@ from comment_review.reading.series import ADDRESSED, Series
 #: Where the run's baseline binder sits, under the run dir.
 ORIGINAL_BINDER = "original_binder.json"
 
-#: Where the freeform drafts a stage tree takes last sit, under the run dir.
-FREEFORM_DRAFTS = ("freeform", "draft")
+#: Where per-stage freeform draft snapshots sit, under the run dir.
+FREEFORM_SNAPSHOTS = (FREEFORM_DIR, "snapshots")
 
 #: Where a stage's copies are written, under the run dir.
 COPIES = "copies"
+
+
+def freeform_decided_path(run_dir: Path, stage_name: str) -> Path:
+    """Default path for stage `stage_name`'s `decided_<stage>.json` file."""
+    return run_dir / FREEFORM_DIR / f"decided_{stage_name}.json"
+
+
+def freeform_snapshot_dir(run_dir: Path, stage_name: str) -> Path:
+    """Directory holding stage `stage_name`'s sealed freeform draft snapshot."""
+    return run_dir.joinpath(*FREEFORM_SNAPSHOTS, stage_name)
+
 
 # Bound to names for Python 3.11 syntax stability.
 DEAL_REFUSALS = (OverlappingShards, UncoveredPage, IncompatibleBinder)
@@ -224,7 +246,7 @@ def _open(
     if name in jacket.stages:
         raise _Refused([f"stage {name!r} has already opened"])
     chain = _chain(rows, stage)
-    prior_copies = _load_closed(
+    loaded = _load_closed_records(
         jacket_file,
         jacket,
         [one.name for one in chain],
@@ -233,6 +255,8 @@ def _open(
             " closed -- close each earlier stage first"
         ),
     )
+    prior_copies = loaded.copies
+    prev_snapshot = loaded.last_snapshot
     run_dir = jacket_file.parent.resolve()
     if not (run_dir / MANUSCRIPT).exists():
         _, problems = snapshot_manuscript(repo, jacket.scope, run_dir, jacket.ref)
@@ -254,11 +278,18 @@ def _open(
         raise _Refused([why])
     views_dir = run_dir / f"views{name}"
     try:
-        result = replay_chain(root, run_dir, jacket, jacket_file, repo, prior_copies)
+        result = replay_chain(
+            root,
+            run_dir,
+            jacket,
+            jacket_file,
+            repo,
+            prior_copies,
+            freeform_snapshot=prev_snapshot,
+        )
         with _setting(views_dir):
             set_proof.publish_views(views_dir, repo, result.views)
         with _setting(root):
-            _overlay(run_dir.joinpath(*FREEFORM_DRAFTS), root)
             _persist_unseen(repo, run_dir, result.known, result.newly_seen)
         return _gather_and_seed(
             jacket_file,
@@ -275,37 +306,122 @@ def _open(
         raise
 
 
+class _LoadedClosed(NamedTuple):
+    """Verified closed records loaded in one pass over a stage sequence."""
+
+    copies: list[tuple[str, ChiefCopy]]
+    decisions: list[FreeformDecisions]
+    last_snapshot: dict[str, bytes]
+
+
+def _read_sealed_bytes(name: str, label: str, path: Path, expected_sha: str) -> bytes:
+    """Read `path` and verify its hex sha256 against `expected_sha`."""
+    try:
+        raw = path.read_bytes()
+    except OSError as err:
+        raise UnreadableInput([f"stage {name!r}'s {label} {path}: {err}"]) from err
+    if sha256_hex(raw) != expected_sha:
+        raise _Refused([f"stage {name!r}'s {label} {path} changed since it closed"])
+    return raw
+
+
+def _load_closed_freeform_decisions(
+    jacket_file: Path, name: str, closed: Closed
+) -> FreeformDecisions | None:
+    """Load and verify stage `name`'s sealed `FreeformDecisions`, if present."""
+    if closed.freeform_decided is None or closed.freeform_decided_sha256 is None:
+        return None
+    path = resolved_path(closed.freeform_decided, jacket_file)
+    raw = _read_sealed_bytes(
+        name, "closed freeform decisions", path, closed.freeform_decided_sha256
+    )
+    decisions, broken, unreadable = decode_freeform_decisions(path, raw)
+    if unreadable:
+        raise UnreadableInput(unreadable)
+    if broken or decisions is None:
+        raise _Refused(broken)
+    if decisions.stage != name:
+        raise _Refused(
+            [
+                f"stage {name!r}'s closed freeform decisions {path} records stage"
+                f" {decisions.stage!r}"
+            ]
+        )
+    return decisions
+
+
+def _load_freeform_snapshot(
+    run_dir: Path, name: str, closed: Closed
+) -> dict[str, bytes]:
+    """Load and verify every file sealed in stage `name`'s `freeform_snapshot`."""
+    if not closed.freeform_snapshot:
+        return {}
+    snap_dir = freeform_snapshot_dir(run_dir, name).resolve()
+    loaded: dict[str, bytes] = {}
+    for rel, digest in sorted(closed.freeform_snapshot.items()):
+        path = (snap_dir / rel).resolve()
+        if not path.is_relative_to(snap_dir):
+            raise _Refused(
+                [f"stage {name!r}'s freeform snapshot path {rel!r} escapes {snap_dir}"]
+            )
+        loaded[rel] = _read_sealed_bytes(name, "freeform snapshot", path, digest)
+    return loaded
+
+
+def _prev_freeform_snapshot(
+    run_dir: Path, jacket: Jacket, chain: list[Stage]
+) -> dict[str, bytes]:
+    """Verified freeform snapshot bytes from the immediate predecessor stage."""
+    if not chain:
+        return {}
+    prev_name = chain[-1].name
+    prev_closed = _closed(jacket, prev_name)
+    if prev_closed is None:
+        return {}
+    return _load_freeform_snapshot(run_dir, prev_name, prev_closed)
+
+
+def _load_closed_records(
+    jacket_file: Path,
+    jacket: Jacket,
+    names: list[str],
+    waiting_message: Callable[[list[str]], str],
+) -> _LoadedClosed:
+    """Load closed `ChiefCopy`s, `FreeformDecisions`, and last snapshot in one pass."""
+    run_dir = jacket_file.parent.resolve()
+    closed = {one: _closed(jacket, one) for one in names}
+    waiting = [one for one, entry in closed.items() if entry is None]
+    if waiting:
+        raise _Refused([waiting_message(waiting)])
+    copies: list[tuple[str, ChiefCopy]] = []
+    decisions_out: list[FreeformDecisions] = []
+    last_snapshot: dict[str, bytes] = {}
+    for one, entry in closed.items():
+        if entry is None:
+            continue
+        copy = _closed_copy(jacket_file, one, entry)
+        decisions = _load_closed_freeform_decisions(jacket_file, one, entry)
+        if decisions is not None:
+            decisions_out.append(decisions)
+        last_snapshot = _load_freeform_snapshot(run_dir, one, entry)
+        copies.append((one, copy))
+    return _LoadedClosed(copies, decisions_out, last_snapshot)
+
+
 def _load_closed(
     jacket_file: Path,
     jacket: Jacket,
     names: list[str],
     waiting_message: Callable[[list[str]], str],
 ) -> list[tuple[str, ChiefCopy]]:
-    """Load each stage's closed post-fold `ChiefCopy` in `names` order."""
-    closed = {one: _closed(jacket, one) for one in names}
-    waiting = [one for one, entry in closed.items() if entry is None]
-    if waiting:
-        raise _Refused([waiting_message(waiting)])
-    return [
-        (one, _closed_copy(jacket_file, one, entry))
-        for one, entry in closed.items()
-        if entry is not None
-    ]
+    """Load each stage's closed post-fold `ChiefCopy` and verify freeform seals."""
+    return _load_closed_records(jacket_file, jacket, names, waiting_message).copies
 
 
 def _closed_copy(jacket_file: Path, name: str, closed: Closed) -> ChiefCopy:
     """Stage `name`'s closed post-fold `ChiefCopy`, refused if bytes changed."""
     path = resolved_path(closed.chief, jacket_file)
-    try:
-        raw = path.read_bytes()
-    except OSError as err:
-        raise UnreadableInput(
-            [f"stage {name!r}'s closed chief copy {path}: {err}"]
-        ) from err
-    if sha256_hex(raw) != closed.sha256:
-        raise _Refused(
-            [f"stage {name!r}'s closed chief copy {path} changed since it closed"]
-        )
+    raw = _read_sealed_bytes(name, "closed chief copy", path, closed.sha256)
     copy, problems = decode_chief_copy(path, raw)
     if copy is None:
         raise UnreadableInput(problems)
@@ -521,6 +637,17 @@ def _refusal_lines(stage: str, refusals: list[Refusal]) -> list[str]:
     ]
 
 
+def _overlay_bytes(files: Mapping[str, bytes], root: Path) -> None:
+    """Write every verified `(rel, bytes)` entry onto `root`."""
+    root_resolved = root.resolve()
+    for rel, raw in sorted(files.items()):
+        target = (root_resolved / rel).resolve()
+        if not target.is_relative_to(root_resolved):
+            raise _Refused([f"freeform snapshot path {rel!r} escapes {root}"])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+
+
 def _overlay(source: Path, root: Path) -> None:
     """Copy every file under `source` to the same relative path under `root`."""
     if not source.is_dir():
@@ -690,6 +817,7 @@ def replay_chain(
     copies: list[tuple[str, ChiefCopy]],
     *,
     accepted: dict[str, tuple[str, ...]] | None = None,
+    freeform_snapshot: Mapping[str, bytes] | None = None,
 ) -> ChainResult:
     """Replay `copies` over the manuscript in `tree`, accumulating cues and views."""
     written: dict[str, set[str]] = {}
@@ -700,6 +828,8 @@ def replay_chain(
     plain_copies = [copy for _, copy in copies]
     with _setting(tree):
         _start(tree, run_dir)
+        if freeform_snapshot:
+            _overlay_bytes(freeform_snapshot, tree)
         known = _verify_checkout_unchanged(
             repo,
             run_dir,
@@ -792,6 +922,39 @@ def reopen_stage(
         return [], refused.reasons
 
 
+def _prune_empty_dirs(start: Path, stop: Path) -> None:
+    """Remove empty directories from `start` upward, stopping before `stop`."""
+    cur = start
+    while cur != stop and cur.is_relative_to(stop):
+        try:
+            cur.rmdir()
+        except OSError:
+            return
+        cur = cur.parent
+
+
+def _rollback_freeform_drafts(
+    run_dir: Path,
+    prev_snapshot: Mapping[str, bytes],
+    known_freeform: set[str],
+    left: list[str],
+) -> None:
+    """Restore `freeform/draft/` for tracked freeform paths to `prev_snapshot`."""
+    draft_dir = run_dir.joinpath(*FREEFORM_DRAFTS)
+    for rel, raw in sorted(prev_snapshot.items()):
+        target = draft_dir / rel
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        except OSError as err:
+            left.append(f"{target} ({err})")
+    for rel in sorted(known_freeform - set(prev_snapshot)):
+        target = draft_dir / rel
+        if target.exists() or target.is_symlink():
+            _remove_path(target, left)
+            _prune_empty_dirs(target.parent, draft_dir)
+
+
 def _discard(jacket_file: Path, name: str, repo: Path) -> None:
     """Remove stage `name` and every downstream stage in reverse topology order."""
     jacket, rows, _stage = _rows(jacket_file, name)
@@ -803,6 +966,15 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
     cleared_names = {row.name for row in downstream}
     left: list[str] = []
 
+    prev_snapshot = _prev_freeform_snapshot(run_dir, jacket, _chain(rows, _stage))
+
+    known_freeform: set[str] = set()
+    original_path = run_dir / ORIGINAL_BINDER
+    if original_path.is_file():
+        orig_binder, _ = load_binder(original_path)
+        if orig_binder is not None:
+            known_freeform.update(orig_binder.freeform)
+
     for row in downstream:
         k = row.name
         if _chain(rows, row):
@@ -810,29 +982,48 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
             git_worktree_remove(repo, root)
             if root.exists() or root.is_symlink():
                 left.append(str(root))
-        for directory in (run_dir / f"views{k}", run_dir / f"proof_{k}"):
+        for directory in (
+            run_dir / f"views{k}",
+            run_dir / f"proof_{k}",
+            freeform_snapshot_dir(run_dir, k),
+        ):
             _remove_path(directory, left)
+        _remove_path(freeform_decided_path(run_dir, k), left)
         entry = jacket.stages.get(k)
         if entry is not None:
+            binder_path = resolved_path(entry.binder, jacket_file)
+            if binder_path.is_file():
+                stage_binder, _ = load_binder(binder_path)
+                if stage_binder is not None:
+                    known_freeform.update(stage_binder.freeform)
             for stored in entry.dispatched:
                 copy = resolved_path(stored, jacket_file)
                 _remove_path(copy, left)
                 _remove_path(received_binder_of(copy), left)
-                _remove_path(run_dir / "freeform" / copy.stem, left)
-            _remove_path(resolved_path(entry.binder, jacket_file), left)
+                _remove_path(run_dir / FREEFORM_DIR / copy.stem, left)
+            _remove_path(binder_path, left)
             if entry.closed is not None:
+                known_freeform.update(entry.closed.freeform_snapshot)
                 chief_path = resolved_path(entry.closed.chief, jacket_file)
                 if chief_path.is_relative_to(run_dir):
                     _remove_path(chief_path, left)
+                if entry.closed.freeform_decided is not None:
+                    decided_path = resolved_path(
+                        entry.closed.freeform_decided, jacket_file
+                    )
+                    if decided_path.is_relative_to(run_dir):
+                        _remove_path(decided_path, left)
         for fixed in (run_dir / f"binder{k}.json", run_dir / f"{k}_chief.json"):
             _remove_path(fixed, left)
         for pattern in (f"{k}_batch*", f"{k}_proof*", f"{k}_ruling*"):
             for matched in sorted(run_dir.glob(pattern)):
                 _remove_path(matched, left)
-        freeform_dir = run_dir / "freeform"
+        freeform_dir = run_dir / FREEFORM_DIR
         if freeform_dir.is_dir():
             for matched in sorted(freeform_dir.glob(f"{k}_*")):
                 _remove_path(matched, left)
+
+    _rollback_freeform_drafts(run_dir, prev_snapshot, known_freeform, left)
 
     for shared in (run_dir / "proof", run_dir / "accepted", run_dir / "scratch"):
         _remove_path(shared, left)
@@ -959,6 +1150,7 @@ def _publish_replayed_bundle(
     copies: list[tuple[str, ChiefCopy]],
     *,
     accepted: dict[str, tuple[str, ...]] | None = None,
+    freeform_snapshot: Mapping[str, bytes] | None = None,
     require_fresh: bool = False,
     persist_unseen: bool = True,
 ) -> set_proof.SetProofResult:
@@ -978,6 +1170,7 @@ def _publish_replayed_bundle(
             repo,
             copies,
             accepted=accepted,
+            freeform_snapshot=freeform_snapshot,
         )
         with _setting(bundle):
             result = set_proof.publish_bundle(
@@ -1011,19 +1204,231 @@ def _set_proof_problems(name: str, result: set_proof.SetProofResult) -> list[str
     return []
 
 
+def _read_optional_bytes(path: Path) -> bytes | None:
+    return path.read_bytes() if path.is_file() else None
+
+
+def _collect_freeform_drafts(
+    run_dir: Path, stage_name: str, freeform_paths: set[str]
+) -> dict[str, bytes]:
+    """Read every file under `<run-dir>/freeform/draft/`, refusing unscoped paths."""
+    draft_dir = run_dir.joinpath(*FREEFORM_DRAFTS)
+    if not draft_dir.is_dir():
+        return {}
+    out: dict[str, bytes] = {}
+    problems: list[str] = []
+    for path in walk_files(draft_dir):
+        rel = path.relative_to(draft_dir).as_posix()
+        if rel not in freeform_paths:
+            problems.append(
+                f"stage {stage_name!r}: freeform draft {rel!r} is not in the stage's"
+                " freeform set"
+            )
+            continue
+        out[rel] = path.read_bytes()
+    if problems:
+        raise _Refused(problems)
+    return out
+
+
+def _validate_and_account_freeform(
+    *,
+    jacket_file: Path,
+    run_dir: Path,
+    stage: Stage,
+    entry: StageEntry,
+    original_repo: Path,
+    prev_snapshot: Mapping[str, bytes],
+    freeform_decided: Path | None,
+) -> tuple[dict[str, bytes], str | None, str | None]:
+    """Validate stage freeform reports, enforce byte accounting, and read decisions."""
+    stage_binder, binder_why = load_binder(resolved_path(entry.binder, jacket_file))
+    if stage_binder is None:
+        raise UnreadableInput(binder_why)
+    freeform_paths = set(stage_binder.freeform)
+    entry_root = resolved_path(entry.root, jacket_file)
+    input_root = entry_root if entry_root.is_dir() else original_repo
+    manuscript_dir = run_dir / MANUSCRIPT
+
+    baseline_cache: dict[str, bytes | None] = {}
+
+    def baseline_bytes_of(rel: str) -> bytes | None:
+        if rel not in baseline_cache:
+            baseline_cache[rel] = _read_optional_bytes(manuscript_dir / rel)
+        return baseline_cache[rel]
+
+    def prev_bytes_of(rel: str) -> bytes | None:
+        if rel in prev_snapshot:
+            return prev_snapshot[rel]
+        return baseline_bytes_of(rel)
+
+    line_counts: dict[str, int] = {}
+    for rel in sorted(freeform_paths):
+        raw_prev = prev_bytes_of(rel)
+        if raw_prev is not None:
+            try:
+                line_counts[rel] = len(constants.text_lines(raw_prev.decode("utf-8")))
+            except UnicodeDecodeError:
+                continue
+
+    if len(entry.dispatched) != len(stage.dispatches):
+        raise _Refused(
+            [
+                f"stage {stage.name!r}: jacket records {len(entry.dispatched)}"
+                f" dispatched copies, and its row dispatches {len(stage.dispatches)}"
+            ]
+        )
+
+    shared_cache: Cache = {}
+    shared_lookup: CueLookup | None = None
+
+    def stage_lookup() -> CueLookup:
+        nonlocal shared_lookup
+        if shared_lookup is None:
+            shared_lookup = _cue_lookup_for(stage_binder, input_root)
+        return shared_lookup
+
+    problems: list[str] = []
+    for stored, dispatch in zip(entry.dispatched, stage.dispatches, strict=True):
+        findings_path = run_dir / FREEFORM_DIR / Path(stored).stem / "findings.json"
+        if not findings_path.exists() and not findings_path.is_symlink():
+            continue
+        report, broken, unreadable = load_freeform_report(findings_path)
+        if unreadable:
+            raise UnreadableInput(unreadable)
+        if broken or report is None:
+            problems.extend(broken)
+            continue
+        lookup_arg = (
+            stage_lookup()
+            if any(f.sources for item in report.files for f in item.findings)
+            else None
+        )
+        problems.extend(
+            validate_stage_freeform_report(
+                report,
+                where=str(findings_path),
+                stage=stage.name,
+                role=str(dispatch.role),
+                freeform_paths=freeform_paths,
+                input_root=input_root,
+                line_counts=line_counts,
+                binder=stage_binder,
+                cue_lookup=lookup_arg,
+                cache=shared_cache,
+            )
+        )
+    if problems:
+        raise _Refused(problems)
+
+    current_drafts = _collect_freeform_drafts(run_dir, stage.name, freeform_paths)
+    changed: list[str] = []
+    for rel in sorted(freeform_paths | set(prev_snapshot) | set(current_drafts)):
+        prev_raw = prev_bytes_of(rel)
+        curr_raw = (
+            current_drafts[rel] if rel in current_drafts else baseline_bytes_of(rel)
+        )
+        if curr_raw != prev_raw:
+            changed.append(rel)
+
+    decided_candidate = (
+        freeform_decided
+        if freeform_decided is not None
+        else freeform_decided_path(run_dir, stage.name)
+    )
+    if freeform_decided is not None and not decided_candidate.is_file():
+        raise UnreadableInput([f"cannot read {decided_candidate}: file does not exist"])
+    if not decided_candidate.exists() and not decided_candidate.is_symlink():
+        if changed:
+            raise _Refused(
+                [
+                    f"stage {stage.name!r}: freeform file(s) changed without decisions"
+                    f" in {decided_candidate}: {', '.join(changed)}"
+                ]
+            )
+        return current_drafts, None, None
+
+    try:
+        decided_raw = decided_candidate.read_bytes()
+    except exceptions.READ_ERRORS as err:
+        raise UnreadableInput([f"cannot read {decided_candidate}: {err}"]) from err
+    decisions, broken, unreadable = decode_freeform_decisions(
+        decided_candidate, decided_raw
+    )
+    if unreadable:
+        raise UnreadableInput(unreadable)
+    if broken or decisions is None:
+        raise _Refused(broken)
+    dec_lookup = stage_lookup() if any(d.sources for d in decisions.decisions) else None
+    dec_problems = validate_stage_freeform_decisions(
+        decisions,
+        where=str(decided_candidate),
+        stage=stage.name,
+        freeform_paths=freeform_paths,
+        input_root=input_root,
+        binder=stage_binder,
+        cue_lookup=dec_lookup,
+        cache=shared_cache,
+    )
+    if dec_problems:
+        raise _Refused(dec_problems)
+    decided_paths = {d.path for d in decisions.decisions}
+    unaccounted = sorted(set(changed) - decided_paths)
+    if unaccounted:
+        raise _Refused(
+            [
+                f"stage {stage.name!r}: freeform file(s) changed without decisions"
+                f" in {decided_candidate}: {', '.join(unaccounted)}"
+            ]
+        )
+    return (
+        current_drafts,
+        stored_path(decided_candidate, jacket_file),
+        sha256_hex(decided_raw),
+    )
+
+
+def _write_freeform_snapshot(
+    run_dir: Path, stage_name: str, files: Mapping[str, bytes]
+) -> dict[str, str]:
+    """Write `freeform/snapshots/<stage_name>/` and return `{rel: sha256}`."""
+    snap_dir = freeform_snapshot_dir(run_dir, stage_name)
+    remove_tree(snap_dir, ignore_errors=True)
+    if files:
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        _overlay_bytes(files, snap_dir)
+    return {rel: sha256_hex(raw) for rel, raw in sorted(files.items())}
+
+
 def close_stage(
-    jacket_file: Path, name: str, chief_path: Path, repo: Path | None = None
+    jacket_file: Path,
+    name: str,
+    chief_path: Path,
+    repo: Path | None = None,
+    *,
+    freeform_decided: Path | None = None,
 ) -> list[str]:
     """Record `chief_path` as stage `name`'s closed chief copy and set proof."""
     try:
-        _close(jacket_file, name, chief_path, repo=repo)
+        _close(
+            jacket_file,
+            name,
+            chief_path,
+            repo=repo,
+            freeform_decided=freeform_decided,
+        )
     except _Refused as refused:
         return refused.reasons
     return []
 
 
 def _close(
-    jacket_file: Path, name: str, chief_path: Path, *, repo: Path | None = None
+    jacket_file: Path,
+    name: str,
+    chief_path: Path,
+    *,
+    repo: Path | None = None,
+    freeform_decided: Path | None = None,
 ) -> None:
     jacket, rows, stage = _rows(jacket_file, name)
     entry = jacket.stages.get(name)
@@ -1066,7 +1471,7 @@ def _close(
     if original_repo is None:
         raise _Refused([f"{jacket_file}: cannot locate checkout root to close {name}"])
     chain = _chain(rows, stage)
-    prior_copies = _load_closed(
+    loaded = _load_closed_records(
         jacket_file,
         jacket,
         [one.name for one in chain],
@@ -1075,6 +1480,17 @@ def _close(
             " closed -- close each earlier stage first"
         ),
     )
+    prior_copies = loaded.copies
+    prev_snapshot = loaded.last_snapshot
+    current_drafts, sealed_decided, sealed_decided_sha = _validate_and_account_freeform(
+        jacket_file=jacket_file,
+        run_dir=run_dir,
+        stage=stage,
+        entry=entry,
+        original_repo=original_repo,
+        prev_snapshot=prev_snapshot,
+        freeform_decided=freeform_decided,
+    )
     proof_stage_dir = run_dir / f"proof_{name}"
     result = _publish_replayed_bundle(
         proof_stage_dir,
@@ -1082,13 +1498,21 @@ def _close(
         jacket,
         original_repo,
         [*prior_copies, (name, chief_copy)],
+        freeform_snapshot=prev_snapshot,
         require_fresh=False,
     )
     failed = _set_proof_problems(name, result)
     if failed:
         raise _Refused(failed)
     try:
-        closed = Closed(stored_path(chief_path, jacket_file), sha256_hex(raw))
+        snapshot_digests = _write_freeform_snapshot(run_dir, name, current_drafts)
+        closed = Closed(
+            stored_path(chief_path, jacket_file),
+            sha256_hex(raw),
+            freeform_decided=sealed_decided,
+            freeform_decided_sha256=sealed_decided_sha,
+            freeform_snapshot=snapshot_digests,
+        )
         save_jacket(
             jacket_file,
             replace(
@@ -1142,7 +1566,7 @@ def refresh_stage_proof(
         if original_repo is None:
             return []
         chain = _chain(rows, stage)
-        prior_copies = _load_closed(
+        loaded = _load_closed_records(
             jacket_file,
             jacket,
             [one.name for one in chain],
@@ -1151,6 +1575,8 @@ def refresh_stage_proof(
                 " which has not closed"
             ),
         )
+        prior_copies = loaded.copies
+        prev_snapshot = loaded.last_snapshot
         preview = preview_chief_copy(proof)
         result = _publish_replayed_bundle(
             run_dir / f"proof_{stage_name}",
@@ -1158,6 +1584,7 @@ def refresh_stage_proof(
             jacket,
             original_repo,
             [*prior_copies, (stage_name, preview)],
+            freeform_snapshot=prev_snapshot,
             require_fresh=False,
             persist_unseen=False,
         )
@@ -1203,13 +1630,31 @@ def closed_copies(
     jacket_file: Path,
 ) -> tuple[list[tuple[str, ChiefCopy]], list[str]]:
     """Every stage's closed `ChiefCopy`, in topology order, once all closed."""
+    copies, _decisions, problems = closed_run_records(jacket_file)
+    return copies, problems
+
+
+def closed_run_records(
+    jacket_file: Path,
+) -> tuple[list[tuple[str, ChiefCopy]], list[FreeformDecisions], list[str]]:
+    """Every closed stage's `ChiefCopy` and `FreeformDecisions` in one pass."""
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
         raise UnreadableInput(problems)
+    rows, _ = read(jacket.topology)
     try:
-        return _all_closed(jacket_file, jacket), []
+        loaded = _load_closed_records(
+            jacket_file,
+            jacket,
+            [row.name for row in rows],
+            lambda waiting: (
+                f"stage {', '.join(waiting)} has not closed -- every stage of the"
+                " topology closes before the run is set"
+            ),
+        )
     except _Refused as refused:
-        return [], refused.reasons
+        return [], [], refused.reasons
+    return loaded.copies, loaded.decisions, []
 
 
 def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, ChiefCopy]]:

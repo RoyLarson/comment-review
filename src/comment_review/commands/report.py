@@ -84,8 +84,11 @@ class SourceAction(argparse.Action):
         setattr(namespace, self.dest, sources)
 
 
+_SOURCE_PROSE_KEYS = ("verbatim", "ran")
+
+
 def expand_args(args: argparse.Namespace, value_fields: Sequence[str]) -> list[str]:
-    """Resolve `@path` values on `value_fields` and `args.sources`."""
+    """Resolve `@path` values on prose `value_fields` and source prose fields."""
     problems: list[str] = []
 
     def resolve(value: object) -> str | None:
@@ -101,10 +104,11 @@ def expand_args(args: argparse.Namespace, value_fields: Sequence[str]) -> list[s
         if text is not None:
             setattr(args, field, text)
     for source in getattr(args, "sources", None) or ():
-        for key, value in source.items():
-            text = resolve(value)
-            if text is not None:
-                source[key] = text
+        for key in _SOURCE_PROSE_KEYS:
+            if key in source:
+                text = resolve(source[key])
+                if text is not None:
+                    source[key] = text
     return problems
 
 

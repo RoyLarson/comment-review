@@ -82,6 +82,12 @@ MANUSCRIPT = "manuscript"
 #: deleted when the manuscript was copied.
 MANUSCRIPT_DELETED = "manuscript-deleted.json"
 
+#: Directory holding freeform reports, drafts, decisions, and snapshots.
+FREEFORM_DIR = "freeform"
+
+#: Where the freeform drafts a stage tree takes last sit, under the run dir.
+FREEFORM_DRAFTS = (FREEFORM_DIR, "draft")
+
 #: The wire's format number; a reader refuses any other.
 FORMAT = 1
 
@@ -90,15 +96,38 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 @dataclass(frozen=True)
 class Closed:
-    """A stage's closed post-fold `ChiefCopy`.
+    """A stage's closed post-fold `ChiefCopy` and optional freeform state.
 
     Attributes:
         chief: the closed chief copy's path, relative to the jacket file.
         sha256: the hex sha256 of that file's bytes when the stage closed.
+        freeform_decided: optional closed `decided_<stage>.json` path, relative
+            to the jacket file.
+        freeform_decided_sha256: hex sha256 of `freeform_decided` when closed.
+        freeform_snapshot: mapping of freeform repo-relative paths to hex sha256
+            digests captured in `freeform/snapshots/<stage>/`.
     """
 
     chief: str
     sha256: str
+    freeform_decided: str | None = None
+    freeform_decided_sha256: str | None = None
+    freeform_snapshot: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Detach caller-owned `freeform_snapshot`."""
+        object.__setattr__(self, "freeform_snapshot", dict(self.freeform_snapshot))
+
+
+def _closed_to_wire(closed: Closed) -> dict[str, object]:
+    """Serialize one `Closed` record, omitting absent optional freeform fields."""
+    wire: dict[str, object] = {"chief": closed.chief, "sha256": closed.sha256}
+    if closed.freeform_decided is not None:
+        wire["freeform_decided"] = closed.freeform_decided
+        wire["freeform_decided_sha256"] = closed.freeform_decided_sha256
+    if closed.freeform_snapshot:
+        wire["freeform_snapshot"] = dict(sorted(closed.freeform_snapshot.items()))
+    return wire
 
 
 @dataclass(frozen=True)
@@ -154,7 +183,7 @@ def jacket_to_wire(jacket: Jacket) -> dict:
                 "dispatched": list(entry.dispatched),
                 "closed": None
                 if entry.closed is None
-                else {"chief": entry.closed.chief, "sha256": entry.closed.sha256},
+                else _closed_to_wire(entry.closed),
             }
             for name, entry in jacket.stages.items()
         },
@@ -233,6 +262,78 @@ def _not_a_chain(rows: list[Stage]) -> str:
     return ""
 
 
+def _sha256_problem(value: object, what: str) -> str:
+    """Why `value` is not a 64-digit lowercase hex sha256 string, or ''."""
+    if not isinstance(value, str) or not _SHA256.fullmatch(value):
+        return f"{what} must be 64 lowercase hex digits"
+    return ""
+
+
+def _closed_from_wire(raw_closed: object) -> tuple[Closed | None, str]:
+    """One closed-stage wire object, or the reason it is not one."""
+    why = _keys(
+        raw_closed,
+        {"chief", "sha256"},
+        "closed",
+        optional=(
+            "freeform_decided",
+            "freeform_decided_sha256",
+            "freeform_snapshot",
+        ),
+    )
+    if why:
+        return None, why
+    wire = cast(dict, raw_closed)
+    why = _stored(wire["chief"], "closed chief") or _sha256_problem(
+        wire["sha256"], "closed sha256"
+    )
+    if why:
+        return None, why
+    raw_decided = wire.get("freeform_decided")
+    raw_decided_sha = wire.get("freeform_decided_sha256")
+    if (raw_decided is None) != (raw_decided_sha is None):
+        return (
+            None,
+            "closed freeform_decided and freeform_decided_sha256 must be set together",
+        )
+    if raw_decided is not None:
+        why = _stored(raw_decided, "closed freeform_decided") or _sha256_problem(
+            raw_decided_sha, "closed freeform_decided_sha256"
+        )
+        if why:
+            return None, why
+    raw_snapshot = wire.get("freeform_snapshot")
+    snapshot: dict[str, str] = {}
+    if raw_snapshot is not None:
+        if not isinstance(raw_snapshot, dict):
+            return None, "closed freeform_snapshot must be an object"
+        for rel, digest in raw_snapshot.items():
+            why = _stored(rel, "closed freeform_snapshot path")
+            if why:
+                return None, why
+            if can_escape(rel):
+                return (
+                    None,
+                    f"closed freeform_snapshot path {rel!r} escapes the checkout",
+                )
+            why = _sha256_problem(
+                digest, f"closed freeform_snapshot digest for {rel!r}"
+            )
+            if why:
+                return None, why
+            snapshot[rel] = digest
+    return (
+        Closed(
+            wire["chief"],
+            wire["sha256"],
+            freeform_decided=raw_decided,
+            freeform_decided_sha256=raw_decided_sha,
+            freeform_snapshot=snapshot,
+        ),
+        "",
+    )
+
+
 def _entry(raw: object) -> tuple[StageEntry | None, str]:
     """One stage's entry, or the reason it is not one."""
     why = _keys(raw, {"root", "binder", "dispatched", "closed"}, "the entry")
@@ -248,16 +349,9 @@ def _entry(raw: object) -> tuple[StageEntry | None, str]:
     raw_closed = wire["closed"]
     closed = None
     if raw_closed is not None:
-        why = _keys(raw_closed, {"chief", "sha256"}, "closed")
-        if why:
+        closed, why = _closed_from_wire(raw_closed)
+        if closed is None:
             return None, why
-        why = _stored(raw_closed["chief"], "closed chief")
-        if why:
-            return None, why
-        sha = raw_closed["sha256"]
-        if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
-            return None, "closed sha256 must be 64 lowercase hex digits"
-        closed = Closed(raw_closed["chief"], sha)
     return (
         StageEntry(wire["root"], wire["binder"], tuple(wire["dispatched"]), closed),
         "",
