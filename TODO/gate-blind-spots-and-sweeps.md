@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 14 of 16 tasks closed
+Progress: 15 of 16 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -81,5 +81,6 @@ found eleven checks that pass green over defects they exist to catch:
         > 2026-12-25 Check: retired word below line 14 in vocabulary.md fails (P32)
 - [ ] T15 | Remove <script> placeholder alias in test_skill_commands.py
         > 2026-12-25 Check: test_skill_commands drops compact.md <script> branch (A13)
-- [ ] T16 | Update smoke scripts plus smoke gate for 0.2.4 bundle contracts
+- [x] T16 | Migrated smoke_fixture.py, smoke_middle.ps1, and test_smoke_fixture.py to 0.2.4 partitioned bundles, ChiefCopy, 6=compact, CLI-only freeform, and anti-subversion gates | a976b193 | Update
+      smoke scripts plus smoke gate for 0.2.4 bundle contracts
         > 2026-12-25 Check: test_smoke_fixture plus smoke_middle pass new CLI (P4, P13)
