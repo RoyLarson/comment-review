@@ -120,19 +120,24 @@ why = """\
 The module that read every language with no reader package of its own; it left \
 with those languages. A reader reads a file now."""
 
-# A retired word named in backticks is quoted, not used. A record of a rename
-# has to name the old word, so these forms are stripped before the scan.
+# A retired word named in backticks or quoted verbatim is quoted, not used. A
+# record of a rename has to name the old word, so these forms are stripped only
+# from the files listed in `files` before the scan. Every `files` entry must be
+# a non-empty list of existing repo-relative POSIX paths.
 [[mention]]
 form = "`block`"
+files = ["src/comment_review/references/vocabulary.toml"]
 why = "`paragraph`'s definition names `block` as the older word for it."
 
 [[mention]]
-form = "`BLOCK`"
-why = "`reading/paragraph.py` names the `BLOCK` index an `add` once required."
+form = "`verdicts.py`"
+files = ["docs/vocabulary.md"]
+why = "`docs/vocabulary.md` names the historical `prototype/verdicts.py` module when recording the `collating` / `master proof` / `copy chief` rulings."
 
 [[mention]]
-form = "`census`"
-why = "`flows/__init__.py` names `census` as the retired name of `gather`."
+form = "gatherer/census"
+files = ["docs/vocabulary.md"]
+why = "`docs/vocabulary.md` quotes Roy verbatim (2026-08-24) using the older slash phrase when ruling the `binder` metaphor."
 
 # Exact strings that contain a retired word and are not it. A word with several
 # senses needs each live sense declared here; otherwise the gate reads correct

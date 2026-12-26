@@ -17,8 +17,8 @@ this looks for the two shapes a reader does not have to notice:
             Raw frequency was tried and discarded -- it ranks `here` and
             `because` above every real term, so it discriminates nothing.
 
-Known terms come from the SHIPPED `vocabulary.toml` and from `docs/vocabulary.md`,
-so settling a term removes it from this output on the next run.
+Known terms come solely from the SHIPPED `vocabulary.toml`, so adding a live
+definition there removes it from this output on the next run.
 """
 
 import argparse
@@ -31,7 +31,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SHIPPED = REPO / "src"
-SETTLED = REPO / "docs" / "vocabulary.md"
 EMITTED = SHIPPED / "comment_review/references/vocabulary.toml"
 
 BACKTICKED = re.compile(r"`([A-Za-z][\w-]{2,})`")
@@ -90,23 +89,9 @@ READ_ERRORS = (OSError, UnicodeDecodeError)
 
 
 def known_terms() -> set[str]:
-    """Every term already settled: emitted to agents, or recorded in `docs/`."""
-    out: set[str] = set(
-        tomllib.loads(EMITTED.read_text(encoding="utf-8"))["definitions"]
-    )
-    # `docs/vocabulary.md` names its terms in the first cell of a table row and
-    # in bold or backticks inline; both forms count as settled.
-    text = SETTLED.read_text(encoding="utf-8")
-    for raw in text.splitlines():
-        if raw.startswith("|"):
-            cell = raw.split("|")[1]
-            for name in re.findall(r"[`*]{1,2}([\w][\w -]*?)[`*]{1,2}", cell):
-                out.add(name.strip().lower())
-    for name in re.findall(r"\*\*([\w][\w -]*?)\*\*", text):
-        out.add(name.strip().lower())
-    for token in re.findall(r"`([\w-]{3,})`", text):
-        out.add(token.lower())
-    return {t for t in out if t}
+    """Every term defined in the shipped `vocabulary.toml`."""
+    definitions = tomllib.loads(EMITTED.read_text(encoding="utf-8"))["definitions"]
+    return {term.strip().lower() for term in definitions if term.strip()}
 
 
 def shipped_files() -> list[Path]:
