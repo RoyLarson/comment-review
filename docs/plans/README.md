@@ -11,7 +11,7 @@
 | [0.2.4-block-is-two-senses](0.2.4-block-is-two-senses.md) | closed | 7/7 | 7/7 |
 | [0.2.4-collate-admits-contexts-once](0.2.4-collate-admits-contexts-once.md) | closed | 1/1 | 1/1 |
 | [0.2.4-comment-unwrap-rewrap](0.2.4-comment-unwrap-rewrap.md) | closed | 17/17 | 38/38 |
-| [0.2.4-copy-chief-subagent-and-skill-alignment-agents](0.2.4-copy-chief-subagent-and-skill-alignment-agents.md) | open | 0/18 | 0/5 |
+| [0.2.4-copy-chief-subagent-and-skill-alignment-agents](0.2.4-copy-chief-subagent-and-skill-alignment-agents.md) | in-progress | 0/18 | 5/36 |
 | [0.2.4-deployable-agents](0.2.4-deployable-agents.md) | closed | 42/42 | 6/6 |
 | [0.2.4-deployable-backend](0.2.4-deployable-backend.md) | closed | 60/60 | 10/10 |
 | [0.2.4-deployable-gates](0.2.4-deployable-gates.md) | closed | 11/11 | 4/4 |
@@ -25,8 +25,8 @@
 | [0.2.4-restore-desk-cli-systems](0.2.4-restore-desk-cli-systems.md) | closed | 9/9 | 2/2 |
 | [0.2.4-review-write-boundaries](0.2.4-review-write-boundaries.md) | closed | 4/4 | 4/4 |
 | [0.2.4-rework-the-binder-hands-the-repo](0.2.4-rework-the-binder-hands-the-repo.md) | closed | 6/6 | 5/5 |
-| [0.2.4-settle-gates-vocabulary-and-smoke-systems](0.2.4-settle-gates-vocabulary-and-smoke-systems.md) | open | 0/13 | 0/3 |
-| [0.2.4-settle-merges-bundles-and-contracts-backend](0.2.4-settle-merges-bundles-and-contracts-backend.md) | open | 0/95 | 0/9 |
+| [0.2.4-settle-gates-vocabulary-and-smoke-systems](0.2.4-settle-gates-vocabulary-and-smoke-systems.md) | in-progress | 0/13 | 3/26 |
+| [0.2.4-settle-merges-bundles-and-contracts-backend](0.2.4-settle-merges-bundles-and-contracts-backend.md) | in-progress | 0/95 | 9/127 |
 | [0.2.4-simplify-followups-backend](0.2.4-simplify-followups-backend.md) | closed | 21/21 | 6/6 |
 | [0.2.4-simplify-followups-testing](0.2.4-simplify-followups-testing.md) | closed | 1/1 | 1/1 |
 | [0.2.4-source-contract](0.2.4-source-contract.md) | closed | 1/1 | 16/16 |
