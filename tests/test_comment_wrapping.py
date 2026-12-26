@@ -770,6 +770,76 @@ def test_trailing_rewrapping_counts_the_carried_code_anchor():
     assert max(map(len, output.splitlines())) <= max(map(len, source.splitlines()))
 
 
+def _assert_wrapped_sentence_round_trip(
+    tmp_path,
+    *,
+    role,
+    instruction,
+    name,
+    raw,
+    quote,
+    dest,
+    placement,
+):
+    if placement == "a":
+        source = (
+            f"def f():\n    {raw}\n    return 0\ny = 1\n"
+            f"{dest} Destination stays.\nz = 2\n"
+        )
+        expected_anchors = ["def f():", "    return 0", "y = 1", "z = 2"]
+    elif placement == "c":
+        source = f"x = 0 {raw}\ny = 1\n{dest} Destination stays.\nz = 2\n"
+        expected_anchors = ["x = 0", "y = 1", "z = 2"]
+    elif placement == "f":
+        source = f"x = 0\n{dest} Destination stays.\ny = 1\nz = 2\n{raw}\n"
+        expected_anchors = ["x = 0", "y = 1", "z = 2"]
+    else:
+        source = f"x = 0\n{raw}\ny = 1\n{dest} Destination stays.\nz = 2\n"
+        expected_anchors = ["x = 0", "y = 1", "z = 2"]
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).write_text(source, encoding="utf-8", newline="\n")
+    page = build(source, name)
+    binder = bind([page], read_from={"root": str(tmp_path)})
+    loaded, problems = Binder.deserialize("binder", binder.serialize())
+    assert problems == [] and loaded is not None
+    origin = next(p for p in loaded.paragraphs if "Move this" in p.raw_text)
+    if placement != "b":
+        assert f"@{placement}" in origin.address
+    destination = next(p for p in loaded.paragraphs if "Destination" in p.raw_text)
+    copy = seed(loaded, role)
+    entry = {
+        "address": origin.address,
+        "instruction": instruction,
+        "reason": "This sentence belongs at the destination.",
+        "sources": [{"cite": f"{name}:1"}],
+    }
+    if instruction == "move":
+        entry.update(
+            claim={"from": origin.address, "to": destination.address},
+            change="Move this sentence.",
+            raw_text=f"{dest} Destination stays. Move this sentence.",
+        )
+    else:
+        entry["claim"] = {"drop": quote}
+    placed, problems = fill(copy, entry, tmp_path)
+    assert problems == [] and placed is not None
+    mark, problems = read_mark(origin.address, placed)
+    assert problems == [] and mark is not None
+    docket = transcribe_copy(returned(copy), tmp_path).docket
+    drafted, refused = proof_setter.run(
+        docket, tmp_path, tmp_path.parent / (tmp_path.name + "-draft")
+    )
+    assert refused == [] and len(drafted) == 1
+    output = drafted[0].draft.read_text(encoding="utf-8")
+    again = build(output, name)
+    remainder = next(p for p in again if p.address == origin.address)
+    assert (
+        comment_at(remainder.address, remainder.raw_text).text == "Kept. Ending stays."
+    )
+    assert [p.anchor for p in again if "@c" in p.address] == expected_anchors
+    assert (tmp_path / name).read_text(encoding="utf-8") == source
+
+
 @pytest.mark.parametrize("instruction", ["move", "drop"])
 @pytest.mark.parametrize(
     "name,raw,quote,dest,placement",
@@ -823,75 +893,61 @@ def test_trailing_rewrapping_counts_the_carried_code_anchor():
             "//",
             "c",
         ),
-        (
-            "m.py",
-            "# Kept. Move this\n# sentence. Ending stays.",
-            " Move this\n# sentence.",
-            "#",
-            "f",
-        ),
     ],
 )
 def test_mark_check_and_proof_agree_for_wrapped_sentences(
     tmp_path, instruction, name, raw, quote, dest, placement
 ):
-    if placement == "a":
-        source = (
-            f"def f():\n    {raw}\n    return 0\ny = 1\n"
-            f"{dest} Destination stays.\nz = 2\n"
-        )
-        expected_anchors = ["def f():", "    return 0", "y = 1", "z = 2"]
-    elif placement == "c":
-        source = f"x = 0 {raw}\ny = 1\n{dest} Destination stays.\nz = 2\n"
-        expected_anchors = ["x = 0", "y = 1", "z = 2"]
-    elif placement == "f":
-        source = f"x = 0\n{dest} Destination stays.\ny = 1\nz = 2\n{raw}\n"
-        expected_anchors = ["x = 0", "y = 1", "z = 2"]
-    else:
-        source = f"x = 0\n{raw}\ny = 1\n{dest} Destination stays.\nz = 2\n"
-        expected_anchors = ["x = 0", "y = 1", "z = 2"]
-    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    _assert_wrapped_sentence_round_trip(
+        tmp_path,
+        role="block-context",
+        instruction=instruction,
+        name=name,
+        raw=raw,
+        quote=quote,
+        dest=dest,
+        placement=placement,
+    )
+
+
+def test_ownership_context_wrapped_move_on_f_place_agrees_across_mark_check_and_proof(
+    tmp_path,
+):
+    _assert_wrapped_sentence_round_trip(
+        tmp_path,
+        role="ownership-context",
+        instruction="move",
+        name="m.py",
+        raw="# Kept. Move this\n# sentence. Ending stays.",
+        quote="Move this\n# sentence.",
+        dest="#",
+        placement="f",
+    )
+
+
+def test_drop_on_f_place_is_refused(tmp_path):
+    name = "m.py"
+    raw = "# Kept. Move this\n# sentence. Ending stays."
+    source = f"x = 0\n# Destination stays.\ny = 1\nz = 2\n{raw}\n"
     (tmp_path / name).write_text(source, encoding="utf-8", newline="\n")
     page = build(source, name)
     binder = bind([page], read_from={"root": str(tmp_path)})
-    loaded, problems = Binder.deserialize("binder", binder.serialize())
-    assert problems == [] and loaded is not None
-    origin = next(p for p in loaded.paragraphs if "Move this" in p.raw_text)
-    if placement != "b":
-        assert f"@{placement}" in origin.address
-    destination = next(p for p in loaded.paragraphs if "Destination" in p.raw_text)
-    copy = seed(loaded, "block-context")
-    entry = {
-        "address": origin.address,
-        "instruction": instruction,
-        "reason": "This sentence belongs at the destination.",
-        "sources": [{"cite": f"{name}:1"}],
-    }
-    if instruction == "move":
-        entry.update(
-            claim={"from": origin.address, "to": destination.address},
-            change="Move this sentence.",
-            raw_text=f"{dest} Destination stays. Move this sentence.",
-        )
-    else:
-        entry["claim"] = {"drop": quote}
-    placed, problems = fill(copy, entry, tmp_path)
-    assert problems == [] and placed is not None
-    mark, problems = read_mark(origin.address, placed)
-    assert problems == [] and mark is not None
-    docket = transcribe_copy(returned(copy), tmp_path).docket
-    drafted, refused = proof_setter.run(
-        docket, tmp_path, tmp_path.parent / (tmp_path.name + "-draft")
+    copy = seed(binder, "block-context")
+    origin = next(p for p in binder.paragraphs if "Move this" in p.raw_text)
+    assert "@f" in origin.address
+    placed, problems = fill(
+        copy,
+        {
+            "address": origin.address,
+            "instruction": "drop",
+            "reason": "Testing f-place refusal.",
+            "sources": [{"cite": f"{name}:1"}],
+            "claim": {"drop": " Move this\n# sentence."},
+        },
+        tmp_path,
     )
-    assert refused == [] and len(drafted) == 1
-    output = drafted[0].draft.read_text(encoding="utf-8")
-    again = build(output, name)
-    remainder = next(p for p in again if p.address == origin.address)
-    assert (
-        comment_at(remainder.address, remainder.raw_text).text == "Kept. Ending stays."
-    )
-    assert [p.anchor for p in again if "@c" in p.address] == expected_anchors
-    assert (tmp_path / name).read_text(encoding="utf-8") == source
+    assert placed is None
+    assert any("not admitted on an f place" in line for line in problems), problems
 
 
 @pytest.mark.parametrize(

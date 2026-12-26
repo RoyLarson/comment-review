@@ -695,7 +695,7 @@ def _read_matter_approvals(
 def read_human_ledger(text: str, where: str) -> tuple[HumanLedger, list[str]]:
     """Parse `human.toml` strictly as the three-table `HumanLedger`.
 
-    Rejects legacy `[[answer]]` / `[[answers]]` tables, unknown top-level keys,
+    Rejects retired legacy answer tables, unknown top-level keys,
     empty files, unknown row keys, and duplicate claim bindings.
     """
     try:

@@ -18,7 +18,6 @@ from pathlib import Path
 import pytest
 from helpers import (
     MISSPELLINGS,
-    REPO,
     TYPOS,
     a_clean,
     a_correct,
@@ -151,7 +150,7 @@ class TestACopy:
             "--binder",
             binder,
             "--repo",
-            str(REPO),
+            str(tmp_path / "repo"),
         )
         assert code == 1
         assert "cite" in out

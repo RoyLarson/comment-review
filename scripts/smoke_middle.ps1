@@ -30,7 +30,7 @@ $Cmd = @{
     collate = 'collate'; turn = 'turn'; disposition = 'disposition'
     proof = 'proof'; addresses = 'addresses'; stage = 'stage'
     diff_mark = 'diff_mark'; human = 'human'
-    prove_unchanged = 'prove_unchanged'; lost = 'lost'
+    prove_unchanged = 'prove_unchanged'; lost = 'lost'; freeform = 'freeform'
 }
 
 # The launcher every comment-review command runs through, written once so
@@ -242,10 +242,10 @@ $UngatheredDir = Join-Path $Run 'ungathered'
 $UngatheredBinderFile = Join-Path $Run 'ungathered-binder.json'
 $UngatheredRun = Join-Path $Run 'ungathered-run'
 $UngatheredJacketFile = Join-Path $UngatheredRun 'jacket.json'
-$UngatheredProofFile = Join-Path $Run 'ungathered-proof.json'
-$UngatheredClosedProofFile = Join-Path $Run 'ungathered-proof-closed.json'
-$UngatheredChiefFile = Join-Path $Run 'ungathered-chief.json'
-$UngatheredBatchFile = Join-Path $Run 'ungathered-batch.json'
+$UngatheredProofFile = Join-Path $UngatheredRun 'ungathered-proof.json'
+$UngatheredClosedProofFile = Join-Path $UngatheredRun 'ungathered-proof-closed.json'
+$UngatheredChiefFile = Join-Path $UngatheredRun 'ungathered-chief.json'
+$UngatheredBatchFile = Join-Path $UngatheredRun 'ungathered-batch.json'
 $UngatheredOutDir = Join-Path $Run 'ungathered-out'
 
 # The cite refusal sub-plant (Process #181), and what a refused turn must not
@@ -292,6 +292,7 @@ $SetProofRun = Join-Path $Run 'set-proof-run'
 $SetProofJacket = Join-Path $SetProofRun 'jacket.json'
 $SetProofHuman = Join-Path $SetProofRun 'human.toml'
 $SetProof4a = Join-Path $SetProofRun 'proof4a.json'
+$SetProof4aFinal = Join-Path $SetProofRun 'proof4a-final.json'
 $SetProof4aChief = Join-Path $SetProofRun 'chief-4a.json'
 $SetProof4c = Join-Path $SetProofRun 'proof4c.json'
 $SetProof4cBatch = Join-Path $SetProofRun 'batch4c.json'
@@ -302,6 +303,21 @@ $SetProof4cChief = Join-Path $SetProofRun 'chief-4c.json'
 $SetProof6 = Join-Path $SetProofRun 'proof6.json'
 $SetProof6Chief = Join-Path $SetProofRun 'chief-6.json'
 $SetProofOut = Join-Path $Run 'set-proof-out'
+
+# Multi-role [[code_concern]] survival section.
+$MultiConcernRepo = Join-Path $Run 'multi-concern-repo'
+$MultiConcernBinder = Join-Path $Run 'multi-concern-binder.json'
+$MultiConcernRun = Join-Path $Run 'multi-concern-run'
+$MultiConcernJacket = Join-Path $MultiConcernRun 'jacket.json'
+$MultiConcernHuman = Join-Path $MultiConcernRun 'human.toml'
+
+# CLI-only freeform + stage reopen + cleanup + freeform prove_unchanged section.
+$FreeformRepo = Join-Path $Run 'freeform-repo'
+$FreeformBinder = Join-Path $Run 'freeform-binder.json'
+$FreeformRun = Join-Path $Run 'freeform-run'
+$FreeformJacket = Join-Path $FreeformRun 'jacket.json'
+$FreeformChief4 = Join-Path $FreeformRun 'chief-4.json'
+$FreeformDraftOnlyDir = Join-Path $Run 'freeform-draft-only'
 
 # The one-liner that writes the four fixture files into a directory, used by
 # the fixture stage and by the second tree the root refusal sub-plant gathers.
@@ -446,6 +462,57 @@ function Assert-Exists {
         Write-Host "expected path to exist: $Path"
         exit 1
     }
+}
+
+# Stops the script unless -Text contains every substring in -Needles.
+function Assert-ContainsAll {
+    param(
+        [Parameter(Mandatory)] [string]$Stage,
+        [Parameter(Mandatory)] [string]$Text,
+        [Parameter(Mandatory)] [string[]]$Needles,
+        [string]$Context = ''
+    )
+    foreach ($needle in $Needles) {
+        if (-not $Text.Contains($needle)) {
+            Write-Host "stage failed: $Stage"
+            $where = if ($Context) { " in $Context" } else { '' }
+            Write-Host "expected marker '$needle'$where"
+            exit 1
+        }
+    }
+}
+
+# Runs one native command with stdout and stderr captured separately, verifying
+# its exit code against -Expect.
+function Invoke-SplitStreams {
+    param(
+        [Parameter(Mandatory)] [string]$Stage,
+        [Parameter(Mandatory)] [string[]]$CommandLine,
+        [int]$Expect = 0
+    )
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $CommandLine[0]
+    for ($i = 1; $i -lt $CommandLine.Count; $i++) {
+        $psi.ArgumentList.Add($CommandLine[$i])
+    }
+    $psi.WorkingDirectory = (Get-Location).Path
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $stdout = $proc.StandardOutput.ReadToEnd()
+    $stderr = $proc.StandardError.ReadToEnd()
+    $proc.WaitForExit()
+    if ($proc.ExitCode -ne $Expect) {
+        Write-Host "stage failed: $Stage"
+        Write-Host "expected exit code: $Expect"
+        Write-Host "actual exit code: $($proc.ExitCode)"
+        Write-Host "stdout: $stdout"
+        Write-Host "stderr: $stderr"
+        Write-Host "command: $(Format-CommandLine $CommandLine)"
+        exit 1
+    }
+    [pscustomobject]@{ Stdout = $stdout; Stderr = $stderr }
 }
 
 # The lines a command prints for the human questions in `HUMAN[Stage]`:
@@ -619,7 +686,7 @@ $Stages = [ordered]@{
             '--instruction', 'add',
             '--missing', 'nothing states why the recursion is counted',
             '--anchor', '`__doc__`',
-            '--change', 'and why it is counted',
+            '--change', '"""and why it is counted"""',
             '--raw-text', "@$($LandingFile.fib_a0)",
             '--reason', 'the module docstring says what it counts but not what for',
             '--cite', 'fib.py:1', '--repo', $OriginalDir
@@ -642,7 +709,7 @@ $Stages = [ordered]@{
             '--instruction', 'add',
             '--missing', 'nothing notes which values are already fibonacci numbers',
             '--anchor', '`n < 2`',
-            '--change', '0 and 1 are already fibonacci numbers',
+            '--change', '# 0 and 1 are already fibonacci numbers',
             '--raw-text', "@$($LandingFile.fib_c12)",
             '--reason', 'the base case deserves saying why it needs no recursion',
             '--cite', 'fib.py:27', '--repo', $OriginalDir
@@ -1211,11 +1278,29 @@ $Stages = [ordered]@{
                 '--cite', 'store.py:28', '--repo', $OriginalDir
             ))
         }
-        # `summary`'s five places, which this stage leaves alone: length is no
-        # concern of the four editorial roles (Process #193), so each of them
-        # cleans all five and the paragraphs reach the revise as the fixture
-        # wrote them. The compacting stage below is what reads them, and two
-        # of the five are what it deals.
+        # store.py@a7 -- two-role composition whose turn-1 answer exercises
+        # `("composition", "withdraw")` when block-context drops its side.
+        Invoke-Checked -Stage 'mark store.py@a7 block-context correct' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $CopyFile['block-context'], '--address', 'store.py@a7',
+            '--instruction', 'correct',
+            '--false', 'Two numbers, one line.', '--true', 'Two values, one line.',
+            '--reason', 'summary returns two computed values',
+            '--cite', 'store.py:32', '--repo', $OriginalDir
+        ))
+        Invoke-Checked -Stage 'mark store.py@a7 function-context correct' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $CopyFile['function-context'], '--address', 'store.py@a7',
+            '--instruction', 'correct',
+            '--false', 'count and the share', '--true', 'count and share',
+            '--reason', 'both nouns share one article',
+            '--cite', 'store.py:34', '--repo', $OriginalDir
+        ))
+        foreach ($role in @('ownership-context', 'module-context')) {
+            Invoke-Checked -Stage "mark store.py@a7 $role clean" -CommandLine ($Launcher + @(
+                $Cmd.mark, '--edit-copy', $CopyFile[$role], '--address', 'store.py@a7',
+                '--instruction', 'clean', '--cite', 'store.py:1', '--repo', $OriginalDir
+            ))
+        }
+        # `summary`'s remaining four places, which this stage leaves alone.
         foreach ($address in $Untouched) {
             foreach ($role in $Roles) {
                 Invoke-Checked -Stage "mark $address $role clean" -CommandLine ($Launcher + @(
@@ -1557,6 +1642,12 @@ $Stages = [ordered]@{
             '--human', $HumanFile
         ))
         Invoke-Checked -Stage 'collate' -Expect 4 -CommandLine $collateLine
+        $rateDiff3 = Join-Path (Join-Path (Join-Path $Run 'proof_4') 'views') 'rate.py.diff3'
+        Assert-Exists -Stage 'collate pre-close proof_4 rate.py.diff3' -Path $rateDiff3
+        $rateDiff3Text = Get-Content -LiteralPath $rateDiff3 -Raw
+        Assert-ContainsAll -Stage 'collate pre-close proof_4 rate.py.diff3' -Text $rateDiff3Text -Needles @(
+            '<<<<<<< conflict', '||||||| base', '======= block-context', '======= function-context'
+        ) -Context $rateDiff3
         # Process #178, beside the main line: the same fixture written to a
         # second checkout, gathered, built into a jacket, and opened. Standing
         # in for ownership-context's own copy, it is one copy from another
@@ -1741,14 +1832,9 @@ $Stages = [ordered]@{
             '--address', 'fib.py@c1', '--show'
         ))
         $shownText = $shown -join "`n"
-        foreach ($marker in @('<<<<<<< conflict', '||||||| base', '======= ')) {
-            if (-not $shownText.Contains($marker)) {
-                Write-Host 'stage failed: diff_mark show fib.py@c1'
-                Write-Host "expected marker '$marker' in output:"
-                $shown | Out-Host
-                exit 1
-            }
-        }
+        Assert-ContainsAll -Stage 'diff_mark show fib.py@c1' -Text $shownText -Needles @(
+            '<<<<<<< conflict', '||||||| base', '======= '
+        ) -Context 'diff_mark output'
         $answerFile = @{}
         foreach ($role in $Roles) {
             $answerFile[$role] = Join-Path $Run "answers-$role.json"
@@ -1929,7 +2015,7 @@ $Stages = [ordered]@{
         $curProof = $TurnTwoProofFile
         for ($i = 0; $i -lt $stage4Recs.Count; $i++) {
             $nextProof = if ($i -eq $stage4Recs.Count - 1) { $PlacedFile } else { Join-Path $Run "placed-$i.json" }
-            $expect = if ($i -lt 8) { 4 } else { 3 }
+            $expect = if ($i -lt 6) { 4 } else { 3 }
             Invoke-Checked -Stage "disposition stage4 $i $($stage4Recs[$i][1])" -Expect $expect -CommandLine ($Launcher + @(
                 $Cmd.disposition, '--proof', $curProof, '--proof-out', $nextProof
             ) + $stage4Recs[$i])
@@ -1967,6 +2053,8 @@ $Stages = [ordered]@{
             $Cmd.stage, 'close', '--jacket', $JacketFile, '--stage', '4', '--chief', $Stage4ChiefFile
         ))
         Assert-Exists -Stage 'stage close 4' -Path (Join-Path $Run 'proof_4')
+        Assert-Exists -Stage 'stage close 4' -Path (Join-Path (Join-Path $Run 'proof_4') 'pages')
+        Assert-Exists -Stage 'stage close 4' -Path (Join-Path (Join-Path $Run 'proof_4') 'views')
         Assert-Exists -Stage 'stage close 4' -Path (Join-Path (Join-Path $Run 'proof_4') 'imprimatur.json')
     }
     # `stage open 5` builds the second stage's tree: a worktree of the
@@ -2042,7 +2130,7 @@ $Stages = [ordered]@{
         Invoke-Checked -Stage 'second check' -CommandLine ($Launcher + @(
             $Cmd.check, '--edit-copy', $secondCopy, '--binder', $entry.Received[0]
         ))
-        Invoke-Checked -Stage 'second collate' -Expect 3 -CommandLine ($Launcher + @(
+        Invoke-Checked -Stage 'second collate' -Expect 4 -CommandLine ($Launcher + @(
             $Cmd.collate, '--jacket', $JacketFile, '--stage', $SecondStage,
             '--proof-out', $SecondCollatedFile, '--batch-out', $SecondBatchFile
         ))
@@ -2062,6 +2150,8 @@ $Stages = [ordered]@{
             '--chief', $SecondChiefFile
         ))
         Assert-Exists -Stage 'stage close 5' -Path (Join-Path $Run 'proof_5')
+        Assert-Exists -Stage 'stage close 5' -Path (Join-Path (Join-Path $Run 'proof_5') 'pages')
+        Assert-Exists -Stage 'stage close 5' -Path (Join-Path (Join-Path $Run 'proof_5') 'views')
         Assert-Exists -Stage 'stage close 5' -Path (Join-Path (Join-Path $Run 'proof_5') 'imprimatur.json')
     }
     # The compacting stage (Process #193), reading the second stage's revise
@@ -2244,6 +2334,8 @@ $Stages = [ordered]@{
             '--chief', $CompactingChiefFile
         ))
         Assert-Exists -Stage 'stage close 6' -Path (Join-Path $Run 'proof_6')
+        Assert-Exists -Stage 'stage close 6' -Path (Join-Path (Join-Path $Run 'proof_6') 'pages')
+        Assert-Exists -Stage 'stage close 6' -Path (Join-Path (Join-Path $Run 'proof_6') 'views')
         Assert-Exists -Stage 'stage close 6' -Path (Join-Path (Join-Path $Run 'proof_6') 'imprimatur.json')
     }
     # `proof --jacket` sets the whole run once every stage has closed: the
@@ -2264,9 +2356,9 @@ $Stages = [ordered]@{
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_compacted_expected; write_compacted_expected(Path(sys.argv[1]))',
             $CompactingExpectedDir
         )
-        New-Item -ItemType Directory -Path $ProofExpectedDir | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $ProofExpectedDir 'pages') | Out-Null
         foreach ($dir in @($ExpectedDir, $SecondExpectedDir, $CompactingExpectedDir)) {
-            Copy-Item -Path (Join-Path $dir '*') -Destination $ProofExpectedDir -Force
+            Copy-Item -Path (Join-Path $dir '*') -Destination (Join-Path $ProofExpectedDir 'pages') -Force
         }
         # Beside the drafts, the record of the docstrings each page's proof let change.
         Invoke-Checked -Stage 'proof imprimatur expected' -CommandLine @(
@@ -2274,7 +2366,7 @@ $Stages = [ordered]@{
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_proof_imprimatur; write_proof_imprimatur(Path(sys.argv[1]))',
             $ProofExpectedDir
         )
-        # Beside the drafts, the `.diff` and `.diff3` comparison views `proof --jacket` writes.
+        # Under views/, the `.diff` and `.diff3` comparison views `proof --jacket` writes.
         Invoke-Checked -Stage 'proof views expected' -CommandLine @(
             'uv', 'run', 'python', '-c',
             'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_proof_views; write_proof_views(Path(sys.argv[1]))',
@@ -2285,7 +2377,50 @@ $Stages = [ordered]@{
             $ProofExpectedDir, $ProofDir
         ) -OnFailure {
             Write-Host 'what the run did -- the original against the proof:'
-            & git -c core.autocrlf=false --no-pager diff --no-index -- $OriginalDir $ProofDir | Out-Host
+            & git -c core.autocrlf=false --no-pager diff --no-index -- $OriginalDir (Join-Path $ProofDir 'pages') | Out-Host
+        }
+        # Prove unchanged and check lost sentences on the main multi-file run.
+        $mainPages = Join-Path $ProofDir 'pages'
+        $provenMain = Invoke-Checked -Stage 'proof prove_unchanged' -Capture -CommandLine ($Launcher + @(
+            $Cmd.prove_unchanged, '--drafts', $mainPages, '--repo', $OriginalDir,
+            '--imprimatur', (Join-Path $ProofDir 'imprimatur.json'),
+            'fib.py', 'rate.py', 'store.py', 'tally.py'
+        ))
+        if (-not (($provenMain -join "`n").Contains('4 proven.'))) {
+            Write-Host 'stage failed: proof prove_unchanged'
+            $provenMain | Out-Host
+            exit 1
+        }
+        $lostMain = Invoke-Checked -Stage 'proof lost' -Capture -CommandLine ($Launcher + @(
+            $Cmd.lost, '--repo', $OriginalDir, '--jacket', $JacketFile, $mainPages
+        ))
+        $lostMainText = $lostMain -join "`n"
+        if (-not $lostMainText.Contains('sentences in no file')) {
+            Write-Host 'stage failed: proof lost'
+            $lostMain | Out-Host
+            exit 1
+        }
+        foreach ($movedSentence in @(
+            'Module state, written by the wrapper and read by the caller.',
+            'Entries are never removed.',
+            'The number of lookups the store has seen.',
+            'A repeat asks for a key already counted.'
+        )) {
+            if ($lostMainText.Contains($movedSentence)) {
+                Write-Host 'stage failed: proof lost'
+                Write-Host "moved sentence reported lost: $movedSentence"
+                $lostMain | Out-Host
+                exit 1
+            }
+        }
+        # Handing `lost` the bundle root rather than <bundle>/pages must exit 2 on stderr.
+        $badLost = Invoke-SplitStreams -Stage 'proof lost bundle root refused' -Expect 2 -CommandLine ($Launcher + @(
+            $Cmd.lost, '--repo', $OriginalDir, '--jacket', $JacketFile, $ProofDir
+        ))
+        if ($badLost.Stdout -ne '' -or -not $badLost.Stderr.Contains('<bundle>/pages rather than the proof bundle root')) {
+            Write-Host 'stage failed: proof lost bundle root refused'
+            Write-Host "expected empty stdout and bundle-root hint on stderr; got stdout: '$($badLost.Stdout)' stderr: $($badLost.Stderr)"
+            exit 1
         }
     }
     # The partial approval, beside the main line and over the same closed
@@ -2323,7 +2458,7 @@ $Stages = [ordered]@{
             $PartialExpectedDir, $PartialDir
         ) -OnFailure {
             Write-Host 'what the partial approval did -- the original against it:'
-            & git -c core.autocrlf=false --no-pager diff --no-index -- $OriginalDir $PartialDir | Out-Host
+            & git -c core.autocrlf=false --no-pager diff --no-index -- $OriginalDir (Join-Path $PartialDir 'pages') | Out-Host
         }
         # One end of the agreed move alone. A move is approved whole or not
         # at all (Process #283), so `proof --only` refuses it, naming the
@@ -2339,7 +2474,8 @@ $Stages = [ordered]@{
         Assert-NotWritten -Stage 'one end refused' -Paths @($OneEndDir)
     }
     # Production-shape `4a -> 4c(/2) -> 6` set-proof flow (Process #441 Gate 5):
-    # - Stage 4a lone-proposer `f0` edit settles via `collate --chief-out` (exit 0).
+    # - Stage 4a refuses in-place `f0` `patch`, moves `alpha.py@f0 -> alpha.py@b0`,
+    #   pauses for `matter_approval` via `human`, and settles via `disposition`.
     # - Stage 4c (`/2` sharded) covers two-width wrap agreement, interior `b`
     #   addition, sharded turn batch dealing & joining, `diff3` (`||||||| base`),
     #   and all-withdrawn carry-forward (exit 4 -> disposition).
@@ -2365,44 +2501,116 @@ $Stages = [ordered]@{
         Invoke-Checked -Stage 'set_proof topology' -CommandLine ($Launcher + @(
             $Cmd.topology, '--build', '--binder', $SetProofBinder, '--run', $SetProofRun,
             '--ref', 'HEAD', '--repo', $SetProofRepo, 'alpha.py', 'beta.py',
-            '--stage', '4a=ownership-context', '--series', '4a=f',
+            '--stage', '4a=ownership-context',
             '--stage', '4c=block-context/2,function-context/2,module-context/2',
-            '--stage', '6=block-context', '--cap', '6=2', '--series', '6=b,c',
-            '--admits', '6=patch,clean'
+            '--stage', '6=compact', '--cap', '6=2', '--series', '6=b,c',
+            '--admits', '6=patch,drop,clean,query'
         ))
-        # Stage 4a: lone proposer modifies `alpha.py@f0`, human approves, auto-settles.
+        # Stage 4a: in-place f0 patch is refused (BROKEN); ownership-context moves
+        # alpha.py@f0 -> alpha.py@b0, pauses with AsksMatterApproval (no "send it
+        # back to"), approves via [[matter_approval]], and settles via disposition.
         Invoke-Checked -Stage 'set_proof stage open 4a' -CommandLine ($Launcher + @(
             $Cmd.stage, 'open', '--jacket', $SetProofJacket, '--stage', '4a',
             '--repo', $SetProofRepo
         ))
         $entry4a = Get-StageEntry -Name '4a' -Jacket $SetProofJacket
         $copy4a = $entry4a.Copies[0]
-        Invoke-Checked -Stage 'set_proof mark 4a f0' -CommandLine ($Launcher + @(
+        $badF0Patch = $Launcher + @(
             $Cmd.mark, '--edit-copy', $copy4a, '--address', 'alpha.py@f0',
             '--instruction', 'patch',
             '--from', '#!/usr/bin/env python3', '--to', '#!/usr/bin/env python3 -s',
             '--reason', 'isolate sys.path from user site packages',
             '--cite', 'alpha.py:1', '--repo', $SetProofRepo
+        )
+        $f0Refused = Invoke-Checked -Stage 'set_proof 4a f0 patch refused' -Expect 1 -Capture -CommandLine $badF0Patch
+        if (-not (($f0Refused -join "`n").Contains('patch is not admitted on an f place'))) {
+            Write-Host 'stage failed: set_proof 4a f0 patch refused'
+            $f0Refused | Out-Host
+            exit 1
+        }
+        $f0MoveFile = Join-Path $SetProofRun 'set-alpha-f0-move.txt'
+        Invoke-Checked -Stage 'set_proof mark 4a f0 move' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $copy4a, '--address', 'alpha.py@f0',
+            '--instruction', 'move', '--from', 'alpha.py@f0', '--to', 'alpha.py@b0',
+            '--change', "@$f0MoveFile", '--raw-text', "@$f0MoveFile",
+            '--reason', 'place interpreter line note above compute for review',
+            '--cite', 'alpha.py:1', '--repo', $SetProofRepo
         ))
+        foreach ($addr in @('alpha.py@a0', 'alpha.py@a1', 'alpha.py@b1', 'alpha.py@c6')) {
+            Invoke-Checked -Stage "set_proof 4a clean $addr" -CommandLine ($Launcher + @(
+                $Cmd.mark, '--edit-copy', $copy4a, '--address', $addr,
+                '--instruction', 'clean', '--cite', 'alpha.py:1', '--repo', $SetProofRepo
+            ))
+        }
+        foreach ($addr in @('beta.py@a0', 'beta.py@b1')) {
+            Invoke-Checked -Stage "set_proof 4a clean $addr" -CommandLine ($Launcher + @(
+                $Cmd.mark, '--edit-copy', $copy4a, '--address', $addr,
+                '--instruction', 'clean', '--cite', 'beta.py:1', '--repo', $SetProofRepo
+            ))
+        }
+        $check4aPending = Invoke-Checked -Stage 'set_proof check 4a pending approval' -Expect 5 -Capture -AndErrors -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $copy4a, '--binder', $entry4a.Received[0]
+        ))
+        $check4aText = $check4aPending -join "`n"
+        if (-not $check4aText.Contains('asks matter approval') -or $check4aText.Contains('send it back to')) {
+            Write-Host 'stage failed: set_proof check 4a pending approval'
+            $check4aPending | Out-Host
+            exit 1
+        }
+        $collate4aPending = Invoke-Checked -Stage 'set_proof collate 4a pending approval' -Expect 5 -Capture -AndErrors -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $SetProofJacket, '--stage', '4a',
+            '--proof-out', $SetProof4a
+        ))
+        $collate4aText = $collate4aPending -join "`n"
+        if (-not $collate4aText.Contains('asks matter approval') -or $collate4aText.Contains('send it back to')) {
+            Write-Host 'stage failed: set_proof collate 4a pending approval'
+            $collate4aPending | Out-Host
+            exit 1
+        }
+        Assert-NotWritten -Stage 'set_proof collate 4a pending approval' -Paths @($SetProof4a)
         Invoke-Checked -Stage 'set_proof human 4a' -CommandLine ($Launcher + @(
             $Cmd.human, '--human', $SetProofHuman, '--jacket', $SetProofJacket,
             '--stage', '4a', '--at', 'alpha.py@f0', '--answer', 'approve'
         ))
+        $human4aShow = Invoke-Checked -Stage 'set_proof human 4a show' -Capture -CommandLine ($Launcher + @(
+            $Cmd.human, '--human', $SetProofHuman, '--jacket', $SetProofJacket,
+            '--stage', '4a', '--show'
+        ))
+        $human4aShowText = $human4aShow -join "`n"
+        if (-not $human4aShowText.Contains('matter_approval') -or $human4aShowText.Contains('(unanswered)')) {
+            Write-Host 'stage failed: set_proof human 4a show'
+            $human4aShow | Out-Host
+            exit 1
+        }
+        $human4aText = Get-Content -LiteralPath $SetProofHuman -Raw
+        if (-not $human4aText.Contains('approved = true')) {
+            Write-Host 'stage failed: set_proof human 4a'
+            Write-Host 'expected approved = true in human.toml'
+            exit 1
+        }
         Invoke-Checked -Stage 'set_proof check 4a' -CommandLine ($Launcher + @(
             $Cmd.check, '--edit-copy', $copy4a, '--binder', $entry4a.Received[0],
             '--human', $SetProofHuman
         ))
-        Invoke-Checked -Stage 'set_proof collate 4a' -CommandLine ($Launcher + @(
+        Invoke-Checked -Stage 'set_proof collate 4a' -Expect 3 -CommandLine ($Launcher + @(
             $Cmd.collate, '--jacket', $SetProofJacket, '--stage', '4a',
-            '--proof-out', $SetProof4a, '--human', $SetProofHuman,
-            '--chief-out', $SetProof4aChief
+            '--proof-out', $SetProof4a, '--human', $SetProofHuman
+        ))
+        Invoke-Checked -Stage 'set_proof disposition 4a' -CommandLine ($Launcher + @(
+            $Cmd.disposition, '--proof', $SetProof4a,
+            '--proof-out', $SetProof4aFinal, '--out', $SetProof4aChief,
+            '--address', 'alpha.py@f0', '--to', 'alpha.py@b0',
+            '--ruling', 'taken_in', '--side', 'ownership-context',
+            '--reason', 'place interpreter line note above compute for review'
         ))
         Invoke-Checked -Stage 'set_proof stage close 4a' -CommandLine ($Launcher + @(
             $Cmd.stage, 'close', '--jacket', $SetProofJacket, '--stage', '4a',
             '--chief', $SetProof4aChief
         ))
         Assert-Exists -Stage 'set_proof stage close 4a' -Path (Join-Path $SetProofRun 'proof_4a')
-        Assert-Exists -Stage 'set_proof stage close 4a' -Path (Join-Path (Join-Path $SetProofRun 'proof_4a') 'alpha.py.diff')
+        Assert-Exists -Stage 'set_proof stage close 4a' -Path (Join-Path (Join-Path $SetProofRun 'proof_4a') 'pages')
+        Assert-Exists -Stage 'set_proof stage close 4a imprimatur' -Path (Join-Path (Join-Path $SetProofRun 'proof_4a') 'imprimatur.json')
+        Assert-Exists -Stage 'set_proof stage close 4a' -Path (Join-Path (Join-Path (Join-Path $SetProofRun 'proof_4a') 'views') 'alpha.py.diff')
         Assert-SameHashes -Stage 'set_proof after 4a close' -Dir $SetProofRepo -Expected $initialHashes
         # Stage 4c (/2 sharded across alpha.py and beta.py).
         Invoke-Checked -Stage 'set_proof stage open 4c' -CommandLine ($Launcher + @(
@@ -2412,7 +2620,25 @@ $Stages = [ordered]@{
         $entry4c = Get-StageEntry -Name '4c' -Jacket $SetProofJacket
         $root4c = $entry4c.Root
         Assert-Exists -Stage 'set_proof stage open 4c' -Path $root4c
-        Assert-Exists -Stage 'set_proof stage open 4c' -Path (Join-Path $root4c 'alpha.py.diff')
+        Assert-Exists -Stage 'set_proof stage open 4c views' -Path (Join-Path (Join-Path $SetProofRun 'views4c') 'alpha.py.diff')
+        if (Test-Path -LiteralPath (Join-Path $root4c 'alpha.py.diff')) {
+            Write-Host 'stage failed: set_proof stage open 4c'
+            Write-Host 'unexpected view sidecar inside worktree root4c'
+            exit 1
+        }
+        $root4cStatus = Invoke-Checked -Stage 'set_proof root4c status' -Capture -CommandLine @('git', '-C', $root4c, 'status', '--porcelain', '--untracked-files=all')
+        $untracked4c = @($root4cStatus | Where-Object { $_.StartsWith('??') })
+        if ($untracked4c.Count -ne 0) {
+            Write-Host 'stage failed: set_proof root4c status'
+            Write-Host "unexpected untracked file(s) in root4c: $($untracked4c -join '; ')"
+            exit 1
+        }
+        $repoStatus4c = Invoke-Checked -Stage 'set_proof repo status' -Capture -CommandLine @('git', '-C', $SetProofRepo, 'status', '--porcelain')
+        if (($repoStatus4c -join '').Trim() -ne '') {
+            Write-Host 'stage failed: set_proof repo status'
+            Write-Host "expected empty checkout status; got: $($repoStatus4c -join '; ')"
+            exit 1
+        }
         Assert-SameHashes -Stage 'set_proof after 4c open' -Dir $SetProofRepo -Expected $initialHashes
         if ($entry4c.Copies.Count -ne 6) {
             Write-Host 'stage failed: set_proof stage open 4c'
@@ -2434,7 +2660,7 @@ $Stages = [ordered]@{
         $b5Add = Join-Path $SetProofRun 'set-alpha-b5-add.txt'
         $c4Roles = @('block-context', 'function-context', 'module-context')
         foreach ($role in $c4Roles) {
-            foreach ($addr in @('alpha.py@f0', 'alpha.py@a0', 'alpha.py@a1')) {
+            foreach ($addr in @('alpha.py@a0', 'alpha.py@a1', 'alpha.py@b0')) {
                 Invoke-Checked -Stage "set_proof 4c $role clean $addr" -CommandLine ($Launcher + @(
                     $Cmd.mark, '--edit-copy', $shardCopy["$role|alpha.py"], '--address', $addr,
                     '--instruction', 'clean', '--cite', 'alpha.py:1', '--repo', $root4c
@@ -2516,6 +2742,15 @@ $Stages = [ordered]@{
             $Cmd.collate, '--jacket', $SetProofJacket, '--stage', '4c',
             '--proof-out', $SetProof4c, '--batch-out', $SetProof4cBatch
         ))
+        # Pre-close proof_4c/{pages,views} (including multi-role .diff3) must exist before `stage close 4c`.
+        Assert-Exists -Stage 'set_proof pre-close proof_4c pages' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'pages')
+        Assert-Exists -Stage 'set_proof pre-close proof_4c views' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'views')
+        $alphaDiff34c = Join-Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'views') 'alpha.py.diff3'
+        Assert-Exists -Stage 'set_proof pre-close proof_4c alpha.py.diff3' -Path $alphaDiff34c
+        $alphaDiff3Text = Get-Content -LiteralPath $alphaDiff34c -Raw
+        Assert-ContainsAll -Stage 'set_proof pre-close proof_4c alpha.py.diff3' -Text $alphaDiff3Text -Needles @(
+            '<<<<<<< conflict', '||||||| base', '======= block-context', '======= function-context'
+        ) -Context $alphaDiff34c
         $b1Line = @($collate4cOut | Where-Object { $_.Contains('alpha.py@b1') })
         if (-not (($b1Line -join "`n").Contains('decided alpha.py@b1:'))) {
             Write-Host 'stage failed: set_proof collate 4c'
@@ -2604,6 +2839,18 @@ $Stages = [ordered]@{
             '--role', 'function-context', '--address', 'beta.py@b1',
             '--instruction', 'withdraw', '--reason', 'withdrawing to test carry-forward'
         ))
+        # Turn-time human --show with --from-proof holding an f0 approval must not re-surface it.
+        $turnIsoOut = Invoke-Checked -Stage 'set_proof turn human isolation' -Capture -CommandLine ($Launcher + @(
+            $Cmd.human, '--sent', $bcAlphaShard,
+            '--from-answers', "block-context=$ansBcAlpha",
+            '--from-proof', $SetProof4a, '--show'
+        ))
+        if (($turnIsoOut -join "`n").Contains('alpha.py@f0')) {
+            Write-Host 'stage failed: set_proof turn human isolation'
+            Write-Host 'TurnAnswersSource re-surfaced mark-stage f0 approval:'
+            $turnIsoOut | Out-Host
+            exit 1
+        }
         $turn4cOut = Invoke-Checked -Stage 'set_proof turn 4c joined' -Expect 4 -Capture -CommandLine ($Launcher + @(
             $Cmd.turn, '--proof', $SetProof4c,
             '--answers', "block-context=$ansBcAlpha",
@@ -2631,21 +2878,22 @@ $Stages = [ordered]@{
             '--chief', $SetProof4cChief
         ))
         Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path $SetProofRun 'proof_4c')
-        $alphaDiff4c = Join-Path (Join-Path $SetProofRun 'proof_4c') 'alpha.py.diff'
+        Assert-Exists -Stage 'set_proof stage close 4c imprimatur' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'imprimatur.json')
+        $alphaDiff4c = Join-Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'views') 'alpha.py.diff'
         Assert-Exists -Stage 'set_proof stage close 4c' -Path $alphaDiff4c
         $alphaDiffText = Get-Content -LiteralPath $alphaDiff4c -Raw
         foreach ($expectedDiffLine in @(
-            '#!/usr/bin/env python3 -s',
+            '#!/usr/bin/env python3',
             '# Negative values are ignored here.',
             '# scalar scaling'
         )) {
             if (-not $alphaDiffText.Contains($expectedDiffLine)) {
                 Write-Host 'stage failed: set_proof stage close 4c'
-                Write-Host "expected cumulative diff proof_4c/alpha.py.diff to contain '$expectedDiffLine'"
+                Write-Host "expected cumulative diff proof_4c/views/alpha.py.diff to contain '$expectedDiffLine'"
                 exit 1
             }
         }
-        Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'beta.py.diff')
+        Assert-Exists -Stage 'set_proof stage close 4c' -Path (Join-Path (Join-Path (Join-Path $SetProofRun 'proof_4c') 'views') 'beta.py.diff')
         # Stage 6: open, mark dealt places clean, auto-close via collate --chief-out.
         Invoke-Checked -Stage 'set_proof stage open 6' -CommandLine ($Launcher + @(
             $Cmd.stage, 'open', '--jacket', $SetProofJacket, '--stage', '6',
@@ -2683,24 +2931,268 @@ $Stages = [ordered]@{
             '--chief', $SetProof6Chief
         ))
         Assert-Exists -Stage 'set_proof stage close 6' -Path (Join-Path $SetProofRun 'proof_6')
+        Assert-Exists -Stage 'set_proof stage close 6 pages' -Path (Join-Path (Join-Path $SetProofRun 'proof_6') 'pages')
+        Assert-Exists -Stage 'set_proof stage close 6 views' -Path (Join-Path (Join-Path $SetProofRun 'proof_6') 'views')
+        Assert-Exists -Stage 'set_proof stage close 6 imprimatur' -Path (Join-Path (Join-Path $SetProofRun 'proof_6') 'imprimatur.json')
+        # Closed stage entries in jacket.json record closed.chief and never closed.proof.
+        $closedJacket = Get-Content -LiteralPath $SetProofJacket -Raw | ConvertFrom-Json
+        foreach ($stageKey in @('4a', '4c', '6')) {
+            $closedProps = @($closedJacket.stages.$stageKey.closed.PSObject.Properties.Name)
+            if ($closedProps -notcontains 'chief' -or $closedProps -contains 'proof') {
+                Write-Host 'stage failed: set_proof closed jacket schema'
+                Write-Host "stage $stageKey closed keys expected chief and no proof; got: $($closedProps -join ', ')"
+                exit 1
+            }
+        }
         # Final replay, prove_unchanged, lost, checkout invariance, ruff format --check.
         Invoke-Checked -Stage 'set_proof proof' -CommandLine ($Launcher + @(
             $Cmd.proof, '--jacket', $SetProofJacket, '--repo', $SetProofRepo,
             '--out', $SetProofOut
         ))
+        $setProofPages = Join-Path $SetProofOut 'pages'
         Invoke-Checked -Stage 'set_proof prove_unchanged' -CommandLine ($Launcher + @(
-            $Cmd.prove_unchanged, '--drafts', $SetProofOut, '--repo', $SetProofRepo,
+            $Cmd.prove_unchanged, '--drafts', $setProofPages, '--repo', $SetProofRepo,
             '--imprimatur', (Join-Path $SetProofOut 'imprimatur.json'),
             'alpha.py', 'beta.py'
         ))
         Invoke-Checked -Stage 'set_proof lost' -CommandLine ($Launcher + @(
             $Cmd.lost, '--repo', $SetProofRepo, '--jacket', $SetProofJacket,
-            $SetProofOut
+            $setProofPages
         ))
         Assert-SameHashes -Stage 'set_proof final repo unchanged' -Dir $SetProofRepo -Expected $initialHashes
         Invoke-Checked -Stage 'set_proof ruff format check alpha.py' -CommandLine @(
-            'uv', 'run', 'ruff', 'format', '--check', (Join-Path $SetProofOut 'alpha.py')
+            'uv', 'run', 'ruff', 'format', '--check', (Join-Path $setProofPages 'alpha.py')
         )
+    }
+    multi_concern = {
+        New-Item -ItemType Directory -Path $MultiConcernRepo | Out-Null
+        New-Item -ItemType Directory -Path $MultiConcernRun | Out-Null
+        Invoke-Checked -Stage 'multi_concern plant' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_multi_concern_plant; write_multi_concern_plant(Path(sys.argv[1]))',
+            $MultiConcernRepo
+        )
+        Initialize-Checkout -Stage 'multi_concern fixture' -Dir $MultiConcernRepo
+        $concernPath = Join-Path $MultiConcernRepo 'concern.py'
+        Invoke-Checked -Stage 'multi_concern gather' -CommandLine ($Launcher + @(
+            $Cmd.gather, '--repo', $MultiConcernRepo, '--out', $MultiConcernBinder,
+            $concernPath
+        ))
+        Invoke-Checked -Stage 'multi_concern topology' -CommandLine ($Launcher + @(
+            $Cmd.topology, '--build', '--binder', $MultiConcernBinder, '--run', $MultiConcernRun,
+            '--ref', 'HEAD', '--repo', $MultiConcernRepo, 'concern.py',
+            '--stage', '4=block-context,function-context'
+        ))
+        Invoke-Checked -Stage 'multi_concern open' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $MultiConcernJacket, '--stage', '4',
+            '--repo', $MultiConcernRepo
+        ))
+        $mcEntry = Get-StageEntry -Name '4' -Jacket $MultiConcernJacket
+        $mcCopy = @{}
+        $mcRecv = @{}
+        for ($i = 0; $i -lt $mcEntry.Copies.Count; $i++) {
+            $mcRole = (Get-Content -LiteralPath $mcEntry.Copies[$i] -Raw | ConvertFrom-Json).role
+            $mcCopy[$mcRole] = $mcEntry.Copies[$i]
+            $mcRecv[$mcRole] = $mcEntry.Received[$i]
+        }
+        Invoke-Checked -Stage 'multi_concern block query' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $mcCopy['block-context'], '--address', 'concern.py@b1',
+            '--instruction', 'query', '--shape', 'human-review-necessary',
+            '--attempted', 'read cache comment against fetch', '--settles', 'code concern',
+            '--reason', 'fetch holds an unbounded cache',
+            '--cite', 'concern.py:2', '--repo', $MultiConcernRepo
+        ))
+        Invoke-Checked -Stage 'multi_concern function query' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $mcCopy['function-context'], '--address', 'concern.py@b1',
+            '--instruction', 'query', '--shape', 'human-review-necessary',
+            '--attempted', 'read fetch signature against comment', '--settles', 'code concern',
+            '--reason', 'fetch exposes no cache eviction',
+            '--cite', 'concern.py:1', '--repo', $MultiConcernRepo
+        ))
+        Invoke-Checked -Stage 'multi_concern human record' -CommandLine ($Launcher + @(
+            $Cmd.human, '--human', $MultiConcernHuman, '--jacket', $MultiConcernJacket,
+            '--stage', '4', '--at', 'concern.py@b1', '--answer', 'add a TODO'
+        ))
+        $mcShowInit = Invoke-Checked -Stage 'multi_concern human show recorded' -Capture -CommandLine ($Launcher + @(
+            $Cmd.human, '--human', $MultiConcernHuman, '--jacket', $MultiConcernJacket,
+            '--stage', '4', '--show'
+        ))
+        $mcShowInitText = $mcShowInit -join "`n"
+        if (-not $mcShowInitText.Contains('code_concern') -or $mcShowInitText.Contains('(unanswered)')) {
+            Write-Host 'stage failed: multi_concern human show recorded'
+            $mcShowInit | Out-Host
+            exit 1
+        }
+        $mcLedger = Get-Content -LiteralPath $MultiConcernHuman -Raw
+        foreach ($needle in @('code_concern', 'block-context', 'function-context')) {
+            if (-not $mcLedger.Contains($needle)) {
+                Write-Host 'stage failed: multi_concern human record'
+                Write-Host "expected '$needle' in human.toml"
+                exit 1
+            }
+        }
+        # Withdraw one sibling query and verify the remaining role's concern stays answered.
+        Invoke-Checked -Stage 'multi_concern withdraw sibling' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $mcCopy['function-context'], '--address', 'concern.py@b1',
+            '--withdraw', '--instruction', 'query'
+        ))
+        Invoke-Checked -Stage 'multi_concern sibling clean' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $mcCopy['function-context'], '--address', 'concern.py@b1',
+            '--instruction', 'clean', '--cite', 'concern.py:1', '--repo', $MultiConcernRepo
+        ))
+        $mcCheck = Invoke-Checked -Stage 'multi_concern check remaining' -Expect 5 -Capture -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $mcCopy['block-context'], '--binder', $mcRecv['block-context'],
+            '--human', $MultiConcernHuman
+        ))
+        if (-not (($mcCheck -join "`n").Contains('answered by the human concern.py@b1: block-context -- add a TODO'))) {
+            Write-Host 'stage failed: multi_concern check remaining'
+            $mcCheck | Out-Host
+            exit 1
+        }
+        $mcShow = Invoke-Checked -Stage 'multi_concern human show' -Capture -CommandLine ($Launcher + @(
+            $Cmd.human, '--jacket', $MultiConcernJacket, '--stage', '4',
+            '--human', $MultiConcernHuman, '--show'
+        ))
+        if (($mcShow -join "`n").Contains('(unanswered)')) {
+            Write-Host 'stage failed: multi_concern human show'
+            $mcShow | Out-Host
+            exit 1
+        }
+    }
+    freeform = {
+        New-Item -ItemType Directory -Path $FreeformRepo | Out-Null
+        New-Item -ItemType Directory -Path $FreeformRun | Out-Null
+        Invoke-Checked -Stage 'freeform plant' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_freeform_plant; write_freeform_plant(Path(sys.argv[1]), Path(sys.argv[2]))',
+            $FreeformRepo, $Run
+        )
+        Initialize-Checkout -Stage 'freeform fixture' -Dir $FreeformRepo
+        $helperPath = Join-Path $FreeformRepo 'helper.py'
+        $guidePath = Join-Path $FreeformRepo 'guide.js'
+        $guideDraftSource = Join-Path $Run 'freeform-guide-draft.txt'
+        Invoke-Checked -Stage 'freeform gather' -CommandLine ($Launcher + @(
+            $Cmd.gather, '--repo', $FreeformRepo, '--out', $FreeformBinder,
+            $helperPath, $guidePath
+        ))
+        Invoke-Checked -Stage 'freeform topology' -CommandLine ($Launcher + @(
+            $Cmd.topology, '--build', '--binder', $FreeformBinder, '--run', $FreeformRun,
+            '--ref', 'HEAD', '--repo', $FreeformRepo, 'helper.py', 'guide.js',
+            '--stage', '4=ownership-context', '--stage', '5=block-context'
+        ))
+        Invoke-Checked -Stage 'freeform open 4' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $FreeformJacket, '--stage', '4',
+            '--repo', $FreeformRepo
+        ))
+        $ffEntry4 = Get-StageEntry -Name '4' -Jacket $FreeformJacket
+        $ffCopy4 = $ffEntry4.Copies[0]
+        $ffFindings4 = Join-Path (Join-Path (Join-Path $FreeformRun 'freeform') ([System.IO.Path]::GetFileNameWithoutExtension($ffCopy4))) 'findings.json'
+        $ffDecided4 = Join-Path (Join-Path $FreeformRun 'freeform') 'decided_4.json'
+        $ffDraftDir = Join-Path (Join-Path $FreeformRun 'freeform') 'draft'
+        $ffDraftGuide = Join-Path $ffDraftDir 'guide.js'
+        Invoke-Checked -Stage 'freeform sweep' -CommandLine ($Launcher + @(
+            $Cmd.freeform, 'sweep', '--findings', $ffFindings4,
+            '--binder', $ffEntry4.Received[0], '--copy', $ffCopy4,
+            '--repo', $FreeformRepo, '--file', 'guide.js', '--swept', '1,2'
+        ))
+        Invoke-Checked -Stage 'freeform mark' -CommandLine ($Launcher + @(
+            $Cmd.freeform, 'mark', '--findings', $ffFindings4,
+            '--binder', $ffEntry4.Received[0], '--copy', $ffCopy4,
+            '--repo', $FreeformRepo, '--at', 'guide.js:2',
+            '--instruction', 'correct', '--reason', 'config must be checked before running',
+            '--cite', 'guide.js:2'
+        ))
+        New-Item -ItemType Directory -Path $ffDraftDir -Force | Out-Null
+        Copy-Item -LiteralPath $guideDraftSource -Destination $ffDraftGuide
+        Invoke-Checked -Stage 'freeform decide' -CommandLine ($Launcher + @(
+            $Cmd.freeform, 'decide', '--decided', $ffDecided4,
+            '--jacket', $FreeformJacket, '--stage', '4',
+            '--repo', $FreeformRepo, '--at', 'guide.js:2',
+            '--instruction', 'correct', '--roles', 'ownership-context',
+            '--reason', 'config must be checked before running',
+            '--cite', 'guide.js:2'
+        ))
+        Invoke-Checked -Stage 'freeform mark helper clean' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $ffCopy4, '--address', 'helper.py@b1',
+            '--instruction', 'clean', '--cite', 'helper.py:1', '--repo', $FreeformRepo
+        ))
+        Invoke-Checked -Stage 'freeform check 4' -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $ffCopy4, '--binder', $ffEntry4.Received[0]
+        ))
+        Invoke-Checked -Stage 'freeform collate 4' -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $FreeformJacket, '--stage', '4',
+            '--proof-out', (Join-Path $FreeformRun 'proof4.json'),
+            '--chief-out', $FreeformChief4
+        ))
+        Invoke-Checked -Stage 'freeform close 4' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $FreeformJacket, '--stage', '4',
+            '--chief', $FreeformChief4
+        ))
+        Invoke-Checked -Stage 'freeform open 5' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $FreeformJacket, '--stage', '5',
+            '--repo', $FreeformRepo
+        ))
+        $ffRoot5 = (Get-StageEntry -Name '5' -Jacket $FreeformJacket).Root
+        Assert-Exists -Stage 'freeform open 5' -Path $ffRoot5
+        # stage reopen rolls back freeform/draft/ and downstream stage 5.
+        Invoke-Checked -Stage 'freeform reopen 4' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'reopen', '--jacket', $FreeformJacket, '--stage', '4',
+            '--repo', $FreeformRepo
+        ))
+        Assert-NotWritten -Stage 'freeform reopen 4' -Paths @($ffRoot5, $ffDraftGuide, $ffDecided4)
+        # Re-close stage 4, open stage 5, then exercise `stage cleanup --jacket`.
+        $ffEntry4b = Get-StageEntry -Name '4' -Jacket $FreeformJacket
+        $ffCopy4b = $ffEntry4b.Copies[0]
+        New-Item -ItemType Directory -Path $ffDraftDir -Force | Out-Null
+        Copy-Item -LiteralPath $guideDraftSource -Destination $ffDraftGuide
+        Invoke-Checked -Stage 'freeform decide again' -CommandLine ($Launcher + @(
+            $Cmd.freeform, 'decide', '--decided', $ffDecided4,
+            '--jacket', $FreeformJacket, '--stage', '4',
+            '--repo', $FreeformRepo, '--at', 'guide.js:2',
+            '--instruction', 'correct', '--roles', 'ownership-context',
+            '--reason', 'config must be checked before running',
+            '--cite', 'guide.js:2'
+        ))
+        Invoke-Checked -Stage 'freeform mark helper clean again' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $ffCopy4b, '--address', 'helper.py@b1',
+            '--instruction', 'clean', '--cite', 'helper.py:1', '--repo', $FreeformRepo
+        ))
+        Invoke-Checked -Stage 'freeform collate 4 again' -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $FreeformJacket, '--stage', '4',
+            '--proof-out', (Join-Path $FreeformRun 'proof4b.json'),
+            '--chief-out', $FreeformChief4
+        ))
+        Invoke-Checked -Stage 'freeform close 4 again' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $FreeformJacket, '--stage', '4',
+            '--chief', $FreeformChief4
+        ))
+        Invoke-Checked -Stage 'freeform open 5 again' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $FreeformJacket, '--stage', '5',
+            '--repo', $FreeformRepo
+        ))
+        $ffRoot5b = (Get-StageEntry -Name '5' -Jacket $FreeformJacket).Root
+        Assert-Exists -Stage 'freeform open 5 again' -Path $ffRoot5b
+        Invoke-Checked -Stage 'freeform cleanup' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'cleanup', '--jacket', $FreeformJacket, '--repo', $FreeformRepo
+        ))
+        $leftoverRoots = @(Get-ChildItem -LiteralPath $FreeformRun -Directory -Filter 'root*')
+        if ($leftoverRoots.Count -ne 0) {
+            Write-Host 'stage failed: freeform cleanup'
+            Write-Host "remaining root* dirs: $($leftoverRoots.Name -join ', ')"
+            exit 1
+        }
+        # Freeform-only prove_unchanged returns UNCHECKED and exits 0.
+        New-Item -ItemType Directory -Path $FreeformDraftOnlyDir | Out-Null
+        Copy-Item -LiteralPath $guideDraftSource -Destination (Join-Path $FreeformDraftOnlyDir 'guide.js')
+        $ffProve = Invoke-Checked -Stage 'freeform prove_unchanged' -Capture -CommandLine ($Launcher + @(
+            $Cmd.prove_unchanged, '--drafts', $FreeformDraftOnlyDir, '--repo', $FreeformRepo,
+            'guide.js'
+        ))
+        if (-not (($ffProve -join "`n").Contains('UNCHECKED (no reader)'))) {
+            Write-Host 'stage failed: freeform prove_unchanged'
+            $ffProve | Out-Host
+            exit 1
+        }
     }
 }
 

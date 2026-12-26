@@ -27,7 +27,12 @@ FORBIDDEN_BACKDOORS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("check --contract", re.compile(r"\bcheck\s+--contract\b")),
     ("distribute --shape", re.compile(r"\bdistribute\s+--shape\b")),
     ("distribute --seed", re.compile(r"\bdistribute\s+--seed\b")),
+    ("[[answer]]", re.compile(r"\[\[\s*answer\s*\]\]")),
+    ("closed.proof", re.compile(r"""['"]closed['"]\s*:\s*\{[^}]*['"]proof['"]""")),
 )
+
+#: Retired tokens still present in `src/plugin/` pending the `agents` update.
+PENDING_AGENTS_BACKDOORS: frozenset[str] = frozenset({"[[answer]]"})
 
 
 def shipped_code_files() -> list[Path]:
@@ -53,13 +58,17 @@ def _display_path(path: Path) -> str:
         return path.as_posix()
 
 
-def backdoor_violations(paths: Iterable[Path]) -> list[str]:
+def backdoor_violations(
+    paths: Iterable[Path], *, ignored: frozenset[str] = frozenset()
+) -> list[str]:
     """Return violations for any retired container/CLI backdoor token in `paths`."""
     violations: list[str] = []
     for path in paths:
         text = path.read_text(encoding="utf-8")
         label = _display_path(path)
         for token, pattern in FORBIDDEN_BACKDOORS:
+            if token in ignored:
+                continue
             for match in pattern.finditer(text):
                 line_no = text.count("\n", 0, match.start()) + 1
                 violations.append(
@@ -69,6 +78,12 @@ def backdoor_violations(paths: Iterable[Path]) -> list[str]:
 
 
 class TestShippedFilesCarryNoBackdoors(unittest.TestCase):
+    plugin_violations: list[str]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plugin_violations = backdoor_violations(shipped_plugin_files())
+
     def test_there_are_shipped_files_to_check(self):
         # Empty globs would make both scans vacuous.
         self.assertGreaterEqual(len(shipped_code_files()), 10)
@@ -78,7 +93,27 @@ class TestShippedFilesCarryNoBackdoors(unittest.TestCase):
         self.assertEqual(backdoor_violations(shipped_code_files()), [])
 
     def test_shipped_plugin_prose_carries_no_retired_backdoors(self):
-        self.assertEqual(backdoor_violations(shipped_plugin_files()), [])
+        pending_markers = tuple(
+            f"forbidden retired backdoor {token!r}"
+            for token in PENDING_AGENTS_BACKDOORS
+        )
+        remaining = [
+            line
+            for line in self.plugin_violations
+            if not any(marker in line for marker in pending_markers)
+        ]
+        self.assertEqual(remaining, [])
+
+    def test_pending_agents_backdoors_hit_shipped_plugin_files(self):
+        known = {token for token, _ in FORBIDDEN_BACKDOORS}
+        self.assertLessEqual(PENDING_AGENTS_BACKDOORS, known)
+        for token in sorted(PENDING_AGENTS_BACKDOORS):
+            marker = f"forbidden retired backdoor {token!r}"
+            with self.subTest(token=token):
+                self.assertTrue(
+                    any(marker in line for line in self.plugin_violations),
+                    f"stale PENDING_AGENTS_BACKDOORS token {token!r} has no hit",
+                )
 
 
 class TestTheBackdoorGateItselfFires(unittest.TestCase):
@@ -94,6 +129,8 @@ class TestTheBackdoorGateItselfFires(unittest.TestCase):
             ("check --contract", "Run `check --contract` for the schema.\n"),
             ("distribute --shape", "comment-review.py distribute --shape s\n"),
             ("distribute --seed", "comment-review.py distribute --seed 1\n"),
+            ("[[answer]]", "Record replies in [[answer]].\n"),
+            ("closed.proof", '{"closed": {"proof": "p.json"}}\n'),
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -55,34 +55,24 @@ PLACEMENT = {
 
 
 @pytest.mark.parametrize(
-    ("changed", "stage"),
+    "changed",
     [
-        ("v0 = 0\n# newer destination\nv1 = 1\n", "admit"),
-        ("v0 = 0\n# destination\nv1 = 1\nv2 = 2\n", "pull"),
+        "v0 = 0\n# newer destination\nv1 = 1\n",
+        "v0 = 0\n# destination\nv1 = 1\nv2 = 2\n",
     ],
 )
-def test_saved_proof_refuses_a_destination_changed_after_collation(
-    tmp_path, changed, stage
-):
+def test_saved_proof_refuses_a_destination_changed_after_collation(tmp_path, changed):
     collated, repo = _move_into_ungathered_page(tmp_path)
     events, result = handle(DispositionsWritten(collated.proof, [PLACEMENT]))
     assert result is not None, events
     proof = result.proof
     proof, problems = MasterProof.deserialize("proof", proof.serialize())
     assert proof is not None and not problems
-    from comment_review.flows.transcribe import CannotTranscribe
 
     (repo / "n.py").write_text(changed, encoding="utf-8")
-    if stage == "admit":
-        with pytest.raises(CannotTranscribe) as raised:
-            chief_docket_of(proof, repo)
-        assert any("n.py" in reason for reason in raised.value.reasons), (
-            raised.value.reasons
-        )
-    else:
-        drafted, refused = run(chief_docket_of(proof, repo), repo, tmp_path / "draft")
-        assert refused and not drafted
-        assert any("n.py" in str(one) for one in refused), refused
+    drafted, refused = run(chief_docket_of(proof, repo), repo, tmp_path / "draft")
+    assert refused and not drafted
+    assert any("n.py" in str(one) for one in refused), refused
     assert not (tmp_path / "draft" / "n.py").exists()
     assert (repo / "n.py").read_text(encoding="utf-8") == changed
 

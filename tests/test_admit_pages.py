@@ -164,6 +164,7 @@ def test_collate_exits_unreadable_for_a_sheet_sha_that_disagrees_with_its_binder
         *a_jacket_naming(binder_path, [copy_path]),
         "--proof-out",
         str(proof_path),
+        with_stderr=True,
     )
     assert code == 2, out
     assert "m.py: sha disagrees with stage binder" in out, out

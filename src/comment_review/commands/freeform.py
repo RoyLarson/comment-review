@@ -21,10 +21,8 @@ when an input file or `@path` cannot be read.
 """
 
 import argparse
-import sys
 from pathlib import Path
 
-from comment_review import constants
 from comment_review.commands.report import (
     BROKEN,
     OK,
@@ -138,7 +136,6 @@ def _validate_clear_or_placing(
 
 def main() -> int:
     """Record swept lines, a freeform finding, or a stage freeform decision."""
-    constants.utf8_console()
     ap = _build_parser()
     args = ap.parse_args()
     if args.verb == "mark":
@@ -220,7 +217,3 @@ def main() -> int:
         raw_sources=args.sources,
     )
     return _finish(done, broken, unreadable)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

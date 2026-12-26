@@ -27,7 +27,7 @@ def test_distribution_preserves_reading_on_disjoint_empty_sheets():
         Kind.EDITORIAL,
         "original",
         tuple(Dispatch(Role.BLOCK_CONTEXT, (page.path,)) for page in binder.pages),
-        series=("z",),
+        series=("a",),
     )
     received = assigned_binder(binder, stage)
     assert [page.reading for page in received.pages] == [

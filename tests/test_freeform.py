@@ -381,7 +381,7 @@ class TestFreeformContainers:
 
 
 class TestFreeformCLI:
-    def test_registered_with_utf8_console_and_no_json_flag(self):
+    def test_registered_without_json_flag_or_command_utf8_console(self):
         assert Command.FREEFORM in COMMANDS
         assert "freeform" in COMMANDS
         path = ROOT / "src" / "comment_review" / "commands" / "freeform.py"
@@ -393,7 +393,7 @@ class TestFreeformCLI:
             for node in ast.walk(tree)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         ]
-        assert "utf8_console" in calls
+        assert "utf8_console" not in calls
 
     def test_sweep_mark_and_clear_round_trip(self, tmp_path, monkeypatch, capsys):
         repo, binder_path, copy_path = _copy_and_binder(tmp_path)

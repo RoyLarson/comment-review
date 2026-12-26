@@ -94,7 +94,11 @@ from comment_review.flows.jacket import (
     stored_path,
 )
 from comment_review.flows.page_for import page_of
-from comment_review.flows.proof_io import decode_chief_copy, load_binder
+from comment_review.flows.proof_io import (
+    decode_chief_copy,
+    load_binder,
+    repo_root_of,
+)
 from comment_review.flows.proof_setter import Refusal
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.source import Cache, source_of
@@ -1549,6 +1553,13 @@ def refresh_stage_proof(
     stage_name = proof.stage
     entry = jacket.stages.get(stage_name)
     if entry is None or entry.closed is not None:
+        return []
+    proof_root = repo_root_of(None, (proof.read_from,)) if jacket_path is None else None
+    if (
+        proof_root is not None
+        and str(proof_root).strip()
+        and proof_root.resolve() != resolved_path(entry.root, jacket_file)
+    ):
         return []
     run_dir = jacket_file.parent.resolve()
     if (

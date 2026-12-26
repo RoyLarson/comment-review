@@ -1327,3 +1327,51 @@ def test_publish_bundle_exdev_fallback_inside_repo_and_close_routes_oserror(
     close_reasons = close_stage(jacket_file, "4a", chief_path, repo)
     assert close_reasons
     assert any("cannot build" in line for line in close_reasons)
+
+
+def test_refresh_stage_proof_ignores_sibling_jacket_with_mismatched_root(
+    tmp_path: Path,
+) -> None:
+    from comment_review.desk.proof.master_proof import MasterProof
+    from comment_review.flows.stage import refresh_stage_proof
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    other_repo = tmp_path / "other_repo"
+    other_repo.mkdir()
+
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose([("4a", [("block-context", 1)])], initial.binder)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines, reasons = open_stage(jacket_file, "4a", repo)
+    assert reasons == [] and lines
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+
+    proof_out = run_dir / "other_proof.json"
+    other_proof = MasterProof(
+        stage="4a",
+        read_from={"root": str(other_repo.resolve())},
+        edit_copies=(),
+        page_readings={},
+    )
+    assert refresh_stage_proof(proof_out, other_proof) == []
+    assert not (run_dir / "proof_4a").exists()
+
+    stage_root = resolved_path(jacket.stages["4a"].root, jacket_file)
+    matching_proof = MasterProof(
+        stage="4a",
+        read_from={"root": str(stage_root)},
+        edit_copies=(),
+        page_readings={},
+    )
+    assert refresh_stage_proof(proof_out, matching_proof) == []
+    assert (run_dir / "proof_4a").is_dir()

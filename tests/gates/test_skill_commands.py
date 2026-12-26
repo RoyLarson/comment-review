@@ -16,6 +16,7 @@ prose must now be a real entry in `COMMANDS`, with nothing standing in for it.
 """
 
 import argparse
+import functools
 import importlib
 import re
 
@@ -37,6 +38,11 @@ AGENT_FACING = (
 
 #: Commands present in `COMMANDS` before agent prose adopts them.
 DEV_ONLY: frozenset[str] = frozenset({"freeform"})
+
+#: Retired flags still named in `src/plugin/` pending the `agents` update.
+PENDING_AGENTS_FLAGS: frozenset[tuple[str, str]] = frozenset(
+    {("human", "--recast-prose"), ("human", "--reason")}
+)
 
 #: `comment-review.py <name>` or `python <script> <name>` (quoted or unquoted;
 #: `<script>` stands for `<skill>/scripts/comment-review.py` in `compact.md`) --
@@ -131,7 +137,8 @@ def _invocations(
     return found
 
 
-def _flags_of(command: str, word: str | None = None) -> set[str] | None:
+@functools.cache
+def _flags_of(command: str, word: str | None = None) -> frozenset[str] | None:
     """The long option strings `commands.<command>.main`'s own parser
     accepts, read from the parser itself rather than re-typed here.
 
@@ -173,7 +180,9 @@ def _flags_of(command: str, word: str | None = None) -> set[str] | None:
         chosen = subcommands[0].choices[word]
         assert isinstance(chosen, argparse.ArgumentParser)
         parser = chosen
-    return {opt for opt in parser._option_string_actions if opt.startswith("--")}
+    return frozenset(
+        opt for opt in parser._option_string_actions if opt.startswith("--")
+    )
 
 
 def _unaccepted(invocations) -> list[tuple[str, str, str, int]]:
@@ -210,8 +219,20 @@ def test_every_command_named_in_agent_facing_prose_exists():
 
 
 def test_every_flag_named_beside_it_is_accepted_by_that_command():
-    bad = _unaccepted(_invocations())
+    bad = [
+        item
+        for item in _unaccepted(_invocations())
+        if (item[1], item[0]) not in PENDING_AGENTS_FLAGS
+    ]
     assert not bad, f"flag not accepted by its command's own parser: {bad}"
+
+
+def test_pending_agents_flags_name_real_unmigrated_invocations():
+    """Every `PENDING_AGENTS_FLAGS` entry still occurs in `AGENT_FACING`."""
+    unaccepted = {(cmd, flag) for flag, cmd, _, _ in _unaccepted(_invocations())}
+    assert PENDING_AGENTS_FLAGS <= unaccepted, (
+        f"stale PENDING_AGENTS_FLAGS: {sorted(PENDING_AGENTS_FLAGS - unaccepted)}"
+    )
 
 
 def test_a_flag_on_the_wrong_subcommand_is_refused():

@@ -384,13 +384,10 @@ LANDINGS: dict[str, Landing] = {
     # collate escalates c1: block-context and function-context each replace
     # the same `false`. In the turn block-context corrects its change to
     # this text and function-context patches its own to the same, so the two
-    # sides come to one text -- which the two roles that cleaned c1 have
-    # still not seen, so the place is carried forward to them
-    # (`Process: #180`) and the chief takes the text in. `marked` is
-    # block-context's first-round change, which the turn replaced.
+    # sides converge and settle `State.AGREED` in turn 1.
     "fib.py@c1": Landing(
         "text",
-        route="disposition",
+        route="turn",
         filed=("correct", "clean"),
         text="  # every call, cached or not",
         claim={"false": "memoised or not", "true": "cached or not"},
@@ -443,11 +440,15 @@ LANDINGS: dict[str, Landing] = {
     # the empty remainder here (`Process: #388`); the text it carried now
     # lives at b0.
     "fib.py@b1": Landing("removed", route="disposition", filed=("move", "query")),
-    # collate escalates a3. In the turn block-context withdraws,
-    # function-context agrees with module-context's side, and module-context
-    # holds, so ownership-context is asked a composition in turn 2 and patches
-    # it; disposition keeps the original over both.
-    "fib.py@a3": Landing("kept", route="disposition", filed=("correct", "clean")),
+    # collate escalates a3. In turn 1 block-context withdraws, function-context
+    # agrees with module-context's side, and module-context holds, so two sides
+    # converge on module-context's wording and settle `State.AGREED`.
+    "fib.py@a3": Landing(
+        "text",
+        route="turn",
+        filed=("correct", "clean"),
+        text='    """The nth Fibonacci number, beginning at fib(0) = 0."""',
+    ),
     # the code concern, `CODE_CONCERN`: block-context's human-review query,
     # settled by `code concern`, stops `check` and `collate` until the author
     # answers it (`Process: #197`, `#199`). The answer in `HUMAN` is `add a
@@ -615,7 +616,7 @@ LANDINGS: dict[str, Landing] = {
         route="disposition",
         filed=("move", "query"),
         text="    # Every lookup is recorded.",
-        marked=" Entries are never removed.",
+        marked="# Entries are never removed.",
     ),
     # and its destination: the paragraph `b3` already held with the snippet
     # on a line below it, which is the move's `--raw-text` -- the destination
@@ -734,7 +735,7 @@ LANDINGS: dict[str, Landing] = {
             "    # True when the key is in the log."
             " Each lookup goes through this store."
         ),
-        marked=" Every lookup goes through this store.",
+        marked="# Every lookup goes through this store.",
     ),
     # and its destination, which stays empty: the move it was the landing of
     # is off at both ends, and no role filed anything else there, so nothing
@@ -755,7 +756,17 @@ LANDINGS: dict[str, Landing] = {
     # reach the revise unchanged, which is where the compacting stage reads
     # them: `b13` and `b15` run over its cap and are dealt, and the docstring
     # `a7`, the one-line `b14` and the trailing `c15` are not.
-    "store.py@a7": Landing("kept", route="mark", filed=("clean",)),
+    "store.py@a7": Landing(
+        "text",
+        route="turn",
+        filed=("correct", "clean"),
+        text=(
+            '    """Two numbers, one line.\n'
+            "\n"
+            "    The report prints the count and share, in that order.\n"
+            '    """'
+        ),
+    ),
     "store.py@b13": Landing("kept", route="mark", filed=("clean",)),
     "store.py@b14": Landing("kept", route="mark", filed=("clean",)),
     "store.py@b15": Landing("kept", route="mark", filed=("clean",)),
@@ -777,7 +788,7 @@ LANDINGS: dict[str, Landing] = {
         route="disposition",
         filed=("move", "clean", "query"),
         text="    # Each key is counted once.",
-        marked=" A repeat asks for a key already counted.",
+        marked="# A repeat asks for a key already counted.",
     ),
     # and its destination, where the move's arrival -- the paragraph with the
     # snippet on a line below it, the move's `--raw-text` -- stands beside
@@ -795,7 +806,7 @@ LANDINGS: dict[str, Landing] = {
         route="disposition",
         filed=("move", "clean", "correct", "query"),
         text=(
-            "    # The lookups that asked for a key again: a repeat\n"
+            "    # The lookups that asked for a key again. A repeat\n"
             "    # asks for a key already counted."
         ),
         marked=(
@@ -1025,8 +1036,17 @@ ANSWERS: dict[str, dict[str, dict]] = {
             "instruction": "stet",
             "reason": "what a repeat is belongs beside the count that ignores it",
         },
+        "store.py@a7": {
+            "instruction": "withdraw",
+            "reason": "numbers already says what summary returns",
+        },
     },
     "function-context": {
+        "store.py@a7": {
+            "instruction": "clean",
+            "reason": "count and share reads plainly",
+            "sources": page_source("store.py@a7"),
+        },
         "fib.py@c1": {
             "instruction": "patch",
             "reason": "every call reads closer to what wrapper increments on",
@@ -1092,8 +1112,18 @@ ANSWERS: dict[str, dict[str, dict]] = {
             "reason": "how one function's guard is worded is not my remit",
             "sources": [{"cite": "rate.py:5", "verbatim": "if total == 0:"}],
         },
+        "store.py@a7": {
+            "instruction": "clean",
+            "reason": "count and share matches the summary docstring",
+            "sources": page_source("store.py@a7"),
+        },
     },
     "ownership-context": {
+        "store.py@a7": {
+            "instruction": "clean",
+            "reason": "summary owns both values",
+            "sources": page_source("store.py@a7"),
+        },
         "fib.py@b17": {
             "instruction": "query",
             "claim": {
@@ -1212,12 +1242,10 @@ ANSWERS2: dict[str, dict[str, dict]] = {
         },
     },
     "module-context": {
-        "fib.py@c1": {
-            "instruction": "correct",
-            "claim": {"false": "every call", "true": "each call"},
-            "reason": "each call is one call at a time, which is what the counter adds",
-            "sources": page_source("fib.py@c1"),
-            "change": "  # each call, cached or not",
+        "store.py@a7": {
+            "instruction": "clean",
+            "reason": "count and share matches the summary docstring",
+            "sources": page_source("store.py@a7"),
         },
         "fib.py@b8": {
             "instruction": "hold",
@@ -1246,22 +1274,15 @@ ANSWERS2: dict[str, dict[str, dict]] = {
         },
     },
     "ownership-context": {
-        "fib.py@c1": {
+        "store.py@a7": {
             "instruction": "clean",
-            "reason": "the two roles' wording says what the counter counts",
-            "sources": page_source("fib.py@c1"),
+            "reason": "summary owns both values",
+            "sources": page_source("store.py@a7"),
         },
         "fib.py@b9": {
             "instruction": "clean",
             "reason": "the paragraph reads as one, whichever verb it takes",
             "sources": page_source("fib.py@b9"),
-        },
-        "fib.py@a3": {
-            "instruction": "patch",
-            "claim": {"from": "beginning at", "to": "counted from"},
-            "reason": "counted from is the phrase the module docstring uses",
-            "sources": page_source("fib.py@a3"),
-            "change": '    """The nth Fibonacci number, counted from fib(0) = 0."""',
         },
         "fib.py@b8": {
             "instruction": "hold",
@@ -1296,24 +1317,6 @@ ANSWERS2: dict[str, dict[str, dict]] = {
 #: The entries after those rule what no turn was run for: the five changes
 #: and two moves only their proposer read (`Process: #385`, `#388`).
 DISPOSITIONS = [
-    {
-        "address": "fib.py@c1",
-        "answer": "taken_in",
-        "side": "block-context",
-        "reason": (
-            "block-context and function-context came to one wording in the "
-            "turn, and it says what the counter counts"
-        ),
-    },
-    {
-        "address": "fib.py@a3",
-        "answer": "taken_in",
-        "side": "original",
-        "reason": (
-            "the rewording still standing after the turn reads no more"
-            " correctly than the wording already there"
-        ),
-    },
     {
         "address": "fib.py@b9",
         "answer": "recast",
@@ -1521,6 +1524,8 @@ def write_texts(run: Path) -> dict[str, Path]:
         for address, fields in given.items()
         if "change" in fields
     }
+    # Clauses spelled inline at `mark` leave no `.txt` landing file to read.
+    inline = {"fib.py@a3", "store.py@a7"}
     for address, landing in LANDINGS.items():
         if landing.claim is not None:
             for key, value in landing.claim.items():
@@ -1529,7 +1534,7 @@ def write_texts(run: Path) -> dict[str, Path]:
                 paths[f"{address}:{key}"] = path
             continue
         carried = landing.marked
-        if carried is None and address not in recast | turned:
+        if carried is None and address not in recast | turned | inline:
             carried = landing.text
         if carried is None:
             continue
@@ -1888,7 +1893,7 @@ def emit_compacting_topology_args() -> None:
         "--series",
         f"{COMPACTING_STAGE}=b,c",
         "--admits",
-        f"{COMPACTING_STAGE}=patch,drop,add,clean",
+        f"{COMPACTING_STAGE}=patch,drop,clean,query",
     ]
     print("\n".join(args))
 
@@ -2014,7 +2019,7 @@ EXPECTED = (
     "@logged\n"
     "@functools.cache\n"
     "def fib(n):\n"
-    '    """The nth Fibonacci number, counting from fib(0) = 0."""\n'
+    '    """The nth Fibonacci number, beginning at fib(0) = 0."""\n'
     "    if n < 2:  # base case\n"
     "        return n\n"
     "    return fib(n - 1) + fib(n - 2)\n"
@@ -2107,7 +2112,7 @@ STORE_EXPECTED = (
     "def summary(log, found):\n"
     '    """Two numbers, one line.\n'
     "\n"
-    "    The report prints the count and the share, in that order.\n"
+    "    The report prints the count and share, in that order.\n"
     '    """\n'
     "    # The store keeps every lookup it has ever answered, and the count\n"
     "    # is what the report prints at the end of the day. Nothing is ever\n"
@@ -2135,7 +2140,7 @@ TALLY_EXPECTED = (
     "\n"
     "\n"
     "def repeats(log):\n"
-    "    # The lookups that asked for a key again: a repeat\n"
+    "    # The lookups that asked for a key again. A repeat\n"
     "    # asks for a key already counted.\n"
     "    return len(log) - tally(log)\n"
 )
@@ -2248,7 +2253,7 @@ ROLE_STORE_DRAFT = (
     "def summary(log, found):\n"
     '    """Two numbers, one line.\n'
     "\n"
-    "    The report prints the count and the share, in that order.\n"
+    "    The report prints the count and share, in that order.\n"
     '    """\n'
     "    # The store keeps every lookup it has ever answered, and the count\n"
     "    # is what the report prints at the end of the day. Nothing is ever\n"
@@ -2316,13 +2321,18 @@ def _diff3_entry(address: str, base: str, sides: dict[str, str], composed: str) 
         else:
             spans.append([start, end])
 
+    def append_terminated(out: list[str], lines: list[str]) -> None:
+        out.extend(lines)
+        if lines and not lines[-1].endswith("\n"):
+            out.append("\n")
+
     rendered: list[str] = []
     at = 0
     for start, end in spans:
         rendered.extend(base_lines[at:start])
         rendered.append("<<<<<<< conflict\n")
         rendered.append("||||||| base\n")
-        rendered.extend(base_lines[start:end])
+        append_terminated(rendered, base_lines[start:end])
         for role in roles:
             touching = any(
                 tag != "equal"
@@ -2332,13 +2342,15 @@ def _diff3_entry(address: str, base: str, sides: dict[str, str], composed: str) 
             if not touching:
                 continue
             rendered.append(f"======= {role}\n")
+            piece: list[str] = []
             for tag, i1, i2, j1, j2 in opcodes[role]:
                 if tag == "equal":
                     if i2 <= start or i1 >= end:
                         continue
-                    rendered.extend(base_lines[max(i1, start) : min(i2, end)])
+                    piece.extend(base_lines[max(i1, start) : min(i2, end)])
                 elif (start <= i1 <= end) if i1 == i2 else (i1 < end and i2 > start):
-                    rendered.extend(sides_lines[role][j1:j2])
+                    piece.extend(sides_lines[role][j1:j2])
+            append_terminated(rendered, piece)
         rendered.append(">>>>>>> end\n")
         at = end
     rendered.extend(base_lines[at:])
@@ -2391,10 +2403,18 @@ _ROLE_RATE_DIFF = _unified_view(
 _ROLE_STORE_DIFF = _unified_view(
     [
         (
+            "store.py@a7",
+            '    """Two numbers, one line.\n'
+            "\n"
+            "    The report prints the count and the share, in that order.\n"
+            '    """',
+            str(LANDINGS["store.py@a7"].text),
+        ),
+        (
             "store.py@b9",
             "    # The number of lookups the store has seen.",
             "    # The count of lookups the store has seen.",
-        )
+        ),
     ]
 )
 
@@ -2408,9 +2428,23 @@ _ROLE_TALLY_DIFF = _unified_view(
     ]
 )
 
+ROLE_IMPRIMATUR = (
+    "{\n"
+    '  "fib.py": [\n'
+    '    "a2",\n'
+    '    "a3"\n'
+    "  ],\n"
+    '  "rate.py": [],\n'
+    '  "store.py": [\n'
+    '    "a7"\n'
+    "  ],\n"
+    '  "tally.py": []\n'
+    "}\n"
+)
+
 
 def write_role_draft(root: Path) -> tuple[Path, Path, Path, Path]:
-    """Write the four role drafts and their `.diff` sidecars to `root`.
+    """Write the four role drafts, their views, and `imprimatur.json` to `root`.
 
     Args:
         root: the directory to write into. Not created here -- the smoke
@@ -2419,21 +2453,28 @@ def write_role_draft(root: Path) -> tuple[Path, Path, Path, Path]:
     Returns:
         The four paths written, `fib.py`'s first.
     """
-    fib = root / "fib.py"
+    pages = root / "pages"
+    views = root / "views"
+    pages.mkdir(parents=True, exist_ok=True)
+    views.mkdir(parents=True, exist_ok=True)
+    fib = pages / "fib.py"
     fib.write_text(ROLE_DRAFT, encoding="utf-8", newline="\n")
-    (root / "fib.py.diff").write_text(_ROLE_FIB_DIFF, encoding="utf-8", newline="\n")
-    rate = root / "rate.py"
+    (views / "fib.py.diff").write_text(_ROLE_FIB_DIFF, encoding="utf-8", newline="\n")
+    rate = pages / "rate.py"
     rate.write_text(ROLE_RATE_DRAFT, encoding="utf-8", newline="\n")
-    (root / "rate.py.diff").write_text(_ROLE_RATE_DIFF, encoding="utf-8", newline="\n")
-    store = root / "store.py"
+    (views / "rate.py.diff").write_text(_ROLE_RATE_DIFF, encoding="utf-8", newline="\n")
+    store = pages / "store.py"
     store.write_text(ROLE_STORE_DRAFT, encoding="utf-8", newline="\n")
-    (root / "store.py.diff").write_text(
+    (views / "store.py.diff").write_text(
         _ROLE_STORE_DIFF, encoding="utf-8", newline="\n"
     )
-    tally = root / "tally.py"
+    tally = pages / "tally.py"
     tally.write_text(ROLE_TALLY_DRAFT, encoding="utf-8", newline="\n")
-    (root / "tally.py.diff").write_text(
+    (views / "tally.py.diff").write_text(
         _ROLE_TALLY_DIFF, encoding="utf-8", newline="\n"
+    )
+    (root / "imprimatur.json").write_text(
+        ROLE_IMPRIMATUR, encoding="utf-8", newline="\n"
     )
     return fib, rate, store, tally
 
@@ -2495,13 +2536,18 @@ COLLIDE_SAME_SENTENCE = (
 
 #: What `proof --copy` drafts of `rate.py` from a copy holding the role's
 #: `correct` and the move whose destination is `COLLIDE_SAME_SENTENCE`: both
-#: edits land on the one line, the `correct`'s and the snippet's.
+#: edits land on the paragraph, wrapped to the run's 88-column width.
+COLLIDE_SAME_SENTENCE_COMPOSED = (
+    "    # Zero calls give a zero rate: nothing was asked of the cache."
+    " The rate is hits over\n"
+    "    # total, never more than one."
+    " Kept for callers that ask for a share rather than a\n"
+    "    # rate."
+)
+
 COLLIDE_SAME_SENTENCE_DRAFT = (
     "def rate(hits, total):\n"
-    "    # Zero calls give a zero rate: nothing\n"
-    "    # was asked of the cache. The rate is\n"
-    "    # hits over total, never more than one."
-    " Kept for callers that ask for a share rather than a rate.\n"
+    f"{COLLIDE_SAME_SENTENCE_COMPOSED}\n"
     "    if total == 0:\n"
     "        return 0.0\n"
     "    return hits / total  # share of calls the cache answered\n"
@@ -2567,9 +2613,10 @@ def write_collide_draft(root: Path) -> tuple[Path, Path, Path, Path]:
         The four paths written, `fib.py`'s first.
     """
     fib, rate, store, tally = write_role_draft(root)
+    views = root / "views"
     rate.write_text(COLLIDE_RATE_DRAFT, encoding="utf-8", newline="\n")
     composed = COLLIDE_SNIPPET + "\n" + _ROLE_RATE_B1
-    (root / "rate.py.diff").write_text(
+    (views / "rate.py.diff").write_text(
         _unified_view(
             [
                 ("rate.py@b1", COLLIDE_RATE_BASE, composed),
@@ -2579,7 +2626,7 @@ def write_collide_draft(root: Path) -> tuple[Path, Path, Path, Path]:
         encoding="utf-8",
         newline="\n",
     )
-    (root / "rate.py.diff3").write_text(
+    (views / "rate.py.diff3").write_text(
         _diff3_entry(
             "rate.py@b1",
             COLLIDE_RATE_BASE,
@@ -2603,9 +2650,10 @@ def write_same_sentence_draft(root: Path) -> tuple[Path, Path, Path, Path]:
         The four paths written, `fib.py`'s first.
     """
     fib, rate, store, tally = write_role_draft(root)
+    views = root / "views"
     rate.write_text(COLLIDE_SAME_SENTENCE_DRAFT, encoding="utf-8", newline="\n")
-    composed = _ROLE_RATE_B1 + " " + COLLIDE_SNIPPET.strip().removeprefix("# ")
-    (root / "rate.py.diff").write_text(
+    composed = COLLIDE_SAME_SENTENCE_COMPOSED
+    (views / "rate.py.diff").write_text(
         _unified_view(
             [
                 ("rate.py@b1", COLLIDE_RATE_BASE, composed),
@@ -2615,7 +2663,7 @@ def write_same_sentence_draft(root: Path) -> tuple[Path, Path, Path, Path]:
         encoding="utf-8",
         newline="\n",
     )
-    (root / "rate.py.diff3").write_text(
+    (views / "rate.py.diff3").write_text(
         _diff3_entry(
             "rate.py@b1",
             COLLIDE_RATE_BASE,
@@ -2628,23 +2676,29 @@ def write_same_sentence_draft(root: Path) -> tuple[Path, Path, Path, Path]:
     return fib, rate, store, tally
 
 
+WRAP_IMPRIMATUR = '{\n  "rate.py": []\n}\n'
+
+
 def write_wrap_plant(run: Path, expected: Path) -> tuple[Path, Path]:
-    """Write `WRAP_DROP` for `mark`, `WRAP_RATE_DRAFT`, and its `.diff` view.
+    """Write `WRAP_DROP` for `mark`, and the expected partitioned bundle.
 
     Args:
         run: the run directory; the clause goes to `wrap-drop.txt` in it,
             which the smoke script passes to `mark` as `@path`.
-        expected: the directory the expected draft goes into. Not created
-            here -- the smoke script creates it first.
+        expected: the directory the expected draft bundle goes into.
 
     Returns:
-        The clause file and the expected `rate.py`.
+        The clause file and the expected `pages/rate.py`.
     """
     clause = run / "wrap-drop.txt"
     clause.write_text(WRAP_DROP, encoding="utf-8", newline="\n")
-    rate = expected / "rate.py"
+    pages = expected / "pages"
+    views = expected / "views"
+    pages.mkdir(parents=True, exist_ok=True)
+    views.mkdir(parents=True, exist_ok=True)
+    rate = pages / "rate.py"
     rate.write_text(WRAP_RATE_DRAFT, encoding="utf-8", newline="\n")
-    (expected / "rate.py.diff").write_text(
+    (views / "rate.py.diff").write_text(
         _unified_view(
             [
                 (
@@ -2658,6 +2712,9 @@ def write_wrap_plant(run: Path, expected: Path) -> tuple[Path, Path]:
         ),
         encoding="utf-8",
         newline="\n",
+    )
+    (expected / "imprimatur.json").write_text(
+        WRAP_IMPRIMATUR, encoding="utf-8", newline="\n"
     )
     return clause, rate
 
@@ -2774,7 +2831,7 @@ SECOND_EXPECTED = (
     "@logged\n"
     "@functools.cache\n"
     "def fib(n):\n"
-    '    """The nth Fibonacci number, counting from fib(0) = 0."""\n'
+    '    """The nth Fibonacci number, beginning at fib(0) = 0."""\n'
     "    if n < 2:  # base case\n"
     "        return n\n"
     "    return fib(n - 1) + fib(n - 2)\n"
@@ -2879,14 +2936,13 @@ PARTIAL_EXPECTED = (
 #: two lines, and admitting the edit instructions and `clean`
 #: (`decision-log.md Process: #193`).
 COMPACTING_STAGE = "6"
-COMPACTING_ROLE = "block-context"
+COMPACTING_ROLE = "compact"
 COMPACTING_CAP = 2
 
-#: `summary`'s five places, which the first stage's four roles clean and the
-#: compacting stage reads out of the revise. They carry the same addresses in
-#: both trees: `summary` is appended below everything the first stage edits.
+#: `summary`'s remaining four places, which the first stage's four roles mark `clean`
+#: and the compacting stage reads out of the revise. `store.py@a7` carries the
+#: two-role composition where `block-context` withdraws in turn 1.
 UNTOUCHED = (
-    "store.py@a7",
     "store.py@b13",
     "store.py@b14",
     "store.py@b15",
@@ -3050,7 +3106,7 @@ COMPACTED_EXPECTED = (
     "def summary(log, found):\n"
     '    """Two numbers, one line.\n'
     "\n"
-    "    The report prints the count and the share, in that order.\n"
+    "    The report prints the count and share, in that order.\n"
     '    """\n'
     "    # Every lookup is kept, so the count the report prints\n"
     "    # at the end of the day only goes up.\n"
@@ -3064,18 +3120,19 @@ COMPACTED_EXPECTED = (
 )
 
 
-#: The imprimatur `proof --jacket` writes beside the whole run's drafts. The
-#: second stage rewords `fib.py`'s module and `logged` docstrings (`a0`, `a1`)
-#: and gives `wrapper` one (`a2`); no other page's docstrings change.
+#: The imprimatur `proof --jacket` writes beside the whole run's drafts.
 PROOF_IMPRIMATUR = (
     "{\n"
     '  "fib.py": [\n'
     '    "a0",\n'
     '    "a1",\n'
-    '    "a2"\n'
+    '    "a2",\n'
+    '    "a3"\n'
     "  ],\n"
     '  "rate.py": [],\n'
-    '  "store.py": [],\n'
+    '  "store.py": [\n'
+    '    "a7"\n'
+    "  ],\n"
     '  "tally.py": []\n'
     "}\n"
 )
@@ -3113,6 +3170,11 @@ _PROOF_VIEWS: dict[str, str] = {
                 str(LANDINGS["fib.py@a1"].text),
             ),
             ("fib.py@a2", "", str(LANDINGS["fib.py@a2"].text)),
+            (
+                "fib.py@a3",
+                '    """The nth Fibonacci number, counting from fib(0) = 0."""',
+                str(LANDINGS["fib.py@a3"].text),
+            ),
             ("fib.py@b0", "", str(LANDINGS["fib.py@b0"].text)),
             (
                 "fib.py@b1",
@@ -3160,6 +3222,14 @@ _PROOF_VIEWS: dict[str, str] = {
     ),
     "store.py.diff": _unified_view(
         [
+            (
+                "store.py@a7",
+                '    """Two numbers, one line.\n'
+                "\n"
+                "    The report prints the count and the share, in that order.\n"
+                '    """',
+                str(LANDINGS["store.py@a7"].text),
+            ),
             (
                 "store.py@b1",
                 "    # Every lookup is recorded. Entries are never removed.",
@@ -3210,17 +3280,19 @@ _PROOF_VIEWS: dict[str, str] = {
 
 
 def write_proof_views(root: Path) -> list[Path]:
-    """Write the `.diff` comparison views beside `proof`'s drafts.
+    """Write comparison views into `root / "views"`.
 
     Args:
-        root: the directory to write into. Not created here.
+        root: the expected bundle directory to write into.
 
     Returns:
         The paths written.
     """
+    views = root / "views"
+    views.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for name, body in _PROOF_VIEWS.items():
-        path = root / name
+        path = views / name
         path.write_text(body, encoding="utf-8", newline="\n")
         written.append(path)
     return written
@@ -3260,12 +3332,16 @@ def write_partial_expected(root: Path) -> Path:
     Returns:
         The path written.
     """
-    path = root / "store.py"
+    pages = root / "pages"
+    views = root / "views"
+    pages.mkdir(parents=True, exist_ok=True)
+    views.mkdir(parents=True, exist_ok=True)
+    path = pages / "store.py"
     path.write_text(PARTIAL_EXPECTED, encoding="utf-8", newline="\n")
     (root / "imprimatur.json").write_text(
         PARTIAL_IMPRIMATUR, encoding="utf-8", newline="\n"
     )
-    (root / "store.py.diff").write_text(
+    (views / "store.py.diff").write_text(
         _unified_view(
             [
                 (
@@ -3441,6 +3517,7 @@ def write_set_proof_plant(repo: Path, run_dir: Path) -> dict[str, Path]:
     beta = repo / "beta.py"
     beta.write_text(SET_BETA_FIXTURE, encoding="utf-8", newline="\n")
     texts = {
+        "f0_move": ("set-alpha-f0-move.txt", "#!/usr/bin/env python3"),
         "b1_base": ("set-alpha-b1-base.txt", SET_ALPHA_B1_BASE),
         "b1_60": ("set-alpha-b1-60.txt", SET_ALPHA_B1_60),
         "b1_80": ("set-alpha-b1-80.txt", SET_ALPHA_B1_80),
@@ -3452,3 +3529,37 @@ def write_set_proof_plant(repo: Path, run_dir: Path) -> dict[str, Path]:
         path.write_text(body, encoding="utf-8", newline="\n")
         out[key] = path
     return out
+
+
+MULTI_CONCERN_FIXTURE = (
+    "def fetch(items):\n    # Cache is never cleared.\n    return items\n"
+)
+
+
+def write_multi_concern_plant(repo: Path) -> dict[str, Path]:
+    """Write the `.py` fixture for the multi-role code-concern check."""
+    concern = repo / "concern.py"
+    concern.write_text(MULTI_CONCERN_FIXTURE, encoding="utf-8", newline="\n")
+    return {"concern": concern}
+
+
+FREEFORM_PY_FIXTURE = (
+    "def greet(name):\n    # Return a greeting.\n    return f'hello {name}'\n"
+)
+
+FREEFORM_GUIDE_FIXTURE = (
+    "// Operations guide\n// Run the helper after updating config.\n"
+)
+
+FREEFORM_GUIDE_DRAFT = "// Operations guide\n// Run the helper after checking config.\n"
+
+
+def write_freeform_plant(repo: Path, run_dir: Path) -> dict[str, Path]:
+    """Write the `.py` and freeform `.js` files for the freeform CLI section."""
+    helper = repo / "helper.py"
+    helper.write_text(FREEFORM_PY_FIXTURE, encoding="utf-8", newline="\n")
+    guide = repo / "guide.js"
+    guide.write_text(FREEFORM_GUIDE_FIXTURE, encoding="utf-8", newline="\n")
+    draft = run_dir / "freeform-guide-draft.txt"
+    draft.write_text(FREEFORM_GUIDE_DRAFT, encoding="utf-8", newline="\n")
+    return {"helper": helper, "guide": guide, "draft": draft}

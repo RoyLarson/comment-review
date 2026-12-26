@@ -560,6 +560,8 @@ class TestTheWholeSmokeRuns(unittest.TestCase):
         "proof",
         "partial",
         "set_proof",
+        "multi_concern",
+        "freeform",
     )
 
     def test_every_section_runs_and_the_run_exits_0(self):
@@ -715,10 +717,12 @@ class TestWriteTextsWritesWhatTheScriptReads(unittest.TestCase):
             *smoke_fixture.write_approval(run_out).values(),
             *smoke_fixture.write_ungathered_notes(repo_dir, run_out).values(),
             *smoke_fixture.write_set_proof_plant(repo_dir, run_out).values(),
+            *smoke_fixture.write_multi_concern_plant(repo_dir).values(),
+            *smoke_fixture.write_freeform_plant(repo_dir, run_out).values(),
         ]
         self.assertTrue(written)
         for path in written:
-            self.assertIn(path.suffix, {".txt", ".py"}, str(path))
+            self.assertIn(path.suffix, {".txt", ".py", ".js"}, str(path))
         self.assertEqual(
             list(run_out.glob("*.json")) + list(run_out.glob("*.toml")), []
         )
@@ -756,10 +760,15 @@ class TestWriteTextsWritesWhatTheScriptReads(unittest.TestCase):
 
 
 #: Expected comparison oracle helpers in `scripts/smoke_fixture.py` allowed to
-#: mention `.json` solely to write expected `imprimatur.json` files for
-#: `git diff --no-index`, never as inputs to any `comment-review.py` command.
+#: write exact `"imprimatur.json"` files for `git diff --no-index`, never as
+#: inputs to any `comment-review.py` command and never any other `.json` file.
 EXPECTED_ORACLE_HELPERS = frozenset(
-    {"write_proof_imprimatur", "write_partial_expected"}
+    {
+        "write_proof_imprimatur",
+        "write_partial_expected",
+        "write_role_draft",
+        "write_wrap_plant",
+    }
 )
 
 #: Negative-refusal tamper helpers in `scripts/smoke_fixture.py` allowed to write
@@ -768,14 +777,47 @@ NEGATIVE_TAMPER_HELPERS = frozenset(
     {"widen", "tamper_parity_copy", "tamper_bad_cite_answers"}
 )
 
+BANNED_TOML_HEADERS = (
+    "[[answer]]",
+    "[[question]]",
+    "[[code_concern]]",
+    "[[matter_approval]]",
+    "[[stage]]",
+    "[[dispatch]]",
+)
+_BANNED_TOML_HEADER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])\[\[?\s*"
+    r"(?:answer|question|code_concern|matter_approval|stage|dispatch)"
+    r"\s*\]\]?"
+)
+_ORACLE_ALLOWED_JSON = "imprimatur.json"
+
 _PS1_CONVERT_TO_JSON = re.compile(r"\bConvertTo-Json\b", re.IGNORECASE)
 _PS1_JSON_DUMP = re.compile(r"\bjson\.dumps?\b", re.IGNORECASE)
-_PS1_FILE_WRITER = re.compile(r"\b(?:Set-Content|Out-File|WriteAllText)\b", re.I)
+_PS1_FILE_WRITER = re.compile(
+    r"\b(?:Add-Content|Set-Content|Out-File|WriteAllText)\b", re.I
+)
+_PS1_REDIRECT = re.compile(r"(?<![-<>])>>?(?![>&=])\s*([^;\r\n|]+)")
 _PS1_CONTAINER_EXT = re.compile(r"\.(?:json|toml)\b", re.IGNORECASE)
 _PS1_CONTAINER_VAR_DEF = re.compile(
     r"^\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*=.*\.(?:json|toml)(?=['\"\s]|$)",
     re.IGNORECASE,
 )
+_PS1_STRING_VAR_DEF = re.compile(
+    r"""^\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:'((?:[^']|'')*)'|"((?:[^"`]|`.)*)")\s*$"""
+)
+_PS1_PY_C_TOKEN = re.compile(r"(?:['\"]-c['\"]\s*,|\bpython(?:3(?:\.\d+)?)?\s+-c\s+)")
+_PS1_ANY_PY_C = re.compile(r"\bpython(?:\.exe)?\b[^\r\n]*\s-c\b", re.IGNORECASE)
+_PS1_LEADING_ARG = re.compile(
+    r"""^\s*(?:'((?:[^']|'')*)'|"((?:[^"`]|`.)*)"|(\$[A-Za-z_][A-Za-z0-9_]*))"""
+)
+
+
+def _unescape_ps1_string(single: str | None, double: str | None) -> str:
+    if single is not None:
+        return single.replace("''", "'")
+    assert double is not None
+    return double.replace('`"', '"').replace("``", "`")
 
 
 def _json_import_aliases(tree: ast.Module) -> tuple[set[str], set[str]]:
@@ -794,27 +836,52 @@ def _json_import_aliases(tree: ast.Module) -> tuple[set[str], set[str]]:
     return modules, funcs
 
 
+def _is_comment_review_module(name: str) -> bool:
+    return name == "comment_review" or name.startswith("comment_review.")
+
+
+def _dynamic_import_target(node: ast.Call) -> str | None:
+    func = node.func
+    is_import_call = (
+        isinstance(func, ast.Name) and func.id in {"__import__", "import_module"}
+    ) or (isinstance(func, ast.Attribute) and func.attr == "import_module")
+    if not is_import_call:
+        return None
+    arg: ast.expr | None = node.args[0] if node.args else None
+    if arg is None:
+        for kw in node.keywords:
+            if kw.arg == "name":
+                arg = kw.value
+                break
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value
+    return None
+
+
 def _string_container_violation(
-    value: str, line: int, scope: str | None, *, allow_json_ext: bool
+    value: str,
+    line: int,
+    scope: str | None,
+    *,
+    allow_oracle_imprimatur: bool,
+    label: str = "smoke_fixture.py",
 ) -> str | None:
     lower = value.lower()
-    if not allow_json_ext and lower.endswith(".json"):
-        return (
-            f"smoke_fixture.py:{line} ({scope or '<module>'}): .json literal {value!r}"
-        )
+    if lower.endswith(".json"):
+        if not (allow_oracle_imprimatur and value == _ORACLE_ALLOWED_JSON):
+            return f"{label}:{line} ({scope or '<module>'}): .json literal {value!r}"
     if lower.endswith(".toml"):
+        return f"{label}:{line} ({scope or '<module>'}): .toml literal {value!r}"
+    if _BANNED_TOML_HEADER_RE.search(value):
         return (
-            f"smoke_fixture.py:{line} ({scope or '<module>'}): .toml literal {value!r}"
-        )
-    if "[[answer]]" in value:
-        return (
-            f"smoke_fixture.py:{line} ({scope or '<module>'}): "
-            f"raw TOML table literal {value!r}"
+            f"{label}:{line} ({scope or '<module>'}): raw TOML table literal {value!r}"
         )
     return None
 
 
-def _scan_py_containers(py_text: str) -> list[str]:
+def _scan_py_containers(
+    py_text: str, *, label: str = "smoke_fixture.py", allow_helpers: bool = True
+) -> list[str]:
     tree = ast.parse(py_text)
     json_modules, json_funcs = _json_import_aliases(tree)
     violations: list[str] = []
@@ -832,13 +899,30 @@ def _scan_py_containers(py_text: str) -> list[str]:
                 visit(stmt, node.name)
             return
 
-        if scope in NEGATIVE_TAMPER_HELPERS:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if _is_comment_review_module(alias.name):
+                    violations.append(
+                        f"{label}:{node.lineno}: forbidden import {alias.name}"
+                    )
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if _is_comment_review_module(mod):
+                violations.append(f"{label}:{node.lineno}: forbidden import from {mod}")
+        elif isinstance(node, ast.Call):
+            dyn_target = _dynamic_import_target(node)
+            if dyn_target is not None and _is_comment_review_module(dyn_target):
+                violations.append(
+                    f"{label}:{node.lineno}: forbidden dynamic import {dyn_target!r}"
+                )
+
+        if allow_helpers and scope in NEGATIVE_TAMPER_HELPERS:
             # Still recurse so a nested function does not inherit the allowlist.
             for child in ast.iter_child_nodes(node):
                 visit(child, scope)
             return
 
-        allow_json_ext = scope in EXPECTED_ORACLE_HELPERS
+        allow_oracle_imprimatur = allow_helpers and scope in EXPECTED_ORACLE_HELPERS
 
         if isinstance(node, ast.Call):
             func = node.func
@@ -849,12 +933,12 @@ def _scan_py_containers(py_text: str) -> list[str]:
                 and func.value.id in json_modules
             ):
                 violations.append(
-                    f"smoke_fixture.py:{node.lineno} ({scope or '<module>'}): "
+                    f"{label}:{node.lineno} ({scope or '<module>'}): "
                     f"forbidden {func.value.id}.{func.attr}() call"
                 )
             elif isinstance(func, ast.Name) and func.id in json_funcs:
                 violations.append(
-                    f"smoke_fixture.py:{node.lineno} ({scope or '<module>'}): "
+                    f"{label}:{node.lineno} ({scope or '<module>'}): "
                     f"forbidden {func.id}() call"
                 )
 
@@ -865,7 +949,11 @@ def _scan_py_containers(py_text: str) -> list[str]:
                 if isinstance(part, ast.Constant) and isinstance(part.value, str)
             )
             hit = _string_container_violation(
-                static_parts, node.lineno, scope, allow_json_ext=allow_json_ext
+                static_parts,
+                node.lineno,
+                scope,
+                allow_oracle_imprimatur=allow_oracle_imprimatur,
+                label=label,
             )
             if hit is not None:
                 violations.append(hit)
@@ -876,7 +964,11 @@ def _scan_py_containers(py_text: str) -> list[str]:
 
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             hit = _string_container_violation(
-                node.value, node.lineno, scope, allow_json_ext=allow_json_ext
+                node.value,
+                node.lineno,
+                scope,
+                allow_oracle_imprimatur=allow_oracle_imprimatur,
+                label=label,
             )
             if hit is not None:
                 violations.append(hit)
@@ -905,33 +997,106 @@ def _ps1_logical_lines(ps1_text: str) -> list[tuple[int, str]]:
     return logical
 
 
+def _extract_ps1_python_blocks(
+    logical: list[tuple[int, str]], string_vars: dict[str, str]
+) -> tuple[list[tuple[int, str]], set[int]]:
+    """Extract inline `python -c` code strings and their source line numbers."""
+    blocks: list[tuple[int, str]] = []
+    extracted_lines: set[int] = set()
+    active = [
+        (line_no, line)
+        for line_no, line in logical
+        if line.lstrip() and not line.lstrip().startswith("#")
+    ]
+    for idx, (line_no, line) in enumerate(active):
+        for match in _PS1_PY_C_TOKEN.finditer(line):
+            tail = line[match.end() :]
+            arg_match = _PS1_LEADING_ARG.match(tail)
+            if arg_match is None and not tail.strip() and idx + 1 < len(active):
+                arg_match = _PS1_LEADING_ARG.match(active[idx + 1][1])
+            if arg_match is None:
+                continue
+            single, double, var_name = arg_match.groups()
+            if var_name is not None:
+                code = string_vars.get(var_name.lower())
+                if code is not None:
+                    blocks.append((line_no, code))
+                    extracted_lines.add(line_no)
+            else:
+                blocks.append((line_no, _unescape_ps1_string(single, double)))
+                extracted_lines.add(line_no)
+    return blocks, extracted_lines
+
+
+def _targets_container(
+    fragment: str, container_vars: dict[str, re.Pattern[str]]
+) -> bool:
+    if _PS1_CONTAINER_EXT.search(fragment):
+        return True
+    return any(pattern.search(fragment) for pattern in container_vars.values())
+
+
 def _scan_ps1_containers(ps1_text: str) -> list[str]:
     violations: list[str] = []
-    container_vars: set[str] = set()
-    for line_no, line in _ps1_logical_lines(ps1_text):
+    container_vars: dict[str, re.Pattern[str]] = {}
+    string_vars: dict[str, str] = {}
+    logical = _ps1_logical_lines(ps1_text)
+    py_c_lines: list[int] = []
+    for line_no, line in logical:
         stripped = line.lstrip()
         if not stripped or stripped.startswith("#"):
             continue
         var_match = _PS1_CONTAINER_VAR_DEF.match(line)
         if var_match:
-            container_vars.add(var_match.group(1).lower())
+            var_name = var_match.group(1).lower()
+            container_vars[var_name] = re.compile(
+                re.escape(var_name) + r"\b", re.IGNORECASE
+            )
+        string_match = _PS1_STRING_VAR_DEF.match(line)
+        if string_match:
+            string_vars[string_match.group(1).lower()] = _unescape_ps1_string(
+                string_match.group(2), string_match.group(3)
+            )
         if _PS1_CONVERT_TO_JSON.search(line):
             violations.append(f"smoke_middle.ps1:{line_no}: forbidden ConvertTo-Json")
         if _PS1_JSON_DUMP.search(line):
             violations.append(f"smoke_middle.ps1:{line_no}: forbidden json.dump(s)")
-        if "[[answer]]" in line:
+        header_match = _BANNED_TOML_HEADER_RE.search(line)
+        if header_match:
             violations.append(
-                f"smoke_middle.ps1:{line_no}: forbidden raw TOML [[answer]]"
+                f"smoke_middle.ps1:{line_no}: "
+                f"forbidden raw TOML {header_match.group(0)}"
             )
-        if _PS1_FILE_WRITER.search(line):
-            targets_container = bool(_PS1_CONTAINER_EXT.search(line)) or any(
-                re.search(re.escape(var) + r"\b", line, re.IGNORECASE)
-                for var in container_vars
+        if _PS1_FILE_WRITER.search(line) and _targets_container(line, container_vars):
+            violations.append(
+                f"smoke_middle.ps1:{line_no}: file writer targeting .json/.toml"
             )
-            if targets_container:
+        for redir in _PS1_REDIRECT.finditer(line):
+            if _targets_container(redir.group(1), container_vars):
                 violations.append(
-                    f"smoke_middle.ps1:{line_no}: file writer targeting .json/.toml"
+                    f"smoke_middle.ps1:{line_no}: redirection targeting .json/.toml"
                 )
+        if _PS1_ANY_PY_C.search(line):
+            py_c_lines.append(line_no)
+    blocks, extracted_lines = _extract_ps1_python_blocks(logical, string_vars)
+    for line_no in py_c_lines:
+        if line_no not in extracted_lines:
+            violations.append(
+                f"smoke_middle.ps1:{line_no}: unextractable python -c invocation"
+            )
+    for line_no, code in blocks:
+        try:
+            violations.extend(
+                _scan_py_containers(
+                    code,
+                    label=f"smoke_middle.ps1:{line_no} python -c",
+                    allow_helpers=False,
+                )
+            )
+        except SyntaxError as exc:
+            violations.append(
+                f"smoke_middle.ps1:{line_no}: unparseable python -c block ({exc})"
+            )
     return violations
 
 
@@ -988,8 +1153,24 @@ class TestSmokeWritesNoHappyPathContainers(unittest.TestCase):
         }
         self.assertLessEqual(EXPECTED_ORACLE_HELPERS, top_level_fns)
 
+        callers: dict[str, set[str]] = {}
+        for fn in tree.body:
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                    callers.setdefault(node.func.id, set()).add(fn.name)
+        checked_helpers: set[str] = set(EXPECTED_ORACLE_HELPERS)
+        pending = list(EXPECTED_ORACLE_HELPERS)
+        while pending:
+            callee = pending.pop()
+            for caller in callers.get(callee, ()):
+                if caller not in checked_helpers:
+                    checked_helpers.add(caller)
+                    pending.append(caller)
+
         lines = self.ps1_text.splitlines()
-        for helper in sorted(EXPECTED_ORACLE_HELPERS):
+        for helper in sorted(checked_helpers):
             pattern = re.compile(rf"smoke_fixture import {re.escape(helper)}\b")
             call_indices = [
                 idx for idx, line in enumerate(lines) if pattern.search(line)
@@ -1010,6 +1191,27 @@ class TestSmokeWritesNoHappyPathContainers(unittest.TestCase):
 class TestTheContainerGateItselfFires(unittest.TestCase):
     """Prove `happy_path_container_violations` fires RED on synthetic offenders."""
 
+    def test_comment_review_imports_are_rejected_in_py_and_ps1(self):
+        for py_text in (
+            "import comment_review\n",
+            "import comment_review.flows.human as h\n",
+            "from comment_review.desk.proof import chief_copy\n",
+            'import importlib\nimportlib.import_module("comment_review.flows")\n',
+            'from importlib import import_module\nimport_module("comment_review")\n',
+            '__import__("comment_review")\n',
+            '__import__(name="comment_review.flows")\n',
+        ):
+            with self.subTest(py_text=py_text):
+                self.assertTrue(happy_path_container_violations("", py_text))
+        for ps1_text in (
+            'uv run python -c "import comment_review"\n',
+            "'uv', 'run', 'python', '-c',\n'from comment_review import constants'\n",
+            "$Cmd = 'import comment_review.flows'\n'uv', 'run', 'python', '-c', $Cmd\n",
+            "uv run python -u -c $UnknownVar\n",
+        ):
+            with self.subTest(ps1_text=ps1_text):
+                self.assertTrue(happy_path_container_violations(ps1_text, ""))
+
     def test_json_dumps_in_non_tamper_function_is_rejected(self):
         for py_text in (
             "import json\ndef write_bad(p):\n    p.write_text(json.dumps({}))\n",
@@ -1020,12 +1222,15 @@ class TestTheContainerGateItselfFires(unittest.TestCase):
             with self.subTest(py_text=py_text):
                 self.assertTrue(happy_path_container_violations("", py_text))
 
-    def test_json_toml_and_answer_literals_are_rejected(self):
+    def test_json_toml_and_table_header_literals_are_rejected(self):
         for py_text in (
             'OUT = "dispositions.json"\n',
             'def write_bad(p):\n    (p / "human.toml").write_text("x")\n',
             'def write_bad(p, name):\n    return p / f"{name}.json"\n',
-            'def write_bad():\n    return "[[answer]]\\nrole = x"\n',
+            *(
+                f'def write_bad():\n    return "{header}\\nrole = x"\n'
+                for header in (*BANNED_TOML_HEADERS, "[[ answer ]]", "[answer]")
+            ),
         ):
             with self.subTest(py_text=py_text):
                 self.assertTrue(happy_path_container_violations("", py_text))
@@ -1052,8 +1257,9 @@ class TestTheContainerGateItselfFires(unittest.TestCase):
 
         for bad_oracle in (
             "import json\ndef write_proof_imprimatur():\n    return json.dumps({})\n",
+            'def write_proof_imprimatur(root):\n    return root / "chief.json"\n',
             'def write_proof_imprimatur(root):\n    return root / "human.toml"\n',
-            'def write_proof_imprimatur():\n    return "[[answer]]"\n',
+            'def write_proof_imprimatur():\n    return "[[question]]"\n',
         ):
             with self.subTest(bad_oracle=bad_oracle):
                 self.assertTrue(happy_path_container_violations("", bad_oracle))
@@ -1064,12 +1270,26 @@ class TestTheContainerGateItselfFires(unittest.TestCase):
         self.assertTrue(happy_path_container_violations(ps1_convert, ""))
         self.assertTrue(happy_path_container_violations(ps1_dump, ""))
 
-    def test_ps1_file_writers_and_answer_table_are_rejected(self):
+    def test_ps1_file_writers_redirections_and_headers_are_rejected(self):
         for ps1_text in (
             "Set-Content -LiteralPath (Join-Path $Run 'bad.json') -Value '{}'\n",
+            "Add-Content -LiteralPath (Join-Path $Run 'human.toml') -Value 'x'\n",
             "$Target = Join-Path $Run 'human.toml'\nOut-File -LiteralPath $Target\n",
             "[System.IO.File]::WriteAllText($Path, '[[answer]]')\n",
             "[System.IO.File]::WriteAllText('out.json', '{}')\n",
+            "Write-Output '{}' > out.json\n",
+            "$Target = Join-Path $Run 'chief.json'\nWrite-Output '{}' >> $Target\n",
+            *(
+                f"Write-Output '{header}'\n"
+                for header in (*BANNED_TOML_HEADERS, "[[ answer ]]", "[stage]")
+            ),
         ):
             with self.subTest(ps1_text=ps1_text):
                 self.assertTrue(happy_path_container_violations(ps1_text, ""))
+
+    def test_ps1_arrow_and_stderr_merge_are_not_redirection_false_positives(self):
+        safe = "$x = 'store.py@b1 -> store.py@b3'\n$captured = @(& $exe @rest 2>&1)\n"
+        self.assertEqual(happy_path_container_violations(safe, ""), [])
+        self.assertEqual(
+            happy_path_container_violations("", '"""Read `HUMAN[stage]`."""\n'), []
+        )

@@ -342,7 +342,7 @@ class Mark:
             out += _change_problems(
                 where, cls.instruction, cls.may_empty, change, anchor
             )
-            if filled(change) and names_a_place(address):
+            if not cls.names_destination and filled(change) and names_a_place(address):
                 out += paragraph_problems(
                     where,
                     str(cls.instruction),
@@ -352,15 +352,18 @@ class Mark:
                     may_empty=cls.may_empty,
                     address=address,
                 )
-        if raw_text and names_a_place(address):
+        dest = claim.get(cls.names_destination) if cls.names_destination else address
+        raw_address = dest if isinstance(dest, str) else ""
+        raw_anchor = "" if cls.names_destination else anchor
+        if raw_text and names_a_place(raw_address):
             out += paragraph_problems(
                 where,
                 str(cls.instruction),
                 "raw_text",
                 raw_text,
-                anchor,
+                raw_anchor,
                 may_empty=True,
-                address=address,
+                address=raw_address,
             )
         if out:
             return None, out

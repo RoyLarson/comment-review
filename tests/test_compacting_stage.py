@@ -219,7 +219,7 @@ def test_the_condensed_text_folds_and_is_set(tmp_path, monkeypatch, capsys):
         str(tmp_path / "set"),
     )
     assert code == 0, out
-    drafted = (tmp_path / "set" / "m.py").read_text(encoding="utf-8")
+    drafted = (tmp_path / "set" / "pages" / "m.py").read_text(encoding="utf-8")
     assert CONDENSED in drafted
     assert UNDER in drafted, "the place the stage never dealt was set over"
 
