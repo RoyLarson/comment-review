@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 43 tasks closed
+Progress: 4 of 44 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -76,7 +76,8 @@ mismatches:
         > 2026-12-25 Check: f-move pause omits send-it-back-to-role text (P4, #451)
 - [ ] T16 | Resolve round human prompts by mutually exclusive PromptSource
         > 2026-12-25 Check: turn human call ignores settled mark approvals (P4, C6)
-- [ ] T17 | Accept empty --recast-prose in commands/human.py
+- [-] T17 | Overtaken by Process #458: f places forbid recast; --recast-prose deleted | 6e179e50 | Accept
+      empty --recast-prose in commands/human.py
         > 2026-12-25 Check: human --recast-prose '' exits 0 on drop prompt (P2, C2)
 - [ ] T18 | Consolidate load_turn_answer_shards across turn, human, diff_mark
         > 2026-12-25 Check: untouched null-instruction slots cause no overlap (P16)
@@ -132,3 +133,5 @@ mismatches:
         > 2026-12-25 Check: invalid disposition flag message names --ruling (P28)
 - [ ] T43 | Close hold-plus-agree escalations beside bystander `clean` marks
         > 2026-12-25 Check: hold+agree closes; hold+withdraw asks bystander (#445)
+- [ ] T44 | Delete unreachable --recast-prose in commands/human.py
+        > 2026-12-26 Check: human.py drops --recast-prose; ownership moves f (#458)
