@@ -201,8 +201,8 @@ class TestTheChainRunsOnCommandsAlone:
             with_stderr=True,
         )
         assert code == 0, out
-        assert (run / "proof_4c" / "m.py").is_file()
-        assert (run / "proof_4c" / "m.py.diff").is_file()
+        assert (run / "proof_4c" / "pages" / "m.py").is_file()
+        assert (run / "proof_4c" / "views" / "m.py.diff").is_file()
 
         # 5 Proof -- transcribe and set every closed stage over the manuscript.
         drafts_out = tmp_path / "r1"
@@ -223,7 +223,7 @@ class TestTheChainRunsOnCommandsAlone:
         # !! The page must have changed, not merely exist. `pull` copies the
         # whole tree before it sets anything, so asserting the file is present
         # would pass over an empty docket.
-        drafted = (drafts_out / "m.py").read_text(encoding="utf-8")
+        drafted = (drafts_out / "pages" / "m.py").read_text(encoding="utf-8")
         assert drafted != SAMPLE
         # ! And the checkout is untouched, which is the whole promise of a draft.
         assert (repo / "m.py").read_text(encoding="utf-8") == SAMPLE

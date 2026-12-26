@@ -81,6 +81,7 @@ from comment_review.flows.human import (
     TurnAnswersSource,
     resolve_round_prompts,
 )
+from comment_review.flows.jacket import discover_run_roots
 from comment_review.flows.proof_io import (
     load_batch,
     load_binder,
@@ -167,12 +168,31 @@ def _check_copy(
     binder, why = load_binder(Path(binder_path))
     if binder is None:
         return refused(why)
-    root = repo_root_of(repo, (binder.read_from,)) or binder.root
-    admission = admit([copy], root, binder=binder, human=human)
+    raw_stage = binder.read_from.get("stage")
+    stage_name = raw_stage if isinstance(raw_stage, str) else ""
+    discovered_stage_root, manuscript_root, _ = discover_run_roots(
+        Path(path),
+        binder_path=Path(binder_path),
+        repo=Path(repo) if repo else None,
+        stage_name=stage_name,
+    )
+    if repo:
+        root = Path(repo)
+    elif discovered_stage_root is not None:
+        root = discovered_stage_root
+    else:
+        root = repo_root_of(None, (binder.read_from,)) or binder.root
+    admission = admit(
+        [copy],
+        root,
+        binder=binder,
+        human=human,
+        manuscript_root=manuscript_root,
+    )
     if admission.unadmitted:
         return refused(
             [
-                refusal_line(one.role, "(the copy)", one.message)
+                refusal_line(one.role, one.address or "(the copy)", one.message)
                 for one in admission.unadmitted
             ]
         )

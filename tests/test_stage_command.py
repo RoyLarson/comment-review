@@ -23,7 +23,6 @@ from helpers import (
     a_move,
     a_patch,
     a_real_binder_over,
-    chief_docket_of,
     taken_in_as_filed,
 )
 
@@ -32,7 +31,6 @@ from comment_review.commands import collate as collate_command
 from comment_review.commands import proof as proof_command
 from comment_review.commands import report
 from comment_review.commands import stage as stage_command
-from comment_review.flows import imprimatur, revise
 from comment_review.flows.chief_copy import synthesize_chief_copy
 from comment_review.flows.fan_out import received_binder_of
 from comment_review.flows.jacket import (
@@ -724,14 +722,12 @@ def _moved_into(tmp_path) -> str:
 
 
 def _drafts(tmp_path) -> dict[str, bytes]:
-    """Each draft `proof` wrote into `drafts`, by repo path; not sidecars."""
-    drafts = tmp_path / "drafts"
+    """Each draft `proof` wrote into `drafts/pages`, by repo path."""
+    drafts = tmp_path / "drafts" / "pages"
     return {
         path.relative_to(drafts).as_posix(): path.read_bytes()
         for path in drafts.rglob("*")
         if path.is_file()
-        and path != drafts / imprimatur.NAME
-        and path.suffix not in {".diff", ".diff3"}
     }
 
 
@@ -739,10 +735,12 @@ def test_accept_all_sets_the_last_stages_tree_page_for_page(
     tmp_path, monkeypatch, capsys
 ):
     """4a moves `m.py@b1` into `n.py`; 4c corrects the moved paragraph. The
-    replay equals 4c's root with 4c's proof set over it, page for page."""
+    replay matches `proof_4c/pages`, and `stage close` removed `root4c`."""
     _a_run(tmp_path)
     _stage_closed(tmp_path, monkeypatch, capsys, "4a", MOVED_OUT)
     _open(tmp_path, monkeypatch, capsys, "4c")
+    assert (tmp_path / "run" / "views4c").is_dir()
+    assert not (tmp_path / "run" / "root4c" / "m.py.diff").exists()
     there = _moved_into(tmp_path)
     landed = {"block-context": {there: a_correct_setting(there, "two", TWO)}}
     _filled(tmp_path, "4c", landed)
@@ -753,23 +751,17 @@ def test_accept_all_sets_the_last_stages_tree_page_for_page(
         tmp_path, monkeypatch, capsys, "4c", tmp_path / "final_chief.json"
     )
     assert code == 0, printed
+    assert not (tmp_path / "run" / "root4c").exists()
 
     code, printed = _set_run(tmp_path, monkeypatch, capsys)
     assert code == 0, printed
     assert "2 page(s) drafted for review" in printed
 
-    root4c = tmp_path / "run" / "root4c"
-    proof4c, why = load_proof(tmp_path / "final.json")
-    assert proof4c is not None, why
-    docket = chief_docket_of(proof4c, root4c)
-    pulled = revise.pull(docket, root4c, tmp_path / "last")
-    assert pulled.refusals == []
-    last = {
-        rel: (pulled.root / rel if (pulled.root / rel).exists() else root4c / rel)
-        for rel in ("m.py", "n.py")
+    proof_pages = tmp_path / "run" / "proof_4c" / "pages"
+    assert _drafts(tmp_path) == {
+        rel: (proof_pages / rel).read_bytes() for rel in ("m.py", "n.py")
     }
-    assert _drafts(tmp_path) == {rel: path.read_bytes() for rel, path in last.items()}
-    assert TWO in (tmp_path / "drafts" / "n.py").read_text(encoding="utf-8")
+    assert TWO in (tmp_path / "drafts" / "pages" / "n.py").read_text(encoding="utf-8")
 
 
 def _corrected_twice(tmp_path, monkeypatch, capsys) -> None:
@@ -785,14 +777,67 @@ def test_E4_a_later_stages_place_without_the_earlier_one_is_refused_naming_it(
     _corrected_twice(tmp_path, monkeypatch, capsys)
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b1")
     assert code == 1, printed
-    assert "stage '4c': REFUSED at verify: m.py" in printed
-    assert "with 4a:m.py@b1 set, and the author did not accept it" in printed
+    assert "stage '4c': REFUSED at verify: m.py@b1" in printed
+    assert "depends on omitted 4a:m.py@b1" in printed
     assert not (tmp_path / "drafts").exists()
 
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4a:m.py@b1", "4c:m.py@b1")
     assert code == 0, printed
     assert _drafts(tmp_path).keys() == {"m.py"}
-    assert FOUR_C_OVER_TWO in (tmp_path / "drafts" / "m.py").read_text(encoding="utf-8")
+    assert FOUR_C_OVER_TWO in (tmp_path / "drafts" / "pages" / "m.py").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_only_declining_4a_b1_allows_accepting_4c_b2_on_same_page(
+    tmp_path, monkeypatch, capsys
+):
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE, "m.py@b2": "# second base\n"})
+    _git(repo, "init")
+    _git(repo, "config", "core.autocrlf", "false")
+    _git(repo, "add", ".")
+    _commit(repo)
+    (tmp_path / "run").mkdir()
+    save_jacket(
+        _jacket(tmp_path),
+        Jacket(_git(repo, "rev-parse", "HEAD"), ("m.py",), FOUR_A_THEN_FOUR_C),
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4a",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "two", TWO),
+                "m.py@b2": a_clean("m.py@b2"),
+            }
+        },
+    )
+    _stage_closed(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        "4c",
+        {
+            "block-context": {
+                "m.py@b1": a_correct_setting("m.py@b1", "TWO", FOUR_C_OVER_TWO),
+                "m.py@b2": a_correct_setting("m.py@b2", "second", "# SECOND 4C"),
+            }
+        },
+    )
+
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b1")
+    assert code == 1, printed
+    assert "depends on omitted 4a:m.py@b1" in printed
+    assert not (tmp_path / "drafts").exists()
+
+    code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b2")
+    assert code == 0, printed
+    drafted = (tmp_path / "drafts" / "pages" / "m.py").read_text(encoding="utf-8")
+    assert "# two" in drafted
+    assert "# SECOND 4C" in drafted
 
 
 def test_E4_cross_file_move_to_page_with_declined_earlier_edit_is_refused(
@@ -840,15 +885,15 @@ def test_E4_cross_file_move_to_page_with_declined_earlier_edit_is_refused(
     )
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b1", "4c:n.py@b1")
     assert code == 1, printed
-    assert "stage '4c': REFUSED at verify: n.py" in printed
-    assert "with 4a:n.py@b1 set, and the author did not accept it" in printed
+    assert "stage '4c': REFUSED at verify: n.py@b1" in printed
+    assert "depends on omitted 4a:n.py@b1" in printed
     assert not (tmp_path / "drafts").exists()
 
     code, printed = _set_run(
         tmp_path, monkeypatch, capsys, "4a:n.py@b1", "4c:m.py@b1", "4c:n.py@b1"
     )
     assert code == 0, printed
-    assert "# new n\n# two" in (tmp_path / "drafts" / "n.py").read_text(
+    assert "# new n\n# two" in (tmp_path / "drafts" / "pages" / "n.py").read_text(
         encoding="utf-8"
     )
 
@@ -860,9 +905,13 @@ def test_stage_close_writes_cumulative_diff_against_original_repo(
 
     _corrected_twice(tmp_path, monkeypatch, capsys)
     proof_4c_dir = tmp_path / "run" / "proof_4c"
-    assert FOUR_C_OVER_TWO in (proof_4c_dir / "m.py").read_text(encoding="utf-8")
+    assert FOUR_C_OVER_TWO in (proof_4c_dir / "pages" / "m.py").read_text(
+        encoding="utf-8"
+    )
     expected = "".join(unified(BASE.rstrip("\n"), FOUR_C_OVER_TWO, "m.py@b1"))
-    assert (proof_4c_dir / "m.py.diff").read_text(encoding="utf-8") == expected
+    assert (proof_4c_dir / "views" / "m.py.diff").read_text(
+        encoding="utf-8"
+    ) == expected
     assert (proof_4c_dir / "imprimatur.json").is_file()
 
 
@@ -893,7 +942,7 @@ def test_stage_close_refuses_nonexistent_repo(tmp_path, monkeypatch, capsys):
     assert jacket is not None and jacket.stages["4a"].closed is None
 
 
-def test_stage_close_omits_diff_sidecars_for_undrafted_earlier_pages(
+def test_stage_close_publishes_cumulative_pages_and_views_across_stages(
     tmp_path, monkeypatch, capsys
 ):
     from comment_review.differences import unified
@@ -934,55 +983,42 @@ def test_stage_close_omits_diff_sidecars_for_undrafted_earlier_pages(
         },
     )
     proof_4c_dir = tmp_path / "run" / "proof_4c"
-    assert (proof_4c_dir / "b.py").is_file()
-    assert not (proof_4c_dir / "a.py").exists()
-    assert not (proof_4c_dir / "a.py.diff").exists()
-    expected = "".join(unified(BASE.rstrip("\n"), FOUR_C_OVER_TWO, "b.py@b1"))
-    assert (proof_4c_dir / "b.py.diff").read_text(encoding="utf-8") == expected
+    assert (proof_4c_dir / "pages" / "a.py").is_file()
+    assert (proof_4c_dir / "pages" / "b.py").is_file()
+    assert TWO in (proof_4c_dir / "pages" / "a.py").read_text(encoding="utf-8")
+    expected_a = "".join(unified(BASE.rstrip("\n"), TWO, "a.py@b1"))
+    expected_b = "".join(unified(BASE.rstrip("\n"), FOUR_C_OVER_TWO, "b.py@b1"))
+    assert (proof_4c_dir / "views" / "a.py.diff").read_text(
+        encoding="utf-8"
+    ) == expected_a
+    assert (proof_4c_dir / "views" / "b.py.diff").read_text(
+        encoding="utf-8"
+    ) == expected_b
+    assert (proof_4c_dir / "imprimatur.json").is_file()
 
 
 def test_stage_close_preserves_existing_proof_dir_when_predecessor_check_refuses(
     tmp_path, monkeypatch, capsys
 ):
-    import shutil
-
     _a_run(tmp_path)
     _stage_closed(tmp_path, monkeypatch, capsys, "4a", CORRECTED)
     code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
     assert code == 0, printed
     chief_4c = _folded(tmp_path, monkeypatch, capsys, RECORRECTED, stage="4c")
     proof_4c_dir = tmp_path / "run" / "proof_4c"
-    proof_4c_dir.mkdir()
+    proof_4c_dir.mkdir(exist_ok=True)
     sentinel = proof_4c_dir / "sentinel.txt"
     sentinel.write_text("keep", encoding="utf-8")
 
-    # Point 4a's closed root at a missing directory so _views_through_stage refuses.
     jacket, _ = load_jacket(_jacket(tmp_path))
-    assert jacket is not None
-    gone = tmp_path / "gone-root"
-    if gone.exists():
-        shutil.rmtree(gone)
-    updated_4a = jacket.stages["4a"].__class__(
-        "../gone-root",
-        jacket.stages["4a"].binder,
-        jacket.stages["4a"].dispatched,
-        jacket.stages["4a"].closed,
-    )
-    save_jacket(
-        _jacket(tmp_path),
-        jacket.__class__(
-            jacket.ref,
-            jacket.scope,
-            jacket.topology,
-            {**jacket.stages, "4a": updated_4a},
-        ),
-    )
+    assert jacket is not None and jacket.stages["4a"].closed is not None
+    closed_4a = resolved_path(jacket.stages["4a"].closed.chief, _jacket(tmp_path))
+    closed_4a.write_bytes(closed_4a.read_bytes() + b"\n")
 
     code, printed = _close(tmp_path, monkeypatch, capsys, "4c", chief_4c)
     assert code == 1, printed
-    assert "does not exist" in printed
+    assert "changed since it closed" in printed
     assert sentinel.read_text(encoding="utf-8") == "keep"
-    assert not (proof_4c_dir / "m.py").exists()
     jacket_after, _ = load_jacket(_jacket(tmp_path))
     assert jacket_after is not None and jacket_after.stages["4c"].closed is None
 
@@ -993,7 +1029,7 @@ def test_an_earlier_stages_place_accepted_alone_is_drafted(
     _corrected_twice(tmp_path, monkeypatch, capsys)
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4a:m.py@b1")
     assert code == 0, printed
-    assert TWO in (tmp_path / "drafts" / "m.py").read_text(encoding="utf-8")
+    assert TWO in (tmp_path / "drafts" / "pages" / "m.py").read_text(encoding="utf-8")
 
 
 def test_an_accepted_move_drafts_both_pages_and_one_end_is_refused(
@@ -1098,7 +1134,33 @@ def test_staged_chain_T3_each_stage_reads_the_one_before_and_the_edits_accumulat
     code, printed = _set_run(tmp_path, monkeypatch, capsys)
     assert code == 0, printed
     assert _drafts(tmp_path).keys() == {"m.py"}
-    assert before in (tmp_path / "drafts" / "m.py").read_text(encoding="utf-8")
+    assert before in (tmp_path / "drafts" / "pages" / "m.py").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_E5_check_from_another_cwd_at_4c_passes_without_repo_flag(
+    tmp_path, monkeypatch, capsys
+):
+    _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    _filled(tmp_path, "4c", RECORRECTED)
+    (copy,) = _copies(tmp_path, "4c")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        check_command,
+        "--edit-copy",
+        str(copy),
+        "--binder",
+        str(received_binder_of(copy)),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
 
 
 def test_E5_check_from_another_cwd_at_4c_passes_with_the_stage_root(
@@ -1125,6 +1187,108 @@ def test_E5_check_from_another_cwd_at_4c_passes_with_the_stage_root(
         with_stderr=True,
     )
     assert code == report.OK, printed
+
+
+def test_proof_copy_from_another_cwd_at_4c_discovers_manuscript_root(
+    tmp_path, monkeypatch, capsys
+):
+    _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    _filled(tmp_path, "4c", RECORRECTED)
+    (copy,) = _copies(tmp_path, "4c")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    out_dir = tmp_path / "copy_out"
+    monkeypatch.chdir(elsewhere)
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy),
+        "--repo",
+        str(tmp_path / "run" / "root4c"),
+        "--out",
+        str(out_dir),
+        with_stderr=True,
+    )
+    assert code == 0, printed
+    assert FOUR_C_OVER_TWO in (out_dir / "pages" / "m.py").read_text(encoding="utf-8")
+    assert (out_dir / "imprimatur.json").is_file()
+    assert (out_dir / "views" / "m.py.diff").is_file()
+
+
+def test_proof_copy_from_another_cwd_at_4c_proves_with_ancestor_docstring(
+    tmp_path, monkeypatch, capsys
+):
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    _git(repo, "init")
+    _git(repo, "config", "core.autocrlf", "false")
+    _git(repo, "add", ".")
+    _commit(repo)
+    (tmp_path / "run").mkdir()
+    save_jacket(
+        _jacket(tmp_path),
+        Jacket(_git(repo, "rev-parse", "HEAD"), ("m.py",), FOUR_A_THEN_FOUR_C),
+    )
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4a")
+    assert code == 0, printed
+    (copy_4a,) = _copies(tmp_path, "4a")
+    wire_4a = json.loads(copy_4a.read_text(encoding="utf-8"))
+    _overlaid(wire_4a, {"m.py@b1": a_clean("m.py@b1")})
+    wire_4a["sheets"][0]["marks"].append(
+        {
+            "address": "m.py@a0",
+            "anchor": "<module>",
+            "raw_text": '"""Module summary."""\n',
+            "instruction": "add",
+            "claim": {"missing": "module summary", "anchor": "`v0`"},
+            "reason": "add module docstring",
+            "sources": [{"cite": "m.py:1", "verbatim": "v0 = 0"}],
+            "change": '"""Module summary."""\n',
+        }
+    )
+    copy_4a.write_text(json.dumps(wire_4a), encoding="utf-8")
+    code, printed = _collate(tmp_path, monkeypatch, capsys, "4a")
+    assert code == report.REREADS, printed
+    taken_in_as_filed(tmp_path, monkeypatch, capsys)
+    loaded_4a, why = load_proof(tmp_path / "final.json")
+    assert loaded_4a is not None, why
+    chief_4a = tmp_path / "chief_4a.json"
+    save_json(chief_4a, synthesize_chief_copy(loaded_4a, repo).serialize())
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4a", chief_4a)
+    assert code == 0, printed
+
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    _filled(
+        tmp_path,
+        "4c",
+        {"block-context": {"m.py@b1": a_correct_setting("m.py@b1", "two", TWO)}},
+    )
+    (copy_4c,) = _copies(tmp_path, "4c")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    out_dir = tmp_path / "copy_out_no_repo"
+    monkeypatch.chdir(elsewhere)
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy_4c),
+        "--out",
+        str(out_dir),
+        with_stderr=True,
+    )
+    assert code == 0, printed
+    drafted = (out_dir / "pages" / "m.py").read_text(encoding="utf-8")
+    assert '"""Module summary."""' in drafted
+    assert TWO in drafted
+    imp = json.loads((out_dir / "imprimatur.json").read_text(encoding="utf-8"))
+    assert imp == {"m.py": ["a0"]}
 
 
 # -- stage reopen: an open stage discarded and opened again ----------------------
@@ -1198,15 +1362,94 @@ def test_reopen_removes_each_dispatchs_freeform_findings(tmp_path, monkeypatch, 
     assert kept.is_dir()
 
 
-def test_reopen_of_a_closed_stage_is_refused(tmp_path, monkeypatch, capsys):
-    _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
-    before = _jacket(tmp_path).read_bytes()
-    seeded = _seeded(tmp_path, "4a")
+def test_reopen_of_a_closed_stage_tears_down_downstream_and_reopens(
+    tmp_path, monkeypatch, capsys
+):
+    _corrected_twice(tmp_path, monkeypatch, capsys)
+    run_dir = tmp_path / "run"
+    stale_items = [
+        run_dir / "4c_batch.json",
+        run_dir / "4c_batch_block-context_1.json",
+        run_dir / "4c_proof0.json",
+        run_dir / "4c_ruling.json",
+        run_dir / "4c_chief.json",
+        run_dir / "4a_batch.json",
+        run_dir / "4a_chief.json",
+    ]
+    for path in stale_items:
+        path.write_text("{}", encoding="utf-8")
+    for directory in ("proof", "accepted", "scratch"):
+        target = run_dir / directory
+        target.mkdir(exist_ok=True)
+        (target / "stale.txt").write_text("x", encoding="utf-8")
+    (run_dir / "freeform" / "4c_block-context_1").mkdir(parents=True, exist_ok=True)
+    (run_dir / "freeform" / "draft").mkdir(parents=True, exist_ok=True)
+    (run_dir / "freeform" / "draft" / "keep.js").write_text(
+        "// keep\n", encoding="utf-8"
+    )
+
     code, printed = _reopen(tmp_path, monkeypatch, capsys, "4a")
-    assert code == 1, printed
-    assert "stage '4a' has closed" in printed
-    assert _jacket(tmp_path).read_bytes() == before
-    assert _seeded(tmp_path, "4a") == seeded
+    assert code == 0, printed
+    assert "stage '4a' opened" in printed
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None and list(jacket.stages) == ["4a"]
+    assert jacket.stages["4a"].closed is None
+    for path in stale_items:
+        assert not path.exists(), path
+    for gone in (
+        run_dir / "root4c",
+        run_dir / "views4c",
+        run_dir / "proof_4c",
+        run_dir / "proof_4a",
+        run_dir / "binder4c.json",
+        run_dir / "proof",
+        run_dir / "accepted",
+        run_dir / "scratch",
+        run_dir / "freeform" / "4c_block-context_1",
+    ):
+        assert not gone.exists(), gone
+    assert (run_dir / "freeform" / "draft" / "keep.js").is_file()
+
+
+def test_reopen_of_closed_4a_while_4c_is_open_removes_live_root4c(
+    tmp_path, monkeypatch, capsys
+):
+    _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    run_dir = tmp_path / "run"
+    assert (run_dir / "root4c").is_dir()
+
+    code, printed = _reopen(tmp_path, monkeypatch, capsys, "4a")
+    assert code == 0, printed
+    assert "stage '4a' opened" in printed
+    assert not (run_dir / "root4c").exists()
+    assert not (run_dir / "views4c").exists()
+    assert not (run_dir / "proof_4a").exists()
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None and list(jacket.stages) == ["4a"]
+    assert jacket.stages["4a"].closed is None
+
+
+def test_stage_cleanup_cli_removes_remaining_root_worktrees(
+    tmp_path, monkeypatch, capsys
+):
+    _closed_4a(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    assert (tmp_path / "run" / "root4c").is_dir()
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        stage_command,
+        "cleanup",
+        "--jacket",
+        str(_jacket(tmp_path)),
+        with_stderr=True,
+    )
+    assert code == 0, printed
+    assert not (tmp_path / "run" / "root4c").exists()
+    assert (tmp_path / "repo").is_dir()
 
 
 def test_reopen_of_a_stage_never_opened_is_refused(tmp_path, monkeypatch, capsys):
@@ -1320,7 +1563,7 @@ def test_open_and_replay_allow_out_of_scope_checkout_changes(
     (board_dir / "board.md").write_text("- [x] item\n", encoding="utf-8", newline="\n")
     code, printed = _set_run(tmp_path, monkeypatch, capsys)
     assert code == 0, printed
-    assert (tmp_path / "drafts" / "m.py").is_file()
+    assert (tmp_path / "drafts" / "pages" / "m.py").is_file()
 
 
 @pytest.mark.parametrize("kind", ["modified", "deleted", "dir-added"])
@@ -1675,7 +1918,7 @@ def test_partial_approval_of_earlier_stage_skips_later_stage_unrelated_page(
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4a:n.py@b1")
     assert code == 0, printed
     assert _drafts(tmp_path).keys() == {"n.py"}
-    assert "# alpha\n# BETA" in (tmp_path / "drafts" / "n.py").read_text(
+    assert "# alpha\n# BETA" in (tmp_path / "drafts" / "pages" / "n.py").read_text(
         encoding="utf-8"
     )
 
@@ -1710,13 +1953,13 @@ def test_partial_approval_of_later_stage_skips_declined_page_and_refuses_it(
     )
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:m.py@b1")
     assert code == 1, printed
-    assert "with 4a:m.py@b1 set, and the author did not accept it" in printed
+    assert "depends on omitted 4a:m.py@b1" in printed
     assert not (tmp_path / "drafts").exists()
 
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4c:n.py@b1")
     assert code == 0, printed
     assert _drafts(tmp_path).keys() == {"n.py"}
-    assert "# alpha\n# BETA" in (tmp_path / "drafts" / "n.py").read_text(
+    assert "# alpha\n# BETA" in (tmp_path / "drafts" / "pages" / "n.py").read_text(
         encoding="utf-8"
     )
 
@@ -1766,8 +2009,8 @@ def test_declined_places_in_unapproved_middle_stage_still_refuse_later_stage(
     )
     code, printed = _set_run(tmp_path, monkeypatch, capsys, "4a:m.py@b1", "6:n.py@b1")
     assert code == 1, printed
-    assert "stage '6': REFUSED at verify: n.py" in printed
-    assert "with 4c:n.py@b1 set, and the author did not accept it" in printed
+    assert "stage '6': REFUSED at verify: n.py@b1" in printed
+    assert "depends on omitted 4c:n.py@b1" in printed
     assert not (tmp_path / "drafts").exists()
 
 

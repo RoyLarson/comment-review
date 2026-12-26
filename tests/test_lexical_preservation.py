@@ -6,7 +6,6 @@ from helpers import rust_definition as load_rust_definition
 
 from comment_review.reading.definitions import LanguageDefinition, decode_definition
 from comment_review.reading.diagnostics import ReadFailure
-from comment_review.reading.proof import UNPROVABLE
 from comment_review.reading.python import read_python
 from comment_review.reading.python.preservation import compare_preservation
 from comment_review.reading.python.records import PythonRead
@@ -545,7 +544,6 @@ def test_rust_code_changes_fail(rust_definition, before, after, code):
     result = was.preserved(now)
     assert not result.unchanged
     assert [d.code for d in result.diagnostics] == [code]
-    assert not result.unprovable
 
 
 @pytest.mark.parametrize(
@@ -586,13 +584,11 @@ def test_rust_proof_names_its_comparison(rust_definition):
     assert rust_read("fn f() {}\n", rust_definition).proof == "rust-lexical"
 
 
-def test_rust_foreign_after_is_unprovable(rust_definition, definition):
+def test_rust_foreign_after_raises_type_error(rust_definition, definition):
     rust = rust_read("fn f() {}\n", rust_definition)
     python = acquired("def f():\n    pass\n", definition)
-    result = rust.preserved(python)
-    assert not result.unchanged
-    assert result.unprovable
-    assert [d.code for d in result.diagnostics] == [UNPROVABLE]
+    with pytest.raises(TypeError, match="not a Rust read"):
+        rust.preserved(python)  # type: ignore[arg-type]
 
 
 def test_a_rust_read_names_its_reader_as_its_proof(rust_definition):

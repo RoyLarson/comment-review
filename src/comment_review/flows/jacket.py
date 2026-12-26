@@ -46,10 +46,16 @@ from pathlib import Path
 from typing import cast
 
 from comment_review import exceptions
+from comment_review.desk.proof.chief_copy import PlaceOutcome
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
-from comment_review.flows.proof_io import _object, load_text, save_json
+from comment_review.flows.proof_io import (
+    _object,
+    decode_chief_copy,
+    load_text,
+    save_json,
+)
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
     can_escape,
@@ -60,8 +66,11 @@ from comment_review.machine.repo import (
     git_worktree_remove,
     relative_to,
     remove_tree,
+    sha256_hex,
     walk_files,
 )
+from comment_review.reading.addresser import COVERS, cue_of
+from comment_review.reading.series import Series
 
 #: The jacket's file name under a run directory.
 JACKET_FILE = "jacket.json"
@@ -328,6 +337,144 @@ def stored_path(path: Path, jacket_file: Path) -> str:
 def resolved_path(stored: str, jacket_file: Path) -> Path:
     """The absolute path a path the jacket records names."""
     return (jacket_file.parent / stored).resolve()
+
+
+def discover_jacket(path: Path) -> Path | None:
+    """Return the nearest ancestor `jacket.json` for `path`, or None."""
+    resolved = path.resolve()
+    start = resolved if resolved.is_dir() else resolved.parent
+    for directory in (start, *start.parents):
+        candidate = directory / JACKET_FILE
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def manuscript_root_from(
+    jacket: Jacket, jacket_file: Path, rows: list[Stage] | None = None
+) -> Path | None:
+    """Return the original checkout root from an already loaded `jacket`."""
+    resolved_rows = rows if rows is not None else read(jacket.topology)[0]
+    if not resolved_rows:
+        return None
+    first = jacket.stages.get(resolved_rows[0].name)
+    if first is None:
+        return None
+    candidate = resolved_path(first.root, jacket_file)
+    return candidate if candidate.is_dir() else None
+
+
+def manuscript_root_of(jacket_file: Path) -> Path | None:
+    """Return the original checkout root recorded by `jacket_file`, or None."""
+    jacket, problems = load_jacket(jacket_file)
+    if jacket is None or problems:
+        return None
+    return manuscript_root_from(jacket, jacket_file)
+
+
+def _ancestor_documented(
+    jacket: Jacket,
+    jacket_file: Path,
+    rows: list[Stage],
+    stage_name: str,
+) -> dict[str, tuple[str, ...]]:
+    """Collect approved `a*`/`f0` cues from closed ancestor stages of `stage_name`."""
+    by_name = {row.name: row for row in rows}
+    stage = by_name.get(stage_name)
+    if stage is None:
+        return {}
+    chain: list[Stage] = []
+    reads = stage.reads
+    while reads.startswith(REVISE):
+        earlier = by_name[reads[len(REVISE) :]]
+        chain.insert(0, earlier)
+        reads = earlier.reads
+    cues_by_path: dict[str, set[str]] = {}
+    for prev in chain:
+        entry = jacket.stages.get(prev.name)
+        if entry is None or entry.closed is None:
+            continue
+        path = resolved_path(entry.closed.chief, jacket_file)
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        if sha256_hex(raw) != entry.closed.sha256:
+            continue
+        chief, problems = decode_chief_copy(path, raw)
+        if chief is None or problems:
+            continue
+        for sheet in chief.sheets:
+            for place in sheet.places:
+                if place.outcome not in (PlaceOutcome.SET, PlaceOutcome.DELETED):
+                    continue
+                cue = cue_of(place.address).cue
+                if Series.of(cue) is Series.DECLARED or cue == f"{COVERS}0":
+                    cues_by_path.setdefault(sheet.path, set()).add(cue)
+    return {path: tuple(sorted(cues)) for path, cues in sorted(cues_by_path.items())}
+
+
+def discover_run_roots(
+    copy_path: Path,
+    *,
+    binder_path: Path | None = None,
+    repo: Path | None = None,
+    stage_name: str = "",
+) -> tuple[Path | None, Path | None, dict[str, tuple[str, ...]]]:
+    """Discover `(stage_root, manuscript_root, ancestor_documented)` from a jacket.
+
+    Staged inputs (`stage_name` non-empty) check ancestors of `copy_path` and
+    `binder_path`, then `repo` if it matches a recorded stage root. Standalone
+    inputs (`stage_name == ""`) latch onto a jacket only when `repo` matches a
+    recorded stage root.
+    """
+    loaded: tuple[Path, Jacket, list[Stage]] | None = None
+    matched_stage = stage_name
+    if stage_name:
+        candidates = [copy_path]
+        if binder_path is not None:
+            candidates.append(binder_path)
+        for candidate in candidates:
+            found = discover_jacket(candidate)
+            if found is None:
+                continue
+            jacket, problems = load_jacket(found)
+            if jacket is None or problems or stage_name not in jacket.stages:
+                continue
+            rows, why = read(jacket.topology)
+            if why:
+                continue
+            loaded = (found, jacket, rows)
+            break
+    if loaded is None and repo is not None:
+        found = discover_jacket(repo)
+        if found is not None:
+            jacket, problems = load_jacket(found)
+            if jacket is not None and not problems:
+                resolved_repo = repo.resolve()
+                for name, entry in jacket.stages.items():
+                    if resolved_path(entry.root, found) == resolved_repo:
+                        rows, why = read(jacket.topology)
+                        if not why:
+                            loaded = (found, jacket, rows)
+                            if not matched_stage:
+                                matched_stage = name
+                        break
+    if loaded is None:
+        return None, None, {}
+    jacket_file, jacket, rows = loaded
+    stage_root: Path | None = None
+    if matched_stage and matched_stage in jacket.stages:
+        candidate = resolved_path(jacket.stages[matched_stage].root, jacket_file)
+        if candidate.is_dir():
+            stage_root = candidate
+    return (
+        stage_root,
+        manuscript_root_from(jacket, jacket_file, rows),
+        _ancestor_documented(jacket, jacket_file, rows, matched_stage)
+        if matched_stage
+        else {},
+    )
 
 
 def put_topology(

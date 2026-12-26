@@ -36,8 +36,10 @@ from comment_review.flows.report import (
     advised_lines,
     event_lines,
     fold_outcome,
+    is_unreadable,
 )
 from comment_review.flows.report import counted as counted
+from comment_review.flows.stage import UnreadableInput, refresh_stage_proof
 from comment_review.flows.transcribe import CannotAdmit, CannotTranscribe
 
 #: Exit codes.
@@ -153,12 +155,17 @@ def save_next_batch(
     next_turn: int,
     edit_copies: Sequence = (),
 ) -> None:
-    """Write `batch` and any per-shard turn batches when non-empty, then report."""
-    # Nothing carried forward is no batch rather than an empty one: a file
-    # holding `{}` would be handed to roles as a turn with nothing in it.
-    if not out_path or not batch:
+    """Clear stale turn batch shards, then write `batch` and shards when non-empty."""
+    if not out_path:
         return
     base = Path(out_path)
+    if base.parent.is_dir():
+        for stale in base.parent.glob(f"{base.stem}_*{base.suffix}"):
+            if stale.is_file() or stale.is_symlink():
+                stale.unlink(missing_ok=True)
+    if not batch:
+        base.unlink(missing_ok=True)
+        return
     save_batch(base, batch)
     sizes = ", ".join(f"{role} {len(slots)}" for role, slots in sorted(batch.items()))
     print(f"{out_path}: turn {next_turn}'s batch -- {sizes}")
@@ -196,8 +203,33 @@ def lines(event: object) -> list[str]:
 FOR_THE_CHIEF = "for the chief -- advisory notes:"
 
 
+def refresh_proof(
+    code: int,
+    proof_out: str | None,
+    proof,
+    *,
+    jacket_path: str | None = None,
+) -> int | None:
+    """Refresh pre-close `proof_<stage>/` on round exit codes 0, 3, or 4."""
+    if not proof_out or code not in (OK, REREADS, ESCALATIONS):
+        return None
+    try:
+        problems = refresh_stage_proof(
+            Path(proof_out),
+            proof,
+            jacket_path=Path(jacket_path) if jacket_path else None,
+        )
+    except UnreadableInput as unread:
+        return refused(unread.reasons)
+    if not problems:
+        return None
+    for line in problems:
+        _safe_print(line, file=sys.stderr)
+    return BROKEN
+
+
 def print_report(out: list) -> None:
-    """Every event's own lines on stdout, the advisory notes last.
+    """Every event's own lines, unreadable refusals on stderr, notes last.
 
     A note is for the chief and changes nothing, so it sits under its own
     heading below the places rather than between them. Only a committed fold
@@ -205,8 +237,9 @@ def print_report(out: list) -> None:
     committed round.
     """
     for event in out:
+        stream = sys.stderr if is_unreadable(event) else None
         for line in lines(event):
-            _safe_print(line)
+            _safe_print(line, file=stream)
     notes = advised_lines(out)
     if notes:
         print(FOR_THE_CHIEF)

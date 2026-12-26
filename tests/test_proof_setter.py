@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from conftest import PKG, SAMPLE, build, by_cue, cue, docket_from
-from helpers import a_move, copies_over, entries_of, returned
+from helpers import a_move, a_real_binder_over, copies_over, entries_of, returned
 
 from comment_review.binder.binder import bind
 from comment_review.constants import EMPTY_PATCH
@@ -24,8 +24,6 @@ from comment_review.flows.transcribe import transcribe_copy
 from comment_review.machine.repo import undraftable
 from comment_review.reading.addresser import cue_of
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
-from comment_review.reading.proof import UNPROVABLE, PreservationResult
-from comment_review.reading.rust.records import RustRead
 from comment_review.results import compositor, galley
 
 
@@ -403,16 +401,33 @@ def test_proof_reuses_admitted_pages(tmp_path, monkeypatch):
     assert reads == [repo / "m.py", into / "m.py"]
 
 
-def test_direct_proof_an_unprovable_comparison_cannot_pass(monkeypatch):
-    unprovable = PreservationResult(
-        False, (ReadDiagnostic(ReadStage.PLACE, UNPROVABLE, "not separated"),)
+def test_proof_setter_checks_schedule_sha_against_manuscript_root(tmp_path):
+    repo = tmp_path / "repo"
+    manuscript = tmp_path / "manuscript"
+    into = tmp_path / "out"
+    binder = a_real_binder_over(manuscript, {"m.py@b1": "# base\n"})
+    repo.mkdir()
+    (repo / "m.py").write_text(
+        "v0 = 0\n# stage edit\nv1 = 1\n", encoding="utf-8", newline="\n"
     )
-    monkeypatch.setattr(RustRead, "preserved", lambda *_, **__: unprovable)
-    text = "const VALUE: i32 = 1;\n"
-    refusal = proof_setter._prove("m.rs", text, text, Path("m.rs"))
-    assert refusal is not None
-    assert refusal.step == "prove"
-    assert "cannot be proven unchanged" in refusal.why
+    page = binder.pages[0]
+    row = next(r for r in page.paragraphs if r.address.endswith("@b1"))
+    docket = Docket(
+        (
+            Schedule(
+                path="m.py",
+                sha=page.sha,
+                alterations=(
+                    Alteration(cue="b1", text="# updated", anchor=row.anchor),
+                ),
+                role="block-context",
+                reading=page.reading,
+            ),
+        )
+    )
+    drafted, refused = proof_setter.run(docket, repo, into, manuscript_root=manuscript)
+    assert refused == [] and len(drafted) == 1
+    assert (into / "m.py").read_text(encoding="utf-8") == "v0 = 0\n# updated\nv1 = 1\n"
 
 
 #: A replacement that is legal in each series -- a `c` carries its own

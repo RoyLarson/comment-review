@@ -30,6 +30,7 @@ from comment_review.commands.report import (
     expand_args,
     human_ledger,
     print_report,
+    refresh_proof,
     refused,
     write_chief_copy,
 )
@@ -185,10 +186,15 @@ def main() -> int:
 
     if not args.address:
         out, result = handle(DispositionsWritten(proof, [], human, root=root))
-        print_report(out)
         if result is None:
+            print_report(out)
             return code_for(out)
         code = code_for(out)
+        if args.proof_out:
+            err = refresh_proof(code, args.proof_out, result.proof)
+            if err is not None:
+                return err
+        print_report(out)
         if code == OK and args.out:
             err = write_chief_copy(args.out, result.proof, root)
             if err is not None:
@@ -202,11 +208,15 @@ def main() -> int:
         return status
 
     out, result = handle(DispositionsWritten(proof, [entry], human, root=root))
-    print_report(out)
     if result is None:
+        print_report(out)
         return code_for(out)
 
     code = code_for(out)
+    err = refresh_proof(code, args.proof_out, result.proof)
+    if err is not None:
+        return err
+    print_report(out)
     if code == OK and args.out:
         err = write_chief_copy(args.out, result.proof, root)
         if err is not None:

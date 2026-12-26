@@ -112,6 +112,7 @@ class CopiesReturned(NamedTuple):
     downstream_readers: bool = False
     wrap_width: int | None = None
     prior_settled: Mapping[str, tuple[str, str]] | None = None
+    manuscript_root: Path | None = None
 
 
 class AnswersReturned(NamedTuple):
@@ -214,6 +215,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         downstream_readers=message.downstream_readers,
         wrap_width=message.wrap_width,
         prior_settled=message.prior_settled,
+        manuscript_root=message.manuscript_root,
     )
     if admission.unadmitted:
         return _rolled_back(admission.problems, [], unreadable=admission.unadmitted)

@@ -2,66 +2,37 @@
 
     open_stage(jacket_file, name, repo) -> (lines, problems)
     reopen_stage(jacket_file, name, repo) -> (lines, problems)
-    close_stage(jacket_file, name, chief_path) -> problems
+    close_stage(jacket_file, name, chief_path, repo) -> problems
+    cleanup_worktrees(jacket_file, repo) -> (lines, problems)
+    refresh_stage_proof(proof_out, proof, jacket_path) -> problems
     stage_of(jacket_file, name) -> (OpenStage | None, problems)
-                            an open stage's row, root, binder, copies and
-                            downstream-reader flag, which `collate --jacket`
-                            folds
+    replay_chain(tree, run_dir, jacket, jacket_file, repo, copies, accepted)
     replay(jacket_file, repo, out, only) -> (lines, problems)
-                            every closed chief edit copy set over the
-                            manuscript, which `proof --jacket` drafts
     closed_copies(jacket_file) -> (copies, problems)
-                            every stage's closed chief edit copy, which
-                            `lost --jacket` reads for its agreed moves
 
 A stage opens once every stage its `reads` chain names has closed. The first
 open copies the manuscript and writes `<run-dir>/original_binder.json` as the
 run's baseline of the checkout. A stage reading `"original"` is gathered from
-the checkout; reopening it checks the checkout against `original_binder.json`
-before re-seeding. Any other stage is gathered from `<run-dir>/root<name>`,
-built here.
+the checkout. Any other stage is gathered from `<run-dir>/root<name>`, built
+through `replay_chain`, with stage views written to `<run-dir>/views<name>/`
+so the worktree holds no view sidecars, and invariant manuscript-root `Page.sha`
+values propagated from `original_binder.json` onto the stage binder.
 
-The build starts from a worktree of the jacket's pre-edit commit and sets the
-manuscript over it, removing the tracked files the checkout had deleted, so the
-tree is the checkout as the run started. It verifies the checkout directly
-against `original_binder.json` (and grows `original_binder.json` when an earlier
-stage's docket touches an out-of-scope file after verifying that file against
-its recorded sha). It then sets each earlier stage's closed copy-chief edit
-copy over that in chain order through `revise.pull`, so the docket's sha
-refusal and the address gate run on every stage tree, and last copies in each
-file under
-`<run-dir>/freeform/draft/`. A root already on disk is refused and left as it
-is; a build that refuses removes its root. Once the stage is recorded, removing
-its root is the caller's.
+`stage close` replays the chain through the closing stage in a temporary
+worktree, publishes the cumulative bundle `<run-dir>/proof_<stage>/`
+(`pages/`, `views/`, `imprimatur.json`) via `flows.set_proof`, records the
+closed chief copy in the jacket, and removes `root<stage>` for non-first
+stages. `stage cleanup` removes any remaining `root*` worktrees for the run.
 
-The gather is the scope plus every page an earlier docket wrote, so a file
-that received moved text is read even when the scope does not name it. Its
-`read_from` carries the stage's name. The stage's copies are seeded from the
-row the jacket holds, dealing any page written outside the scope across each
-role's dispatches, into `<run-dir>/copies/`, and the jacket records the root,
-the binder and the copies dispatched.
+`stage reopen` works on open or closed stages: it verifies the checkout against
+the baseline, removes the target stage and every downstream stage in reverse
+topology order (roots, views, proof bundles, binders, copies, freeform stage
+outputs, round files, and final proof/accepted/scratch directories), clears
+their jacket entries, and opens the target stage again.
 
-A stage that is open and has not closed reopens: its built root, its binder,
-its copies and their received binders are removed, its jacket entry is cleared
-last, and it opens again under the installed reader.
-
-A stage closes when it is open and the proof is closed, stamped with its name,
-and folded every copy the jacket records the stage dispatched. A jacket's
-stages form one chain and a stage opens only once the one before it closed,
-so one stage is open at a time.
-
-The jacket records the proof's path and the sha256 of its bytes, and
-`open_stage`, `reopen_stage`, `replay` and `closed_copies` each refuse a proof
-whose bytes changed since.
-
-A run is set once every stage has closed. `replay` builds a tree as a root is
-built, without the freeform drafts, and sets each stage's closed copy-chief
-edit copy over it in topology order, restricted to the places the author
-accepted where they named any.
-
-`UnreadableInput` is raised where the jacket or a proof will not read,
-apart from the refusals each function returns; `stage`, `collate`, `proof`
-and `lost` each catch it and exit on it as an unreadable input.
+`replay` replays every closed chief copy over the manuscript, checks per-cue
+`ChiefPlace.base` equality against the live tree under `--only`, and publishes
+`<out>/{pages,views,imprimatur.json}` via `flows.set_proof`.
 """
 
 import json
@@ -70,17 +41,18 @@ import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import exceptions
 from comment_review.desk.proof.chief_copy import ChiefCopy, PlaceOutcome
+from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.docket.docket import Docket
-from comment_review.flows import imprimatur, proof_views, revise
+from comment_review.flows import proof_views, revise, set_proof
+from comment_review.flows.chief_copy import preview_chief_copy
 from comment_review.flows.distribute import IncompatibleBinder
 from comment_review.flows.fan_out import (
     OverlappingShards,
@@ -88,22 +60,29 @@ from comment_review.flows.fan_out import (
     received_binder_of,
     write_dealt,
 )
-from comment_review.flows.gather import gather, not_gathered
+from comment_review.flows.gather import (
+    admitted_files_in_scope,
+    gather,
+    not_gathered,
+)
 from comment_review.flows.jacket import (
     JACKET_FILE,
     MANUSCRIPT,
+    MANUSCRIPT_DELETED,
     Closed,
     Jacket,
     StageEntry,
     exclude_paths,
     load_jacket,
     manuscript_deleted,
+    manuscript_root_from,
     resolved_path,
     run_exclusion,
     save_jacket,
     snapshot_manuscript,
     stored_path,
 )
+from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import decode_chief_copy, load_binder
 from comment_review.flows.proof_setter import Refusal
 from comment_review.flows.read_diagnostics import format_failure
@@ -125,7 +104,9 @@ from comment_review.machine.repo import (
     write_raw,
 )
 from comment_review.reading.addresser import cue_of, flatten
+from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.language import INSTALLED_REGISTRY
 from comment_review.reading.series import ADDRESSED, Series
 
 #: Where the run's baseline binder sits, under the run dir.
@@ -137,7 +118,7 @@ FREEFORM_DRAFTS = ("freeform", "draft")
 #: Where a stage's copies are written, under the run dir.
 COPIES = "copies"
 
-# Bound to names, for the reason `exceptions.py`'s module docstring gives.
+# Bound to names for Python 3.11 syntax stability.
 DEAL_REFUSALS = (OverlappingShards, UncoveredPage, IncompatibleBinder)
 BUILD_ERRORS = (OSError, exceptions.Refused)
 
@@ -151,11 +132,7 @@ class _Refused(Exception):
 
 
 class UnreadableInput(Exception):
-    """The jacket or a closed proof cannot be read as one, with every reason.
-
-    An input that cannot be read, not a refusal of the stage, so the command
-    exits on it with its own code.
-    """
+    """The jacket or a closed proof cannot be read as one, with every reason."""
 
     def __init__(self, reasons: list[str]) -> None:
         """Hold every reason and say them in the message too."""
@@ -163,12 +140,20 @@ class UnreadableInput(Exception):
         self.reasons = reasons
 
 
+class ChainResult(NamedTuple):
+    """Accumulated documented cues, views, and new out-of-scope paths."""
+
+    written: dict[str, set[str]]
+    views: list[proof_views.StageView]
+    known: set[str] = set()
+    newly_seen: tuple[str, ...] = ()
+
+
 def _rows(jacket_file: Path, name: str) -> tuple[Jacket, list[Stage], Stage]:
     """The jacket, its topology rows and the row named `name`."""
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
         raise UnreadableInput(problems)
-    # The jacket's reader has read the topology, so it reads again.
     rows, _ = read(jacket.topology)
     stage = next((row for row in rows if row.name == name), None)
     if stage is None:
@@ -184,7 +169,6 @@ def _chain(rows: list[Stage], stage: Stage) -> list[Stage]:
     by_name = {row.name: row for row in rows}
     chain: list[Stage] = []
     reads = stage.reads
-    # `read` refuses a `reads` naming no earlier row, so every name is a row.
     while reads.startswith(REVISE):
         earlier = by_name[reads[len(REVISE) :]]
         chain.insert(0, earlier)
@@ -204,22 +188,7 @@ def open_stage(
     *,
     wrap_width: int | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Build stage `name`'s tree, gather it, seed its copies and record it.
-
-    Args:
-        jacket_file: the run's `jacket.json`; its directory is the run dir.
-        name: the stage to open, a row of the jacket's topology.
-        repo: the checkout the run reviews.
-        wrap_width: optional run wrap width recorded on first open and checked
-            against the jacket on subsequent opens.
-
-    Returns:
-        `(the lines to print, [])`, or `([], every reason it did not open)`.
-
-    Raises:
-        UnreadableInput: `jacket_file` cannot be read as a jacket, or an
-            earlier stage's closed proof cannot be read.
-    """
+    """Build stage `name`'s tree, gather it, seed its copies and record it."""
     try:
         return _open(jacket_file, name, repo.resolve(), wrap_width=wrap_width), []
     except _Refused as refused:
@@ -255,18 +224,15 @@ def _open(
     if name in jacket.stages:
         raise _Refused([f"stage {name!r} has already opened"])
     chain = _chain(rows, stage)
-    copies = [
-        copy
-        for _, copy in _load_closed(
-            jacket_file,
-            jacket,
-            [one.name for one in chain],
-            lambda waiting: (
-                f"stage {name!r} reads after {', '.join(waiting)}, which has not"
-                " closed -- close each earlier stage first"
-            ),
-        )
-    ]
+    prior_copies = _load_closed(
+        jacket_file,
+        jacket,
+        [one.name for one in chain],
+        lambda waiting: (
+            f"stage {name!r} reads after {', '.join(waiting)}, which has not"
+            " closed -- close each earlier stage first"
+        ),
+    )
     run_dir = jacket_file.parent.resolve()
     if not (run_dir / MANUSCRIPT).exists():
         _, problems = snapshot_manuscript(repo, jacket.scope, run_dir, jacket.ref)
@@ -286,19 +252,25 @@ def _open(
     why = git_worktree_add(repo, root, jacket.ref)
     if why:
         raise _Refused([why])
+    views_dir = run_dir / f"views{name}"
     try:
-        written = _build(root, run_dir, copies, repo, jacket, jacket_file)
+        result = replay_chain(root, run_dir, jacket, jacket_file, repo, prior_copies)
+        with _setting(views_dir):
+            set_proof.publish_views(views_dir, repo, result.views)
+        with _setting(root):
+            _overlay(run_dir.joinpath(*FREEFORM_DRAFTS), root)
+            _persist_unseen(repo, run_dir, result.known, result.newly_seen)
         return _gather_and_seed(
             jacket_file,
             jacket,
             stage,
             repo,
             root.resolve(),
-            written,
+            sorted(result.written),
             wrap_width=effective_width,
         )
     except BaseException:
-        # An unrecorded root would be a leftover the next `stage open` refuses.
+        remove_tree(views_dir, ignore_errors=True)
         git_worktree_remove(repo, root)
         raise
 
@@ -340,53 +312,13 @@ def _closed_copy(jacket_file: Path, name: str, closed: Closed) -> ChiefCopy:
     return copy
 
 
-def _build(
-    root: Path,
-    run_dir: Path,
-    copies: list[ChiefCopy],
-    repo: Path,
-    jacket: Jacket,
-    jacket_file: Path,
-) -> list[str]:
-    """Set the manuscript, each chief copy, comparison views, and freeform drafts."""
-    written: set[str] = set()
-    views: list[proof_views.StageView] = []
-    with _setting(root):
-        _start(root, run_dir)
-        known = _verify_checkout_unchanged(
-            repo,
-            run_dir,
-            jacket,
-            jacket_file=jacket_file,
-            copies=copies,
-        )
-        for copy in copies:
-            transcription = transcribe_chief(copy, root)
-            docket = transcription.docket
-            _verify_unseen(
-                repo,
-                run_dir,
-                jacket,
-                docket,
-                known,
-                jacket_file=jacket_file,
-                copies=copies,
-            )
-            refusals, _ = _set(docket, root, run_dir)
-            if refusals:
-                raise _Refused(_refusal_lines(copy.stage, refusals))
-            written.update(schedule.path for schedule in docket.schedules)
-            views.append(_stage_view(transcription))
-        proof_views.save_replay(root, repo, views)
-        _overlay(run_dir.joinpath(*FREEFORM_DRAFTS), root)
-    return sorted(written)
-
-
 @contextmanager
 def _setting(root: Path) -> Iterator[None]:
-    """Turn what setting a proof over `root` raises into the stage's refusal."""
+    """Route `CannotAdmit` to `UnreadableInput` and other build errors to `_Refused`."""
     try:
         yield
+    except CannotAdmit as unread:
+        raise UnreadableInput(list(unread.reasons)) from unread
     except CannotTranscribe as refused:
         raise _Refused(list(refused.reasons)) from refused
     except revise.AddressesMoved as moved:
@@ -405,20 +337,6 @@ def _start(root: Path, run_dir: Path) -> None:
         (root / rel).unlink(missing_ok=True)
 
 
-def _scoped_files(
-    base: Path, scope: Iterable[str], repo: Path, exclude: Path | None
-) -> set[str]:
-    """Repo-relative posix paths matched by `scope` under `base`, outside `exclude`."""
-    rels: set[str] = set()
-    for target in scope:
-        if can_escape(target):
-            continue
-        rels.update(
-            path.relative_to(base).as_posix() for path in walk_files(base / target)
-        )
-    return exclude_paths(rels, repo, exclude)
-
-
 def _load_binder_baseline(binder_path: Path) -> tuple[dict[str, str], set[str]]:
     """Load `(page_shas, freeform)` from `binder_path` or raise `UnreadableInput`."""
     binder, problems = load_binder(binder_path)
@@ -433,6 +351,7 @@ def _load_original_baseline(
     *,
     jacket_file: Path | None = None,
     copies: Iterable[ChiefCopy] = (),
+    admitted_files: dict[str, Path] | None = None,
 ) -> tuple[dict[str, str], set[str]]:
     """Load `(page_shas, freeform)` from the run's original baseline.
 
@@ -452,7 +371,14 @@ def _load_original_baseline(
             return _load_binder_baseline(binder_path)
     if copy_list:
         first = copy_list[0]
-        return {sheet.path: sheet.sha for sheet in first.sheets}, set()
+        freeform: set[str] = set()
+        if admitted_files is not None:
+            freeform = {
+                rel
+                for rel, path in admitted_files.items()
+                if INSTALLED_REGISTRY.is_freeform(path)
+            }
+        return {sheet.path: sheet.sha for sheet in first.sheets}, freeform
     return _load_binder_baseline(original_path)
 
 
@@ -482,15 +408,22 @@ def _verify_checkout_unchanged(
     jacket_file: Path | None = None,
     copies: Iterable[ChiefCopy] = (),
 ) -> set[str]:
-    """Refuse when any run file in `repo` differs from the original baseline."""
+    """Refuse when any admitted file in `repo` differs from the original baseline."""
     repo_resolved = repo.resolve()
     run_resolved = run_dir.resolve()
     exclude = run_exclusion(repo_resolved, run_resolved)
+    admitted_files = admitted_files_in_scope(
+        repo_resolved, jacket.scope, exclude=exclude
+    )
     page_shas, freeform = _load_original_baseline(
-        run_resolved, jacket, jacket_file=jacket_file, copies=copies
+        run_resolved,
+        jacket,
+        jacket_file=jacket_file,
+        copies=copies,
+        admitted_files=admitted_files,
     )
     known = set(page_shas) | freeform
-    scoped = _scoped_files(repo_resolved, jacket.scope, repo_resolved, exclude)
+    scoped = set(admitted_files)
     problems: list[str] = [
         f"{rel}: added since the run started" for rel in sorted(scoped - known)
     ]
@@ -524,14 +457,10 @@ def _verify_checkout_unchanged(
 def _verify_unseen(
     repo: Path,
     run_dir: Path,
-    jacket: Jacket,
     docket: Docket,
     known: set[str],
-    *,
-    jacket_file: Path | None = None,
-    copies: Iterable[ChiefCopy] = (),
-) -> None:
-    """Verify out-of-scope pages `docket` schedules and grow the original binder."""
+) -> list[str]:
+    """Verify out-of-scope pages `docket` schedules and record them in `known`."""
     repo_resolved = repo.resolve()
     run_resolved = run_dir.resolve()
     exclude = run_exclusion(repo_resolved, run_resolved)
@@ -543,14 +472,7 @@ def _verify_unseen(
         and schedule.path in exclude_paths((schedule.path,), repo_resolved, exclude)
     ]
     if not new_schedules:
-        return
-    known_snapshot = _verify_checkout_unchanged(
-        repo_resolved,
-        run_resolved,
-        jacket,
-        jacket_file=jacket_file,
-        copies=copies,
-    )
+        return []
     problems: list[str] = []
     for schedule in new_schedules:
         problem = _page_drift_problem(repo_resolved, schedule.path, schedule.sha)
@@ -559,7 +481,22 @@ def _verify_unseen(
     if problems:
         raise _Refused(problems)
     new_paths = [schedule.path for schedule in new_schedules]
-    targets = [repo_resolved / rel for rel in (*sorted(known_snapshot), *new_paths)]
+    known.update(new_paths)
+    return new_paths
+
+
+def _persist_unseen(
+    repo: Path,
+    run_dir: Path,
+    known: set[str],
+    newly_seen: tuple[str, ...],
+) -> None:
+    """Write updated `original_binder.json` once newly verified arrivals commit."""
+    if not newly_seen:
+        return
+    repo_resolved = repo.resolve()
+    run_resolved = run_dir.resolve()
+    targets = [repo_resolved / rel for rel in sorted(known)]
     got = gather(repo_resolved, targets)
     if got.unreadable:
         raise _Refused([not_gathered(len(targets), got.unreadable)])
@@ -573,38 +510,13 @@ def _verify_unseen(
         raise _Refused(
             [f"cannot write {run_resolved / ORIGINAL_BINDER}: {err}"]
         ) from err
-    known.update(new_paths)
 
 
-def _set(
-    docket: Docket, root: Path, run_dir: Path
-) -> tuple[list[Refusal], dict[str, tuple[str, ...]]]:
-    """Set `docket` over `root` through `revise.pull`.
-
-    Returns:
-        `(what refused, {})`, or `([], revise.Pulled.documented)` once set.
-    """
-    if not docket.schedules:
-        return [], {}
-    scratch = Path(tempfile.mkdtemp(prefix="pull-", dir=run_dir))
-    try:
-        pulled = revise.pull(docket, root, scratch / "revise")
-        if pulled.refusals:
-            return pulled.refusals, {}
-        for schedule in docket.schedules:
-            shutil.copyfile(pulled.root / schedule.path, root / schedule.path)
-        return [], pulled.documented
-    finally:
-        remove_tree(scratch, ignore_errors=True)
-
-
-def _refusal_lines(
-    stage: str, refusals: list[Refusal], why: Callable[[Refusal], str] = lambda _: ""
-) -> list[str]:
-    """One line per refusal setting stage `stage`'s proof, each with `why` after it."""
+def _refusal_lines(stage: str, refusals: list[Refusal]) -> list[str]:
+    """One line per refusal setting stage `stage`'s proof."""
     return [
         f"stage {stage!r}: REFUSED at {one.step}: {one.path or '<the set>'}"
-        f" -- {one.why}{why(one)}"
+        f" -- {one.why}"
         for one in refusals
     ]
 
@@ -629,7 +541,7 @@ def _gather_and_seed(
     *,
     wrap_width: int,
 ) -> list[str]:
-    """Gather `root`, seed the stage's copies, record the stage; the lines to print."""
+    """Gather `root`, propagate manuscript-root shas, seed copies, record stage."""
     unscoped = [rel for rel in written if rel not in jacket.scope]
     targets = [root / rel for rel in (*jacket.scope, *unscoped)]
     arrivals = frozenset(unscoped)
@@ -639,14 +551,26 @@ def _gather_and_seed(
     run_dir = jacket_file.parent
     binder_path = run_dir / f"binder{stage.name}.json"
     original_path = run_dir / ORIGINAL_BINDER
-    wire = got.binder.serialize()
+    binder = got.binder
+    if stage.reads.startswith(REVISE) and original_path.exists():
+        original_shas, _ = _load_binder_baseline(original_path)
+        binder = replace(
+            binder,
+            pages=tuple(
+                replace(page, sha=original_shas[page.path])
+                if page.path in original_shas
+                else page
+                for page in binder.pages
+            ),
+        )
+    wire = binder.serialize()
     try:
         raw_binder = json.dumps(wire, indent=1, default=str)
         write_raw(binder_path, raw_binder)
         if not stage.reads.startswith(REVISE) and not original_path.exists():
             write_raw(original_path, raw_binder)
         copies = write_dealt(
-            got.binder,
+            binder,
             stage,
             run_dir / COPIES,
             arrivals=arrivals,
@@ -678,6 +602,165 @@ def _gather_and_seed(
     ]
 
 
+def _check_accepted_bases(
+    name: str,
+    copy: ChiefCopy,
+    tree: Path,
+    only: tuple[str, ...],
+    declined_places: dict[str, list[str]],
+    declined_pages: dict[str, list[str]],
+) -> None:
+    """Refuse accepted places whose `ChiefPlace.base` disagrees with live `tree`."""
+    if not only:
+        return
+    wanted = set(only)
+    tree_resolved = tree.resolve()
+    problems: list[str] = []
+    for sheet in copy.sheets:
+        selected = [place for place in sheet.places if place.address in wanted]
+        if not selected:
+            continue
+        if sheet.reading is None:
+            raise CannotAdmit(
+                (f"chief copy: {sheet.path}: reading context is missing; regather",)
+            )
+        if not sheet.sha.strip():
+            raise CannotAdmit(
+                (f"chief copy: {sheet.path}: original sha is missing; regather",)
+            )
+        if can_escape(sheet.path):
+            raise CannotAdmit(
+                (f"chief copy: {sheet.path}: path escapes the repository; regather",)
+            )
+        sheet_target = (tree_resolved / sheet.path).resolve()
+        if not sheet_target.is_relative_to(tree_resolved):
+            raise CannotAdmit(
+                (
+                    f"chief copy: {sheet.path}: resolves outside the repository;"
+                    " regather",
+                )
+            )
+        page = page_of(sheet_target, rel=sheet.path, reading_context=sheet.reading)
+        if isinstance(page, ReadFailure):
+            problems.append(
+                f"stage {name!r}: REFUSED at read: {sheet.path} --"
+                f" {format_failure(page, path=sheet.path)}"
+            )
+            continue
+        live = {cue_of(p.address).cue: p.raw_text for p in page.paragraphs if p.address}
+        for place in selected:
+            addr = cue_of(place.address)
+            actual = live.get(addr.cue, "")
+            if actual == place.base:
+                continue
+            deps = declined_places.get(place.address) or declined_pages.get(addr.path)
+            suffix = ""
+            if deps:
+                noun = "it" if len(deps) == 1 else "them"
+                suffix = (
+                    f"; depends on omitted {', '.join(deps)} -- accept {noun}"
+                    f" too, or decline {name}:{place.address}"
+                )
+            problems.append(
+                f"stage {name!r}: REFUSED at verify: {place.address} --"
+                f" expected base {place.base!r}, live text is {actual!r}{suffix}"
+            )
+    if problems:
+        raise _Refused(problems)
+
+
+def _declined_addresses(copy: ChiefCopy, only: tuple[str, ...]) -> list[str]:
+    """Changed addresses on `copy` omitted by `only`, in sheet/place order."""
+    accepted = set(only)
+    changed = dict.fromkeys(
+        place.address
+        for sheet in copy.sheets
+        for place in sheet.places
+        if place.outcome in (PlaceOutcome.SET, PlaceOutcome.DELETED)
+    )
+    return [address for address in changed if address not in accepted]
+
+
+def replay_chain(
+    tree: Path,
+    run_dir: Path,
+    jacket: Jacket,
+    jacket_file: Path,
+    repo: Path,
+    copies: list[tuple[str, ChiefCopy]],
+    *,
+    accepted: dict[str, tuple[str, ...]] | None = None,
+) -> ChainResult:
+    """Replay `copies` over the manuscript in `tree`, accumulating cues and views."""
+    written: dict[str, set[str]] = {}
+    views: list[proof_views.StageView] = []
+    declined_places: dict[str, list[str]] = {}
+    declined_pages: dict[str, list[str]] = {}
+    newly_seen: list[str] = []
+    plain_copies = [copy for _, copy in copies]
+    with _setting(tree):
+        _start(tree, run_dir)
+        known = _verify_checkout_unchanged(
+            repo,
+            run_dir,
+            jacket,
+            jacket_file=jacket_file,
+            copies=plain_copies,
+        )
+        for name, copy in copies:
+            only = None if accepted is None else accepted[name]
+            if only is not None:
+                _check_accepted_bases(
+                    name, copy, tree, only, declined_places, declined_pages
+                )
+            try:
+                transcription = transcribe_chief(copy, tree, only=only)
+            except CannotApprove as refused:
+                raise _Refused(
+                    [
+                        f"stage {name!r}: the approval names a place this chief copy"
+                        " cannot set",
+                        *refused.reasons,
+                    ]
+                ) from refused
+            docket = transcription.docket
+            newly_seen.extend(_verify_unseen(repo, run_dir, docket, known))
+            refusals, documented = set_proof.apply_docket(
+                docket, tree, run_dir, manuscript_root=repo
+            )
+            if refusals:
+                raise _Refused(_refusal_lines(name, refusals))
+            for schedule in docket.schedules:
+                cues = written.setdefault(schedule.path, set())
+                cues.update(documented.get(schedule.path, ()))
+            views.append(_stage_view(transcription, only=only))
+            if only is not None:
+                for address in _declined_addresses(copy, only):
+                    declined_places.setdefault(address, []).append(f"{name}:{address}")
+                    declined_pages.setdefault(cue_of(address).path, []).append(
+                        f"{name}:{address}"
+                    )
+    return ChainResult(
+        dict(sorted(written.items())),
+        views,
+        known=known,
+        newly_seen=tuple(newly_seen),
+    )
+
+
+def _remove_path(path: Path, left: list[str]) -> None:
+    """Remove a file, symlink, or directory tree, appending failures to `left`."""
+    if not path.exists() and not path.is_symlink():
+        return
+    try:
+        if path.is_dir() and not path.is_symlink():
+            remove_tree(path)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError as err:
+        left.append(f"{path} ({err})")
+
+
 def reopen_stage(
     jacket_file: Path,
     name: str,
@@ -685,29 +768,22 @@ def reopen_stage(
     *,
     wrap_width: int | None = None,
 ) -> tuple[list[str], list[str]]:
-    """Discard open stage `name`'s root, binder and copies, then open it again.
-
-    The stage is gathered again under the installed reader. A stage that reads
-    `"original"` was gathered from the checkout, so no root is removed.
-
-    Returns:
-        `(the lines to print, [])`, or `([], every reason it did not reopen)`.
-        A removal that leaves anything on disk keeps the stage's entry, so the
-        jacket still records what is there and a later reopen removes it.
-
-    Raises:
-        UnreadableInput: `jacket_file` cannot be read as a jacket, or an
-            earlier stage's closed proof cannot be read.
-    """
+    """Discard stage `name` and all downstream stages, then open `name` again."""
     try:
         jacket, _rows_list, _stage = _rows(jacket_file, name)
         effective_width = _resolve_open_wrap_width(jacket, wrap_width, reopening=True)
-        _discard(jacket_file, name, repo.resolve())
+        resolved_repo = repo.resolve()
+        run_dir = jacket_file.parent.resolve()
+        if name in jacket.stages and (run_dir / ORIGINAL_BINDER).exists():
+            _verify_checkout_unchanged(
+                resolved_repo, run_dir, jacket, jacket_file=jacket_file
+            )
+        _discard(jacket_file, name, resolved_repo)
         return (
             _open(
                 jacket_file,
                 name,
-                repo.resolve(),
+                resolved_repo,
                 wrap_width=effective_width,
             ),
             [],
@@ -717,38 +793,50 @@ def reopen_stage(
 
 
 def _discard(jacket_file: Path, name: str, repo: Path) -> None:
-    """Remove what `stage open` wrote for stage `name`, then its jacket entry."""
-    jacket, rows, stage = _rows(jacket_file, name)
-    entry = jacket.stages.get(name)
-    if entry is None:
+    """Remove stage `name` and every downstream stage in reverse topology order."""
+    jacket, rows, _stage = _rows(jacket_file, name)
+    if name not in jacket.stages:
         raise _Refused([f"stage {name!r} has not opened -- open it with `stage open`"])
-    if entry.closed is not None:
-        raise _Refused([f"stage {name!r} has closed, and a closed stage stays closed"])
-    # Only one stage is open at a time, so no later stage has an entry to clear.
-    roots = [jacket_file.parent / f"root{name}"] if _chain(rows, stage) else []
-    for root in roots:
-        git_worktree_remove(repo, root)
-    files = [resolved_path(entry.binder, jacket_file)]
-    # Each dispatch's freeform directory is named for its copy; a relaunch
-    # reuses the name, so the discarded run's findings go with the copy.
-    folders = []
-    for stored in entry.dispatched:
-        copy = resolved_path(stored, jacket_file)
-        files += [copy, received_binder_of(copy)]
-        folders.append(jacket_file.parent / "freeform" / copy.stem)
-    left = [str(root) for root in roots if root.exists() or root.is_symlink()]
-    for path in files:
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as err:
-            left.append(f"{path} ({err})")
-    for folder in folders:
-        try:
-            remove_tree(folder)
-        except FileNotFoundError:
-            pass
-        except OSError as err:
-            left.append(f"{folder} ({err})")
+    run_dir = jacket_file.parent.resolve()
+    idx = next(i for i, row in enumerate(rows) if row.name == name)
+    downstream = list(reversed(rows[idx:]))
+    cleared_names = {row.name for row in downstream}
+    left: list[str] = []
+
+    for row in downstream:
+        k = row.name
+        if _chain(rows, row):
+            root = run_dir / f"root{k}"
+            git_worktree_remove(repo, root)
+            if root.exists() or root.is_symlink():
+                left.append(str(root))
+        for directory in (run_dir / f"views{k}", run_dir / f"proof_{k}"):
+            _remove_path(directory, left)
+        entry = jacket.stages.get(k)
+        if entry is not None:
+            for stored in entry.dispatched:
+                copy = resolved_path(stored, jacket_file)
+                _remove_path(copy, left)
+                _remove_path(received_binder_of(copy), left)
+                _remove_path(run_dir / "freeform" / copy.stem, left)
+            _remove_path(resolved_path(entry.binder, jacket_file), left)
+            if entry.closed is not None:
+                chief_path = resolved_path(entry.closed.chief, jacket_file)
+                if chief_path.is_relative_to(run_dir):
+                    _remove_path(chief_path, left)
+        for fixed in (run_dir / f"binder{k}.json", run_dir / f"{k}_chief.json"):
+            _remove_path(fixed, left)
+        for pattern in (f"{k}_batch*", f"{k}_proof*", f"{k}_ruling*"):
+            for matched in sorted(run_dir.glob(pattern)):
+                _remove_path(matched, left)
+        freeform_dir = run_dir / "freeform"
+        if freeform_dir.is_dir():
+            for matched in sorted(freeform_dir.glob(f"{k}_*")):
+                _remove_path(matched, left)
+
+    for shared in (run_dir / "proof", run_dir / "accepted", run_dir / "scratch"):
+        _remove_path(shared, left)
+
     if left:
         raise _Refused(
             [
@@ -761,32 +849,88 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
             jacket_file,
             replace(
                 jacket,
-                stages={one: e for one, e in jacket.stages.items() if one != name},
+                stages={
+                    one: e
+                    for one, e in jacket.stages.items()
+                    if one not in cleared_names
+                },
             ),
         )
     except BUILD_ERRORS as err:
         raise _Refused([f"stage {name!r}: {err}"]) from err
 
 
+def cleanup_worktrees(
+    jacket_file: Path, repo: Path | None = None
+) -> tuple[list[str], list[str]]:
+    """Remove any remaining `root*` worktrees under the jacket's run directory."""
+    jacket, problems = load_jacket(jacket_file)
+    if jacket is None:
+        raise UnreadableInput(problems)
+    run_dir = jacket_file.parent.resolve()
+    try:
+        original_repo = _original_repo_for_close(run_dir, repo)
+    except _Refused as refused:
+        return [], refused.reasons
+    if original_repo is None:
+        return [], [f"{jacket_file}: cannot locate checkout root to remove worktrees"]
+    rows, _ = read(jacket.topology)
+    targets: dict[Path, None] = {}
+    for row in rows:
+        if _chain(rows, row):
+            candidate = run_dir / f"root{row.name}"
+            if candidate.exists() or candidate.is_symlink():
+                targets[candidate] = None
+    for candidate in sorted(run_dir.glob("root*")):
+        if not (candidate.is_dir() or candidate.is_symlink()):
+            continue
+        if candidate.resolve() == original_repo.resolve():
+            continue
+        targets[candidate] = None
+    removed: list[str] = []
+    left: list[str] = []
+    for target in targets:
+        git_worktree_remove(original_repo, target)
+        if target.exists() or target.is_symlink():
+            left.append(f"could not remove {target}")
+        else:
+            removed.append(f"removed {target}")
+    return removed, left
+
+
 def _stage_view(
     transcription: ChiefTranscription, only: tuple[str, ...] | None = None
 ) -> proof_views.StageView:
-    """Build a `StageView` from one transcribed `ChiefCopy`."""
+    """Build a `StageView` covering every sheet page on `transcription`."""
     docket = transcription.docket
+    paths = {flat: rel for flat, (rel, _page) in transcription.pages.items()}
+    readings: dict[str, ReadingContext | None] = {
+        rel: page.reading for rel, page in transcription.pages.values()
+    }
+    for schedule in docket.schedules:
+        paths.setdefault(flatten(schedule.path), schedule.path)
+        readings.setdefault(schedule.path, schedule.reading)
     return proof_views.StageView(
         places=tuple(transcription.places.values()),
         only=only,
-        paths={flatten(s.path): s.path for s in docket.schedules},
-        readings={s.path: s.reading for s in docket.schedules},
+        paths=paths,
+        readings=readings,
     )
 
 
 def _original_repo_for_close(run_dir: Path, repo: Path | None) -> Path | None:
-    """Checkout root for cumulative comparison views written by `stage close`."""
+    """Checkout root for replay, close, and cleanup."""
     if repo is not None:
         if not repo.is_dir():
             raise _Refused([f"checkout {repo} does not exist or is not a directory"])
         return repo.resolve()
+    jacket_file = run_dir / JACKET_FILE
+    if jacket_file.is_file():
+        jacket, problems = load_jacket(jacket_file)
+        if jacket is not None and not problems:
+            found = manuscript_root_from(jacket, jacket_file)
+            if found is not None:
+                return found
     binder_path = run_dir / ORIGINAL_BINDER
     if not binder_path.is_file():
         return None
@@ -807,67 +951,70 @@ def _original_repo_for_close(run_dir: Path, repo: Path | None) -> Path | None:
     return candidate.resolve()
 
 
-def _filtered_view(
-    view: proof_views.StageView, drafted_paths: set[str]
-) -> proof_views.StageView:
-    """Restrict `view` to pages drafted in the closing stage's set proof."""
-    paths = {flat: rel for flat, rel in view.paths.items() if rel in drafted_paths}
-    flats = set(paths)
-    return proof_views.StageView(
-        places=tuple(p for p in view.places if cue_of(p.address).path in flats),
-        only=view.only,
-        paths=paths,
-        readings={
-            rel: ctx for rel, ctx in view.readings.items() if rel in drafted_paths
-        },
-    )
-
-
-def _views_through_stage(
+def _publish_replayed_bundle(
+    bundle: Path,
     jacket_file: Path,
     jacket: Jacket,
-    rows: list[Stage],
-    stage: Stage,
-    transcription: ChiefTranscription,
-) -> list[proof_views.StageView]:
-    """Transcribe earlier closed stages and append `transcription`'s view."""
-    prior_views: list[proof_views.StageView] = []
-    for prev in _chain(rows, stage):
-        prev_entry = jacket.stages.get(prev.name)
-        if prev_entry is None or prev_entry.closed is None:
-            raise _Refused(
-                [
-                    f"stage {stage.name!r} reads after {prev.name!r},"
-                    " which has not closed"
-                ]
+    repo: Path,
+    copies: list[tuple[str, ChiefCopy]],
+    *,
+    accepted: dict[str, tuple[str, ...]] | None = None,
+    require_fresh: bool = False,
+    persist_unseen: bool = True,
+) -> set_proof.SetProofResult:
+    """Replay `copies` in a temp worktree and publish `bundle` via `set_proof`."""
+    run_dir = jacket_file.parent.resolve()
+    scratch = Path(tempfile.mkdtemp(prefix="replay-", dir=run_dir))
+    tree = (scratch / "tree").resolve()
+    try:
+        why = git_worktree_add(repo, tree, jacket.ref)
+        if why:
+            raise _Refused([why])
+        chain_result = replay_chain(
+            tree,
+            run_dir,
+            jacket,
+            jacket_file,
+            repo,
+            copies,
+            accepted=accepted,
+        )
+        with _setting(bundle):
+            result = set_proof.publish_bundle(
+                bundle,
+                source_tree=tree,
+                written=chain_result.written,
+                manuscript_root=repo,
+                views=chain_result.views,
+                view_repo=repo,
+                require_fresh=require_fresh,
             )
-        prev_root = resolved_path(prev_entry.root, jacket_file)
-        if not prev_root.is_dir():
-            raise _Refused([f"stage {prev.name!r}'s root {prev_root} does not exist"])
-        prev_copy = _closed_copy(jacket_file, prev.name, prev_entry.closed)
-        try:
-            prev_tx = transcribe_chief(prev_copy, prev_root)
-        except CannotAdmit as unread:
-            raise UnreadableInput(list(unread.reasons)) from unread
-        except CannotTranscribe as refused:
-            raise _Refused(list(refused.reasons)) from refused
-        prior_views.append(_stage_view(prev_tx))
-    return [*prior_views, _stage_view(transcription)]
+        if (
+            persist_unseen
+            and not result.refusals
+            and not result.unproven
+            and chain_result.newly_seen
+        ):
+            _persist_unseen(repo, run_dir, chain_result.known, chain_result.newly_seen)
+        return result
+    finally:
+        git_worktree_remove(repo, tree)
+        remove_tree(scratch, ignore_errors=True)
+
+
+def _set_proof_problems(name: str, result: set_proof.SetProofResult) -> list[str]:
+    """Format refusals or `prove_unchanged` failures from `SetProofResult`."""
+    if result.refusals:
+        return _refusal_lines(name, result.refusals)
+    if result.unproven:
+        return list(result.proof_messages)
+    return []
 
 
 def close_stage(
     jacket_file: Path, name: str, chief_path: Path, repo: Path | None = None
 ) -> list[str]:
-    """Record `chief_path` as stage `name`'s closed chief edit copy and set proof.
-
-    Returns:
-        `[]` once the jacket records it and `<run-dir>/proof_<name>/` is built,
-        or every reason it does not.
-
-    Raises:
-        UnreadableInput: `jacket_file` cannot be read as a jacket, or
-            `chief_path` as an edit copy.
-    """
+    """Record `chief_path` as stage `name`'s closed chief copy and set proof."""
     try:
         _close(jacket_file, name, chief_path, repo=repo)
     except _Refused as refused:
@@ -914,50 +1061,33 @@ def _close(
                 f" jacket wrap_width {jacket.wrap_width}"
             ]
         )
-    stage_root = resolved_path(entry.root, jacket_file)
-    original_repo = _original_repo_for_close(jacket_file.parent.resolve(), repo)
+    run_dir = jacket_file.parent.resolve()
+    original_repo = _original_repo_for_close(run_dir, repo)
+    if original_repo is None:
+        raise _Refused([f"{jacket_file}: cannot locate checkout root to close {name}"])
+    chain = _chain(rows, stage)
+    prior_copies = _load_closed(
+        jacket_file,
+        jacket,
+        [one.name for one in chain],
+        lambda waiting: (
+            f"stage {name!r} reads after {', '.join(waiting)}, which has not"
+            " closed -- close each earlier stage first"
+        ),
+    )
+    proof_stage_dir = run_dir / f"proof_{name}"
+    result = _publish_replayed_bundle(
+        proof_stage_dir,
+        jacket_file,
+        jacket,
+        original_repo,
+        [*prior_copies, (name, chief_copy)],
+        require_fresh=False,
+    )
+    failed = _set_proof_problems(name, result)
+    if failed:
+        raise _Refused(failed)
     try:
-        transcription = transcribe_chief(chief_copy, stage_root)
-    except CannotAdmit as unread:
-        raise UnreadableInput(list(unread.reasons)) from unread
-    except CannotTranscribe as refused:
-        raise _Refused(list(refused.reasons)) from refused
-
-    proof_stage_dir = jacket_file.parent.resolve() / f"proof_{name}"
-    views: list[proof_views.StageView] | None = None
-    if transcription.docket.schedules and original_repo is not None:
-        drafted_paths = {s.path for s in transcription.docket.schedules}
-        views = [
-            _filtered_view(view, drafted_paths)
-            for view in _views_through_stage(
-                jacket_file, jacket, rows, stage, transcription
-            )
-        ]
-    remove_tree(proof_stage_dir, ignore_errors=True)
-    scratch_parent: Path | None = None
-    try:
-        if transcription.docket.schedules:
-            if proof_stage_dir.resolve().is_relative_to(stage_root.resolve()):
-                scratch_parent = Path(tempfile.mkdtemp(prefix="proof-stage-"))
-                target_dir = scratch_parent / proof_stage_dir.name
-            else:
-                target_dir = proof_stage_dir
-            pulled = revise.pull(transcription.docket, stage_root, target_dir)
-            if pulled.refusals:
-                raise _Refused(_refusal_lines(name, pulled.refusals))
-            imprimatur.save(target_dir, pulled.documented)
-            replay_repo = original_repo if original_repo is not None else stage_root
-            replay_views = (
-                views
-                if original_repo is not None and views is not None
-                else [_stage_view(transcription)]
-            )
-            proof_views.save_replay(target_dir, replay_repo, replay_views)
-            if target_dir != proof_stage_dir:
-                shutil.copytree(target_dir, proof_stage_dir)
-        else:
-            proof_stage_dir.mkdir(parents=True, exist_ok=True)
-            imprimatur.save(proof_stage_dir, {})
         closed = Closed(stored_path(chief_path, jacket_file), sha256_hex(raw))
         save_jacket(
             jacket_file,
@@ -965,51 +1095,106 @@ def _close(
                 jacket, stages={**jacket.stages, name: replace(entry, closed=closed)}
             ),
         )
-    except revise.AddressesMoved as moved:
-        remove_tree(proof_stage_dir, ignore_errors=True)
-        raise _Refused([f"the address space moved -- {moved}"]) from moved
     except BUILD_ERRORS as err:
-        remove_tree(proof_stage_dir, ignore_errors=True)
         raise _Refused([f"stage {name!r}: {err}"]) from err
-    except BaseException:
-        remove_tree(proof_stage_dir, ignore_errors=True)
-        raise
-    finally:
-        if scratch_parent is not None:
-            remove_tree(scratch_parent, ignore_errors=True)
+    if chain:
+        git_worktree_remove(original_repo, run_dir / f"root{name}")
+
+
+def refresh_stage_proof(
+    proof_out: Path,
+    proof: MasterProof,
+    *,
+    jacket_path: Path | None = None,
+) -> list[str]:
+    """Refresh pre-close `<run-dir>/proof_<stage>/` after a Stage 5 round.
+
+    Discovers `<proof_out.parent>/jacket.json` when `jacket_path` is omitted.
+    Returns `[]` as a no-op when no matching jacket run is present or the stage
+    has already closed.
+    """
+    jacket_file = (
+        jacket_path.resolve()
+        if jacket_path is not None
+        else proof_out.resolve().parent / JACKET_FILE
+    )
+    if not jacket_file.is_file():
+        return []
+    jacket, problems = load_jacket(jacket_file)
+    if jacket is None:
+        raise UnreadableInput(problems)
+    stage_name = proof.stage
+    entry = jacket.stages.get(stage_name)
+    if entry is None or entry.closed is not None:
+        return []
+    run_dir = jacket_file.parent.resolve()
+    if (
+        not (run_dir / MANUSCRIPT).is_dir()
+        or not (run_dir / MANUSCRIPT_DELETED).is_file()
+    ):
+        return []
+    try:
+        rows, _ = read(jacket.topology)
+        stage = next((row for row in rows if row.name == stage_name), None)
+        if stage is None:
+            return []
+        original_repo = _original_repo_for_close(run_dir, None)
+        if original_repo is None:
+            return []
+        chain = _chain(rows, stage)
+        prior_copies = _load_closed(
+            jacket_file,
+            jacket,
+            [one.name for one in chain],
+            lambda waiting: (
+                f"stage {stage_name!r} reads after {', '.join(waiting)},"
+                " which has not closed"
+            ),
+        )
+        preview = preview_chief_copy(proof)
+        result = _publish_replayed_bundle(
+            run_dir / f"proof_{stage_name}",
+            jacket_file,
+            jacket,
+            original_repo,
+            [*prior_copies, (stage_name, preview)],
+            require_fresh=False,
+            persist_unseen=False,
+        )
+        return _set_proof_problems(stage_name, result)
+    except CannotAdmit as unread:
+        raise UnreadableInput(list(unread.reasons)) from unread
+    except _Refused as refused:
+        return refused.reasons
 
 
 def replay(
     jacket_file: Path, repo: Path, out: Path, only: tuple[str, ...] | None = None
 ) -> tuple[list[str], list[str]]:
-    """Set every stage's closed proof over the manuscript; draft each page written.
-
-    The tree is built as `stage open` builds a root, and each stage's proof is
-    set over it in topology order through `revise.pull`, so a stage's place on
-    a page whose replayed text differs from the text that stage read is
-    refused by the docket's sha refusal.
-
-    Args:
-        jacket_file: the run's `jacket.json`.
-        repo: the checkout the run reviews.
-        out: where the drafts are written, one per page a proof set, at its
-            repo path, beside the `imprimatur` record of the `a` places
-            (docstrings) and `f0` (approved interpreter-line changes) each
-            page's proof let change. Must not exist yet.
-        only: the places the author accepted, each `<stage>:<address>`; None
-            accepts every place.
-
-    Returns:
-        `(the lines to print, [])`, or `([], every reason nothing was drafted)`.
-        A sha refusal names each place an earlier stage set on that page that
-        the author did not accept.
-
-    Raises:
-        UnreadableInput: `jacket_file` cannot be read as a jacket, a closed
-            proof cannot be read, or a page identity it claims will not admit.
-    """
+    """Set every stage's closed proof over the manuscript and publish `out`."""
     try:
-        return _replay(jacket_file, repo.resolve(), out, only), []
+        jacket, problems = load_jacket(jacket_file)
+        if jacket is None:
+            raise UnreadableInput(problems)
+        copies = _all_closed(jacket_file, jacket)
+        accepted = _accepted(only, [name for name, _ in copies])
+        result = _publish_replayed_bundle(
+            out,
+            jacket_file,
+            jacket,
+            repo.resolve(),
+            copies,
+            accepted=accepted,
+            require_fresh=True,
+            persist_unseen=False,
+        )
+        failed = _set_proof_problems("replay", result)
+        if failed:
+            raise _Refused(failed)
+        return [
+            *(f"{rel} -> {out / 'pages' / rel}" for rel in result.written),
+            f"{len(result.written)} page(s) drafted for review",
+        ], []
     except _Refused as refused:
         return [], refused.reasons
 
@@ -1017,16 +1202,7 @@ def replay(
 def closed_copies(
     jacket_file: Path,
 ) -> tuple[list[tuple[str, ChiefCopy]], list[str]]:
-    """Every stage's closed `ChiefCopy`, in topology order, once all closed.
-
-    Returns:
-        `([(stage, copy), ...], [])`, or `([], every reason they are not all
-        closed, or that a closed copy changed since its stage closed)`.
-
-    Raises:
-        UnreadableInput: `jacket_file` cannot be read as a jacket, or a closed
-            `ChiefCopy` cannot be read.
-    """
+    """Every stage's closed `ChiefCopy`, in topology order, once all closed."""
     jacket, problems = load_jacket(jacket_file)
     if jacket is None:
         raise UnreadableInput(problems)
@@ -1047,51 +1223,6 @@ def _all_closed(jacket_file: Path, jacket: Jacket) -> list[tuple[str, ChiefCopy]
             " topology closes before the run is set"
         ),
     )
-
-
-def _replay(
-    jacket_file: Path, repo: Path, out: Path, only: tuple[str, ...] | None
-) -> list[str]:
-    jacket, problems = load_jacket(jacket_file)
-    if jacket is None:
-        raise UnreadableInput(problems)
-    copies = _all_closed(jacket_file, jacket)
-    accepted = _accepted(only, [name for name, _ in copies])
-    run_dir = jacket_file.parent.resolve()
-    scratch = Path(tempfile.mkdtemp(prefix="replay-", dir=run_dir))
-    tree = (scratch / "tree").resolve()
-    try:
-        why = git_worktree_add(repo, tree, jacket.ref)
-        if why:
-            raise _Refused([why])
-        with _setting(tree):
-            _start(tree, run_dir)
-            known = _verify_checkout_unchanged(
-                repo,
-                run_dir,
-                jacket,
-                jacket_file=jacket_file,
-                copies=[copy for _, copy in copies],
-            )
-        written, views = _replayed(
-            tree, run_dir, jacket, jacket_file, copies, accepted, repo, known
-        )
-        try:
-            for rel in written:
-                (out / rel).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(tree / rel, out / rel)
-            imprimatur.save(out, written)
-            proof_views.save_replay(out, repo, views)
-        except OSError as err:
-            remove_tree(out, ignore_errors=True)
-            raise _Refused([f"cannot write the drafts into {out}: {err}"]) from err
-    finally:
-        git_worktree_remove(repo, tree)
-        remove_tree(scratch, ignore_errors=True)
-    return [
-        *(f"{rel} -> {out / rel}" for rel in written),
-        f"{len(written)} page(s) drafted for review",
-    ]
 
 
 def _accepted(
@@ -1116,139 +1247,8 @@ def _accepted(
     return {name: tuple(addresses) for name, addresses in by_stage.items()}
 
 
-def _check_declined_shas(
-    name: str,
-    copy: ChiefCopy,
-    tree: Path,
-    declined: dict[str, list[str]],
-    only: tuple[str, ...],
-) -> None:
-    """Report a sha refusal naming declined earlier places before transcription."""
-    wanted = set(only)
-    touched: set[str] = set()
-    for sheet in copy.sheets:
-        for place in sheet.places:
-            if place.address in wanted:
-                touched.add(cue_of(place.address).path)
-    for move in copy.moves:
-        if move.origin in wanted:
-            touched.add(cue_of(move.origin).path)
-        if move.destination in wanted:
-            touched.add(cue_of(move.destination).path)
-    for sheet in copy.sheets:
-        flat = flatten(sheet.path)
-        names = declined.get(flat)
-        if not names or flat not in touched:
-            continue
-        held = source_of(tree / sheet.path)
-        if not isinstance(held, ReadFailure) and held.sha != sheet.sha:
-            raise _Refused(
-                [
-                    f"stage {name!r}: REFUSED at verify: {sheet.path} --"
-                    f" the file has changed since it was read -- read at"
-                    f" {sheet.sha}, reads now as {held.sha}; stage {name!r}"
-                    f" read {sheet.path} with {', '.join(names)} set, and"
-                    f" the author did not accept"
-                    f" {'it' if len(names) == 1 else 'them'} -- accept"
-                    f" {'it' if len(names) == 1 else 'them'} too, or decline"
-                    f" stage {name!r}'s places on {sheet.path}"
-                ]
-            )
-
-
-def _declined_addresses(copy: ChiefCopy, only: tuple[str, ...]) -> list[str]:
-    """Changed addresses on `copy` omitted by `only`, in sheet/place order."""
-    accepted = set(only)
-    changed = dict.fromkeys(
-        place.address
-        for sheet in copy.sheets
-        for place in sheet.places
-        if place.outcome in (PlaceOutcome.SET, PlaceOutcome.DELETED)
-    )
-    return [address for address in changed if address not in accepted]
-
-
-def _replayed(
-    tree: Path,
-    run_dir: Path,
-    jacket: Jacket,
-    jacket_file: Path,
-    copies: list[tuple[str, ChiefCopy]],
-    accepted: dict[str, tuple[str, ...]] | None,
-    repo: Path,
-    known: set[str],
-) -> tuple[dict[str, set[str]], list[proof_views.StageView]]:
-    """Set the manuscript and each stage's accepted places over `tree`."""
-    written: dict[str, set[str]] = {}
-    views: list[proof_views.StageView] = []
-    # The flattened page name -> each `<stage>:<address>` set there that the
-    # author did not accept.
-    declined: dict[str, list[str]] = {}
-
-    def unaccepted(name: str, one: Refusal) -> str:
-        names = declined.get(flatten(one.path), []) if one.step == "verify" else []
-        if not names:
-            return ""
-        return (
-            f"; stage {name!r} read {one.path} with {', '.join(names)} set, and the"
-            f" author did not accept {'it' if len(names) == 1 else 'them'} -- accept"
-            f" {'it' if len(names) == 1 else 'them'} too, or decline stage"
-            f" {name!r}'s places on {one.path}"
-        )
-
-    with _setting(tree):
-        for name, copy in copies:
-            only = None if accepted is None else accepted[name]
-            if only is not None:
-                _check_declined_shas(name, copy, tree, declined, only)
-            try:
-                transcription = transcribe_chief(copy, tree, only=only)
-            except CannotAdmit as unread:
-                raise UnreadableInput(list(unread.reasons)) from unread
-            except CannotApprove as refused:
-                raise _Refused(
-                    [
-                        f"stage {name!r}: the approval names a place this chief copy"
-                        " cannot set",
-                        *refused.reasons,
-                    ]
-                ) from refused
-            docket = transcription.docket
-            _verify_unseen(
-                repo,
-                run_dir,
-                jacket,
-                docket,
-                known,
-                jacket_file=jacket_file,
-                copies=[one for _, one in copies],
-            )
-            refusals, documented = _set(docket, tree, run_dir)
-            if refusals:
-                raise _Refused(
-                    _refusal_lines(name, refusals, partial(unaccepted, name))
-                )
-            for schedule in docket.schedules:
-                cues = written.setdefault(schedule.path, set())
-                cues.update(documented.get(schedule.path, ()))
-            views.append(_stage_view(transcription, only=only))
-            if only is not None:
-                for address in _declined_addresses(copy, only):
-                    declined.setdefault(cue_of(address).path, []).append(
-                        f"{name}:{address}"
-                    )
-    return dict(sorted(written.items())), views
-
-
 class Dispatched(NamedTuple):
-    """One copy an open stage dispatched.
-
-    Attributes:
-        name: the copy as the jacket records it, relative to the jacket file.
-        copy: the copy's path.
-        binder: its received binder's path.
-        role: the role its dispatch names.
-    """
+    """One copy an open stage dispatched."""
 
     name: str
     copy: Path
@@ -1257,16 +1257,7 @@ class Dispatched(NamedTuple):
 
 
 class OpenStage(NamedTuple):
-    """What `collate` folds an open stage from, all of it off the jacket.
-
-    Attributes:
-        row: the stage's topology row.
-        root: the tree the stage was gathered from.
-        binder: the stage's binder.
-        dispatched: each copy the stage dispatched, in dispatch order.
-        downstream_readers: whether a later non-compaction multi-role stage
-            reads this stage's settled tree.
-    """
+    """What `collate` folds an open stage from, all of it off the jacket."""
 
     row: Stage
     root: Path
@@ -1275,19 +1266,11 @@ class OpenStage(NamedTuple):
     downstream_readers: bool = False
     wrap_width: int = DEFAULT_WRAP_WIDTH
     prior_settled: tuple[tuple[str, str, str], ...] = ()
+    manuscript_root: Path | None = None
 
 
 def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]:
-    """Stage `name` as the jacket records it, while it is open.
-
-    Returns:
-        `(the stage, [])`, or `(None, reasons)` where it is not a row, has not
-        opened, has closed, or records another count of copies than its row
-        dispatches.
-
-    Raises:
-        UnreadableInput: `jacket_file` cannot be read as a jacket.
-    """
+    """Stage `name` as the jacket records it, while it is open."""
     try:
         jacket, rows, row = _rows(jacket_file, name)
     except _Refused as refused:
@@ -1350,6 +1333,7 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
             downstream_readers=downstream_readers,
             wrap_width=jacket.wrap_width,
             prior_settled=prior_settled,
+            manuscript_root=manuscript_root_from(jacket, jacket_file, rows),
         ),
         [],
     )

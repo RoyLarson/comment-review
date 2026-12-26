@@ -31,7 +31,7 @@ stands.
 """
 
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -46,6 +46,7 @@ from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
+    can_escape,
     git_ls_files,
     relative_to,
     tracked_paths,
@@ -101,6 +102,44 @@ class Gathering:
     binder: Binder = field(init=False)
 
 
+def _classify_walked(path: Path, resolved: Path, named: set[Path]) -> str:
+    """Classify one walked path as `reader`, `freeform`, `named`, or `no_record`."""
+    if INSTALLED_REGISTRY.for_path(path) is not None:
+        return "reader"
+    if INSTALLED_REGISTRY.is_freeform(path):
+        return "freeform"
+    if resolved in named:
+        return "named"
+    return "no_record"
+
+
+def admitted_files_in_scope(
+    repo: Path,
+    scope: Sequence[str],
+    *,
+    exclude: Path | None = None,
+) -> dict[str, Path]:
+    """Map repo-relative posix paths to resolved files admitted by `gather`.
+
+    Admits files under `scope` with an installed reader, freeform source files,
+    and explicitly named files. Unrecorded files found only by walking a
+    directory and paths resolving inside `exclude` are skipped.
+    """
+    repo_resolved = repo.resolve()
+    exclude_resolved = exclude.resolve() if exclude is not None else None
+    targets = [repo_resolved / raw for raw in scope if not can_escape(raw)]
+    by_target = {t: sorted(walk_files(t)) for t in targets}
+    named = {t.resolve() for t in targets if t.is_file()}
+    admitted: dict[str, Path] = {}
+    for path in sorted({f for found in by_target.values() for f in found}):
+        resolved = path.resolve()
+        if exclude_resolved is not None and resolved.is_relative_to(exclude_resolved):
+            continue
+        if _classify_walked(path, resolved, named) != "no_record":
+            admitted[_repo_relative(path, repo_resolved)] = resolved
+    return admitted
+
+
 def _walk(g: Gathering) -> None:
     """Which files are in scope, and which targets named nothing."""
     # Each target is walked once; the matched-nothing test below reads these lists.
@@ -115,19 +154,19 @@ def _walk(g: Gathering) -> None:
     # it is listed for the reviewers, named or found, and never opened, so a
     # binary cannot fail the gather.
     for path in sorted({f for found in by_target.values() for f in found}):
-        if INSTALLED_REGISTRY.for_path(path) is not None:
+        resolved = path.resolve()
+        kind = _classify_walked(path, resolved, named)
+        if kind in ("reader", "named"):
             g.files.append(path)
-        elif INSTALLED_REGISTRY.is_freeform(path):
+        elif kind == "freeform":
             rel = _repo_relative(path, g.repo)
             # A page outside the repo is refused at the write; nothing writes a
             # freeform path through that check, so it is refused here. Resolved,
             # because a path relative to the cwd can read as inside the repo.
-            if not path.resolve().is_relative_to(g.repo):
+            if not resolved.is_relative_to(g.repo):
                 g.unreadable.append(f"{rel} (outside the repository)")
             else:
                 freeform.add(rel)
-        elif path.resolve() in named:
-            g.files.append(path)
         else:
             g.no_record.append(path.as_posix())
     g.freeform = sorted(freeform)

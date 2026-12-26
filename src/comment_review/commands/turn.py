@@ -40,6 +40,7 @@ from comment_review.commands.report import (
     counted,
     human_ledger,
     print_report,
+    refresh_proof,
     refused,
     save_next_batch,
     write_chief_copy,
@@ -131,12 +132,16 @@ def main() -> int:
     # `gather` does not pass it again.
     root = repo_root_of(args.repo, (proof.read_from,)) or Path(".")
     out, result = handle(AnswersReturned(proof, answers, root, human))
-    print_report(out)
     if result is None:
+        print_report(out)
         return code_for(out)
 
     turn = turn_of(result.proof)
     code = code_for(out)
+    err = refresh_proof(code, args.proof_out, result.proof)
+    if err is not None:
+        return err
+    print_report(out)
     if code == OK and args.chief_out:
         err = write_chief_copy(args.chief_out, result.proof, root)
         if err is not None:

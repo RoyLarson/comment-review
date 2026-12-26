@@ -82,6 +82,11 @@ def matter_approval_lines(
     return event_lines(events.AsksMatterApproval(role, at, action, digest, reason))
 
 
+def is_unreadable(event: object) -> bool:
+    """Whether `event` is a `Refused` reporting an unreadable input."""
+    return isinstance(event, events.Refused) and event.unreadable
+
+
 def advised_lines(out: list) -> list[str]:
     """Formatted advisory note lines for the chief, in event order."""
     lines: list[str] = []

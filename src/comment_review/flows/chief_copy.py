@@ -25,6 +25,7 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.move import Move, Placement
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.source import Source
+from comment_review.desk.proof.state import DECIDED, State
 from comment_review.flows.bus import unclosed
 from comment_review.flows.reading_context import admit_proof
 from comment_review.flows.transcribe import (
@@ -33,6 +34,7 @@ from comment_review.flows.transcribe import (
     transcribe_chief,
 )
 from comment_review.reading.addresser import cue_of, unflatten
+from comment_review.reading.context import Imprint
 
 
 def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
@@ -55,7 +57,12 @@ def _dedupe_sources(items: list[Source]) -> tuple[Source, ...]:
     return tuple(out)
 
 
-def _sources_for(place: Place, outcome: PlaceOutcome) -> tuple[Source, ...]:
+def _sources_for(
+    place: Place,
+    outcome: PlaceOutcome,
+    *,
+    allow_empty: bool = False,
+) -> tuple[Source, ...]:
     """Collect sources from ruling, filed marks, and turn answers."""
     collected: list[Source] = []
     if place.disposition is not None:
@@ -68,7 +75,7 @@ def _sources_for(place: Place, outcome: PlaceOutcome) -> tuple[Source, ...]:
         for role in sorted(by_role):
             collected.extend(getattr(by_role[role], "sources", ()))
     deduped = _dedupe_sources(collected)
-    if deduped or outcome is PlaceOutcome.STANDS:
+    if deduped or outcome is PlaceOutcome.STANDS or allow_empty:
         return deduped
     raise CannotTranscribe(
         (f"{place.address}: chief copy place has no cited sources -- rule with --cite",)
@@ -126,15 +133,19 @@ def _roles_and_reason(place: Place) -> tuple[tuple[str, ...], str]:
     return roles, _latest_reason(place)
 
 
-def _chief_place(place: Place) -> ChiefPlace:
-    """Project one closed `Place` into a post-fold `ChiefPlace`."""
+def _place_outcome(place: Place) -> tuple[str, PlaceOutcome]:
+    """Derive `(final_text, outcome)` for a place projected onto a `ChiefCopy`."""
     final_text = place.base if place.text is None else place.text
     if final_text == place.base:
-        outcome = PlaceOutcome.STANDS
-    elif final_text == "":
-        outcome = PlaceOutcome.DELETED
-    else:
-        outcome = PlaceOutcome.SET
+        return final_text, PlaceOutcome.STANDS
+    if final_text == "":
+        return final_text, PlaceOutcome.DELETED
+    return final_text, PlaceOutcome.SET
+
+
+def _chief_place(place: Place) -> ChiefPlace:
+    """Project one closed `Place` into a post-fold `ChiefPlace`."""
+    final_text, outcome = _place_outcome(place)
     roles, reason = _roles_and_reason(place)
     sources = _sources_for(place, outcome)
     composed = dict(place.composed_sides) if len(place.composed_sides) >= 2 else {}
@@ -195,20 +206,52 @@ def _chief_moves(proof: MasterProof) -> tuple[ChiefMove, ...]:
     return tuple(out)
 
 
-def synthesize_chief_copy(proof: MasterProof, root: Path) -> ChiefCopy:
-    """Build and wire-validate a post-fold `ChiefCopy` from a closed `MasterProof`.
+def _preview_chief_place(place: Place) -> ChiefPlace:
+    """Project one `Place` for a pre-close `proof_<stage>` preview."""
+    if place.state in DECIDED or (
+        place.state is State.COMPOSED and place.text is not None
+    ):
+        final_text, outcome = _place_outcome(place)
+        if len(place.composed_sides) >= 2:
+            composed = dict(place.composed_sides)
+        elif place.state is State.COMPOSED and len(place.sides) >= 2:
+            composed = dict(place.sides)
+        else:
+            composed = {}
+    elif place.state is State.CONTESTED:
+        final_text = place.base
+        outcome = PlaceOutcome.STANDS
+        candidate = place.sides if len(place.sides) >= 2 else place.composed_sides
+        composed = (
+            dict(candidate)
+            if len(candidate) >= 2 and len(set(candidate.values())) >= 2
+            else {}
+        )
+    else:
+        final_text = place.base
+        outcome = PlaceOutcome.STANDS
+        composed = {}
+    roles, reason = _roles_and_reason(place)
+    if not roles:
+        roles = (CHIEF,)
+    return ChiefPlace(
+        address=place.address,
+        anchor=place.anchor,
+        outcome=outcome,
+        base=place.base,
+        text=final_text,
+        roles=roles,
+        reason=reason,
+        sources=_sources_for(place, outcome, allow_empty=True),
+        composed_sides=composed,
+    )
 
-    Verifies page identities first, refuses any unclosed place or undecided
-    move, projects settled places and agreed moves forward without reconstructing
-    marks, and confirms both `ChiefCopy.deserialize` and `transcribe_chief`.
-    """
+
+def _admitted_imprints(proof: MasterProof) -> dict[str, Imprint]:
+    """Admit `proof` page identities and require nonempty sha and reading."""
     imprints, bad_readings = admit_proof(proof)
     if bad_readings:
         raise CannotAdmit(tuple(one.text for one in bad_readings))
-    remaining = unclosed(proof)
-    if remaining:
-        raise CannotTranscribe(tuple(remaining))
-
     missing_meta = [
         f"{path}: admitted proof metadata lacks sha or reading; regather"
         for path, imprint in sorted(imprints.items())
@@ -216,31 +259,31 @@ def synthesize_chief_copy(proof: MasterProof, root: Path) -> ChiefCopy:
     ]
     if missing_meta:
         raise CannotAdmit(tuple(missing_meta))
-
-    known_paths = sorted(imprints)
-    moves = _chief_moves(proof)
-    places_by_path: dict[str, list[ChiefPlace]] = {path: [] for path in known_paths}
     for copy in proof.edit_copies:
         for sheet in copy.sheets:
             if sheet.path not in imprints:
                 raise CannotAdmit(
                     (f"{sheet.path}: sheet is absent from admitted metadata; regather",)
                 )
+    return imprints
+
+
+def _build_sheets(
+    proof: MasterProof,
+    imprints: dict[str, Imprint],
+    project_place,
+) -> tuple[ChiefSheet, ...]:
+    """Build sorted `ChiefSheet` entries from `proof` using `project_place`."""
+    known_paths = sorted(imprints)
+    places_by_path: dict[str, list[ChiefPlace]] = {path: [] for path in known_paths}
     for place in sorted(proof.places, key=lambda one: one.address):
         rel = unflatten(cue_of(place.address).path, known_paths)
         if rel is None:
             raise CannotAdmit(
                 (f"{place.address}: page is absent from proof metadata; regather",)
             )
-        places_by_path[rel].append(_chief_place(place))
-    for move in moves:
-        for endpoint in (move.origin, move.destination):
-            flat = cue_of(endpoint).path
-            if unflatten(flat, known_paths) is None:
-                raise CannotAdmit(
-                    (f"{endpoint}: move endpoint page is absent from proof; regather",)
-                )
-    sheets = tuple(
+        places_by_path[rel].append(project_place(place))
+    return tuple(
         ChiefSheet(
             path=path,
             sha=imprints[path].sha,
@@ -254,6 +297,50 @@ def synthesize_chief_copy(proof: MasterProof, root: Path) -> ChiefCopy:
         )
         for path in known_paths
     )
+
+
+def preview_chief_copy(proof: MasterProof) -> ChiefCopy:
+    """Build an in-memory preview `ChiefCopy` from a pre-close `MasterProof`.
+
+    Applies decided places and non-`to-come` composed places onto draft pages
+    while leaving contested and `to-come` places at their base text. Contested
+    and multi-role composed/agreed places retain their side texts for `.diff3`
+    rendering.
+    """
+    imprints = _admitted_imprints(proof)
+    sheets = _build_sheets(proof, imprints, _preview_chief_place)
+    return ChiefCopy(
+        format=CHIEF_COPY_FORMAT,
+        stage=proof.stage,
+        dispatched=proof.dispatched,
+        sheets=sheets,
+        moves=(),
+        wrap_width=proof.wrap_width,
+    )
+
+
+def synthesize_chief_copy(proof: MasterProof, root: Path) -> ChiefCopy:
+    """Build and wire-validate a post-fold `ChiefCopy` from a closed `MasterProof`.
+
+    Verifies page identities first, refuses any unclosed place or undecided
+    move, projects settled places and agreed moves forward without reconstructing
+    marks, and confirms both `ChiefCopy.deserialize` and `transcribe_chief`.
+    """
+    imprints = _admitted_imprints(proof)
+    remaining = unclosed(proof)
+    if remaining:
+        raise CannotTranscribe(tuple(remaining))
+
+    known_paths = sorted(imprints)
+    moves = _chief_moves(proof)
+    for move in moves:
+        for endpoint in (move.origin, move.destination):
+            flat = cue_of(endpoint).path
+            if unflatten(flat, known_paths) is None:
+                raise CannotAdmit(
+                    (f"{endpoint}: move endpoint page is absent from proof; regather",)
+                )
+    sheets = _build_sheets(proof, imprints, _chief_place)
     chief = ChiefCopy(
         format=CHIEF_COPY_FORMAT,
         stage=proof.stage,

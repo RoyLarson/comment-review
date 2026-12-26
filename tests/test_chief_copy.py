@@ -1086,8 +1086,8 @@ def test_stage_close_builds_set_proof_and_open_writes_views_and_prints_roots(
     )
     assert code == 0, printed
     proof_4a_dir = run_dir / "proof_4a"
-    assert (proof_4a_dir / "a.py").is_file()
-    assert (proof_4a_dir / "a.py.diff").is_file()
+    assert (proof_4a_dir / "pages" / "a.py").is_file()
+    assert (proof_4a_dir / "views" / "a.py.diff").is_file()
     assert (proof_4a_dir / "imprimatur.json").is_file()
 
     lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
@@ -1096,7 +1096,8 @@ def test_stage_close_builds_set_proof_and_open_writes_views_and_prints_roots(
     assert (
         f"original root {repo.resolve()}; proof root {root_4c.resolve()}" in lines_4c[0]
     )
-    assert (root_4c / "a.py.diff").is_file()
+    assert not (root_4c / "a.py.diff").exists()
+    assert (run_dir / "views4c" / "a.py.diff").is_file()
     jacket, _ = load_jacket(jacket_file)
     assert jacket is not None
     for stored in jacket.stages["4c"].dispatched:
@@ -1125,8 +1126,8 @@ def test_stage_close_builds_set_proof_and_open_writes_views_and_prints_roots(
     lines_replay, reasons_replay = replay(jacket_file, repo, tmp_path / "final_out")
     assert reasons_replay == [], reasons_replay
     assert lines_replay
-    assert (tmp_path / "final_out" / "a.py").is_file()
-    assert (tmp_path / "final_out" / "a.py.diff").is_file()
+    assert (tmp_path / "final_out" / "pages" / "a.py").is_file()
+    assert (tmp_path / "final_out" / "views" / "a.py.diff").is_file()
 
 
 def test_turn_command_emits_chief_out_when_settled(tmp_path: Path, monkeypatch, capsys):

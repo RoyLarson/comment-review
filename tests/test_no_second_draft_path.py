@@ -24,6 +24,22 @@ import ast
 from conftest import ROOT as REPO
 
 
+def _calls_attr(source: str, obj: str, attr: str) -> bool:
+    """Does this module CALL `obj.attr`, as against naming it in prose?"""
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == attr
+            and isinstance(func.value, ast.Name)
+            and func.value.id == obj
+        ):
+            return True
+    return False
+
+
 def _calls_proof_setter_run(source: str) -> bool:
     """Does this module CALL `proof_setter.run`, as against naming it?
 
@@ -31,18 +47,7 @@ def _calls_proof_setter_run(source: str) -> bool:
     only an `ast.Call` whose target is the attribute `run` on the name
     `proof_setter` counts.
     """
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if (
-            isinstance(func, ast.Attribute)
-            and func.attr == "run"
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "proof_setter"
-        ):
-            return True
-    return False
+    return _calls_attr(source, "proof_setter", "run")
 
 
 def test_only_one_path_builds_a_draft_tree():
@@ -56,13 +61,25 @@ def test_only_one_path_builds_a_draft_tree():
     assert [p.name for p in callers] == ["revise.py"]
 
 
+def test_only_set_proof_calls_revise_pull():
+    callers = [
+        p
+        for p in (REPO / "src").rglob("*.py")
+        if _calls_attr(p.read_text(encoding="utf-8"), "revise", "pull")
+    ]
+    assert [p.name for p in callers] == ["set_proof.py"]
+
+
 def test_naming_the_function_in_prose_is_not_calling_it():
     # ! WHAT PROVES THE CHECK ASKS THE RIGHT QUESTION. `machine/repo.py` cites
     # `proof_setter.run(alterations, binder, repo, repo)` in a measurement note
     # and calls nothing; under the substring form it read as a caller.
     cited = (
         '"""A note about proof_setter.run(alterations, binder, repo).\n'
+        "\nrevise.pull(docket, repo, out) is prose too.\n"
         '\nStill prose, and still not a call.\n"""\n'
     )
     assert not _calls_proof_setter_run(cited)
+    assert not _calls_attr(cited, "revise", "pull")
     assert _calls_proof_setter_run("proof_setter.run(docket, repo, scratch)\n")
+    assert _calls_attr("revise.pull(docket, repo, out)\n", "revise", "pull")

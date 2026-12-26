@@ -111,6 +111,7 @@ def admit(
     wrap_width: int | None = None,
     pages: PageCache | None = None,
     prior_settled: Mapping[str, tuple[str, str]] | None = None,
+    manuscript_root: Path | None = None,
 ) -> Admission:
     """Every rule the inputs allow, then the trial fold over the copies.
 
@@ -141,6 +142,9 @@ def admit(
         pages: optional shared `PageCache` for reading pages once across calls.
         prior_settled: address -> `(stage_name, reason)` for places modified
             by earlier closed stages in the chain.
+        manuscript_root: optional original checkout root whose bytes are
+            compared against `binder.pages[].sha` when `root` holds a later
+            stage worktree.
 
     Returns:
         The `Admission`.
@@ -161,6 +165,12 @@ def admit(
     # file once per citing role.
     cache: Cache = {}
     pages = {} if pages is None else pages
+    if binder is not None:
+        sha_problems = _gathered_sha_problems(
+            binder, root, pages, manuscript_root=manuscript_root
+        )
+        if sha_problems:
+            return Admission(table, {}, sha_problems, [], [], [], None)
     lookup = cue_lookup(paths, root, pages, imprints=table)
     for copy in copies:
         problems += [
@@ -193,8 +203,6 @@ def admit(
             problems += _coverage_problems([copy], binder, row)
             if problem := _gathered_tree_problem(copy, binder):
                 problems.append(problem)
-    if binder is not None:
-        problems += _gathered_sha_problems(binder, root, pages)
     if stage is not None:
         problems += _dealt_problems(copies, stage)
     problems += _admitted_problems(copies, row)
@@ -338,24 +346,34 @@ def _without_queries(copy: EditCopy) -> EditCopy:
 
 
 def _gathered_sha_problems(
-    binder: Binder, root: Path, pages: PageCache
+    binder: Binder,
+    root: Path,
+    pages: PageCache,
+    *,
+    manuscript_root: Path | None = None,
 ) -> list[Problem]:
-    """Refuse any gathered page in `root` whose bytes changed since gather."""
+    """Refuse any gathered page whose bytes changed since gather."""
     root_resolved = root.resolve()
+    sha_root = (
+        manuscript_root.resolve() if manuscript_root is not None else root_resolved
+    )
+    use_cache = sha_root == root_resolved
     problems: list[Problem] = []
     for page in binder.pages:
+        if not page.sha:
+            continue
         if can_escape(page.path):
             problems.append(
                 Problem("", page.path, "gathered page path escapes the repository")
             )
             continue
-        target = (root_resolved / page.path).resolve()
-        if not target.is_relative_to(root_resolved):
+        target = (sha_root / page.path).resolve()
+        if not target.is_relative_to(sha_root):
             problems.append(
                 Problem("", page.path, "gathered page resolves outside the repository")
             )
             continue
-        cached = pages.get(page.path)
+        cached = pages.get(page.path) if use_cache else None
         held = (
             cached.source
             if cached is not None and cached.source is not None
@@ -376,7 +394,8 @@ def _gathered_sha_problems(
                     "",
                     page.path,
                     "the file has changed since it was gathered -- gathered at"
-                    f" {page.sha}, reads now as {held.sha}",
+                    f" {page.sha}, reads now as {held.sha}; regather or run"
+                    " stage reopen",
                 )
             )
     return problems

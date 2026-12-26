@@ -6,13 +6,12 @@ before splitting on sentence ends. On a freeform file, comment leaders are
 stripped from delimited comments and contiguous line-comment runs, and prose files
 fold paragraphs, headings, and blockquotes under the same boundaries.
 
-A removed sentence survives when it appears, whitespace-normalized, in its own
-file's raw text or folded prose as written, or when a move in a closed chief
-edit copy took it from its place and it appears in the file the move's
-destination names. The match is at file granularity: an address holds for one
-reading of a file, and the drafts are read afresh. A sentence removed any other
-way -- a drop, a correct, a patch -- is listed, so the author can give it a
-home.
+On a reader-backed page, a removed sentence survives only when it appears at
+the paragraph's corresponding cue on the draft page or at the destination cue
+of an agreed move in a closed chief edit copy whose origin matches that cue and
+whose moved text carries the sentence. On a freeform file, survival is checked
+against the file's raw text or folded prose. A sentence removed any other way
+is listed, so the author can give it a home.
 """
 
 from collections.abc import Sequence
@@ -22,10 +21,11 @@ from comment_review.binder.page import Page
 from comment_review.desk.proof.chief_copy import ChiefCopy
 from comment_review.flows.page_for import page_of
 from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source, git_ls_files
+from comment_review.machine.repo import Source
 from comment_review.reading.addresser import cue_of, unflatten
 from comment_review.reading.comment import comment_form
 from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.paragraph import Paragraph
 from comment_review.reading.prose import (
     fragment_paragraphs,
     freeform_paragraphs,
@@ -35,89 +35,198 @@ from comment_review.reading.prose import (
 from comment_review.reading.series import Series
 
 
+class UnreadableOverlay(Exception):
+    """An overlay holds a file that does not exist as a file in `repo`."""
+
+    def __init__(self, reasons: list[str]) -> None:
+        """Hold every offending overlay entry and summarize in the message."""
+        super().__init__("; ".join(reasons))
+        self.reasons = reasons
+
+
 def lost_sentences(
     repo: Path, overlays: list[Path], copies: Sequence[ChiefCopy] = ()
-) -> list[tuple[str, str]] | None:
-    """Each removed sentence found neither in its own file nor where a move sent it.
+) -> list[tuple[str, str]]:
+    """Each removed sentence found neither at its own cue nor where a move sent it.
 
     Args:
         repo: the checkout as it stands before the write.
-        overlays: directories holding drafts at their repo paths. A file in
-            one that the checkout does not hold is not a draft and is skipped.
+        overlays: directories holding draft pages at their repo paths. Any file
+            not matching a real file inside `repo` raises `UnreadableOverlay`.
         copies: the run's closed post-fold `ChiefCopy`s, read for their moves.
 
     Returns:
-        `(path, sentence)` pairs in path order, each sentence normalized; or
-        None when git cannot list the tracked files.
+        `(path, sentence)` pairs in path order, each sentence normalized.
     """
-    tracked = git_ls_files(repo)
-    if tracked is None:
-        return None
-    written = {rel: repo / rel for rel in tracked}
-    changed = []
+    repo_resolved = repo.resolve()
+    written: dict[str, Path] = {}
+    bad_overlay: list[str] = []
     for overlay in overlays:
         for path in sorted(p for p in overlay.rglob("*") if p.is_file()):
             rel = path.relative_to(overlay).as_posix()
-            if (repo / rel).is_file():
-                written[rel] = path
-                changed.append(rel)
+            target = (repo_resolved / rel).resolve()
+            if not target.is_relative_to(repo_resolved) or not target.is_file():
+                bad_overlay.append(
+                    f"{overlay}: {rel} is not a file in {repo} -- pass"
+                    " <bundle>/pages rather than the proof bundle root"
+                )
+                continue
+            written[rel] = path
+    if bad_overlay:
+        raise UnreadableOverlay(bad_overlay)
 
-    removed = []
-    sources: dict[str, tuple[Source, str] | None] = {}
-    for rel in sorted(changed):
-        before = _source(repo / rel)
-        after = _source(written[rel])
-        sources[rel] = (
-            (after, normalize_prose(after.text)) if after is not None else None
-        )
-        if before is None or (after is not None and before.text == after.text):
-            continue
-        removed.extend((rel, s) for s in _lines(repo / rel, rel, before))
+    sources: dict[tuple[str, Path], tuple[Source, str] | None] = {}
+    pages: dict[tuple[str, Path], Page | None] = {}
+    cue_maps: dict[tuple[str, Path], dict[str, Paragraph]] = {}
+    cue_raw: dict[tuple[str, Path, str], str] = {}
+    cue_prose: dict[tuple[str, Path, str], str] = {}
+    file_prose: dict[tuple[str, Path], str] = {}
 
-    proses: dict[str, str] = {}
+    def get_source(rel: str, path: Path) -> tuple[Source, str] | None:
+        key = (rel, path)
+        if key not in sources:
+            got = _source(path)
+            sources[key] = (got, normalize_prose(got.text)) if got is not None else None
+        return sources[key]
 
-    def holds(rel: str, sentence: str) -> bool:
-        """Whether `rel` as written holds `sentence`: raw text first, then prose.
+    def get_page(rel: str, path: Path) -> Page | None:
+        key = (rel, path)
+        if key not in pages:
+            held = get_source(rel, path)
+            if held is None:
+                pages[key] = None
+            else:
+                got = page_of(path, rel=rel, source=held[0])
+                pages[key] = got if isinstance(got, Page) else None
+        return pages[key]
 
-        A file is parsed only for a sentence its raw text does not hold.
-        """
-        if rel not in written:
-            return False
-        if rel not in sources:
-            got = _source(written[rel])
-            sources[rel] = (got, normalize_prose(got.text)) if got else None
-        held = sources[rel]
+    def get_cue_map(rel: str, path: Path) -> dict[str, Paragraph] | None:
+        page = get_page(rel, path)
+        if page is None:
+            return None
+        key = (rel, path)
+        if key not in cue_maps:
+            cue_maps[key] = {
+                cue_of(p.address).cue: p for p in page.paragraphs if p.address
+            }
+        return cue_maps[key]
+
+    def holds_in_file(rel: str, path: Path, sentence: str) -> bool:
+        held = get_source(rel, path)
         if held is None:
             return False
         source, raw = held
         if sentence in raw:
             return True
-        if rel not in proses:
-            proses[rel] = "\0".join(
-                normalize_prose(t) for t in _prose(written[rel], rel, source)
+        key = (rel, path)
+        if key not in file_prose:
+            page = get_page(rel, path)
+            paragraphs = (
+                _page_paragraphs(page)
+                if page is not None
+                else freeform_paragraphs(rel, source.text)
             )
-        return sentence in proses[rel]
+            file_prose[key] = "\0".join(normalize_prose(t) for t in paragraphs)
+        return sentence in file_prose[key]
+
+    def holds_at_cue(rel: str, path: Path, cue: str, sentence: str) -> bool:
+        by_cue = get_cue_map(rel, path)
+        if by_cue is None:
+            return holds_in_file(rel, path, sentence)
+        paragraph = by_cue.get(cue)
+        if paragraph is None or not paragraph.raw_text.strip():
+            return False
+        key = (rel, path, cue)
+        if key not in cue_raw:
+            cue_raw[key] = normalize_prose(paragraph.raw_text)
+        if sentence in cue_raw[key]:
+            return True
+        if key not in cue_prose:
+            cue_prose[key] = "\0".join(
+                normalize_prose(t) for t in _paragraph_paragraphs(paragraph)
+            )
+        return sentence in cue_prose[key]
+
+    def destination_holds(dest_rel: str, dest_cue: str, sentence: str) -> bool:
+        path = written.get(dest_rel)
+        if path is None:
+            candidate = (repo_resolved / dest_rel).resolve()
+            if not candidate.is_relative_to(repo_resolved) or not candidate.is_file():
+                return False
+            path = candidate
+        return holds_at_cue(dest_rel, path, dest_cue, sentence)
 
     moves = _moves(copies)
-    return list(
-        dict.fromkeys(
-            (rel, s)
-            for rel, s in removed
-            if not holds(rel, s)
-            and not any(holds(to, s) for base, to in moves.get(rel, ()) if s in base)
-        )
-    )
+
+    def survives_move(origin_rel: str, origin_cue: str, sentence: str) -> bool:
+        stack = [(origin_rel, origin_cue)]
+        visited = {(origin_rel, origin_cue)}
+        while stack:
+            cur_rel, cur_cue = stack.pop()
+            for base, dest_rel, dest_cue in moves.get((cur_rel, cur_cue), ()):
+                if sentence not in base:
+                    continue
+                if destination_holds(dest_rel, dest_cue, sentence):
+                    return True
+                nxt = (dest_rel, dest_cue)
+                if nxt not in visited:
+                    visited.add(nxt)
+                    stack.append(nxt)
+        return False
+
+    lost: list[tuple[str, str]] = []
+    for rel in sorted(written):
+        before_path = repo_resolved / rel
+        after_path = written[rel]
+        before_held = get_source(rel, before_path)
+        after_held = get_source(rel, after_path)
+        if before_held is None or (
+            after_held is not None and before_held[0].text == after_held[0].text
+        ):
+            continue
+        before_cues = get_cue_map(rel, before_path)
+        after_cues = get_cue_map(rel, after_path)
+        if before_cues is not None and after_cues is not None:
+            for cue, paragraph in before_cues.items():
+                if not paragraph.raw_text.strip():
+                    continue
+                after_paragraph = after_cues.get(cue)
+                if (
+                    after_paragraph is not None
+                    and after_paragraph.raw_text == paragraph.raw_text
+                ):
+                    continue
+                for sentence in prose_sentences(_paragraph_paragraphs(paragraph)):
+                    if holds_at_cue(rel, after_path, cue, sentence):
+                        continue
+                    if survives_move(rel, cue, sentence):
+                        continue
+                    lost.append((rel, sentence))
+        else:
+            before_page = get_page(rel, before_path)
+            before_paragraphs = (
+                _page_paragraphs(before_page)
+                if before_page is not None
+                else freeform_paragraphs(rel, before_held[0].text)
+            )
+            for sentence in prose_sentences(before_paragraphs):
+                if not holds_in_file(rel, after_path, sentence):
+                    lost.append((rel, sentence))
+    return list(dict.fromkeys(lost))
 
 
-def _moves(copies: Sequence[ChiefCopy]) -> dict[str, list[tuple[str, str]]]:
-    """Each agreed move, keyed by origin path to `(moved_prose, destination)` pairs."""
-    out: dict[str, list[tuple[str, str]]] = {}
+def _moves(
+    copies: Sequence[ChiefCopy],
+) -> dict[tuple[str, str], list[tuple[str, str, str]]]:
+    """Agreed moves keyed by `(origin_path, origin_cue)` to destination tuples."""
+    out: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
     for copy in copies:
         paths = [sheet.path for sheet in copy.sheets]
         for move in copy.moves:
             origin_addr = cue_of(move.origin)
+            dest_addr = cue_of(move.destination)
             origin = unflatten(origin_addr.path, paths)
-            to = unflatten(cue_of(move.destination).path, paths)
+            to = unflatten(dest_addr.path, paths)
             if not origin or not to:
                 continue
             raw_base = move.snippet
@@ -129,7 +238,9 @@ def _moves(copies: Sequence[ChiefCopy]) -> dict[str, list[tuple[str, str]]]:
                 for part in (normalize_prose(prose_base), normalize_prose(raw_base))
                 if part
             )
-            out.setdefault(origin, []).append((combined, to))
+            out.setdefault((origin, origin_addr.cue), []).append(
+                (combined, to, dest_addr.cue)
+            )
     return out
 
 
@@ -139,33 +250,22 @@ def _source(path: Path) -> Source | None:
     return None if isinstance(got, ReadFailure) else got
 
 
-def _page_paragraphs(page: Page) -> list[str]:
-    """Folded paragraphs across every non-empty paragraph on `page`."""
+def _paragraph_paragraphs(paragraph: Paragraph) -> list[str]:
+    """Folded prose paragraphs inside one non-empty `Paragraph`."""
+    if not paragraph.raw_text.strip():
+        return []
+    comment = paragraph.comment
+    if not comment.text:
+        return []
     out: list[str] = []
-    for p in page.paragraphs:
-        if not p.raw_text.strip():
-            continue
-        comment = p.comment
-        if not comment.text:
-            continue
-        for fragment in comment.fragments:
-            out.extend(fragment_paragraphs(fragment))
+    for fragment in comment.fragments:
+        out.extend(fragment_paragraphs(fragment))
     return out
 
 
-def _prose(path: Path, rel: str, source: Source) -> list[str]:
-    """The file's prose paragraphs: folded page fragments, or freeform paragraphs."""
-    page = page_of(path, rel=rel, source=source)
-    if isinstance(page, Page):
-        return _page_paragraphs(page)
-    return freeform_paragraphs(rel, source.text)
-
-
-def _lines(path: Path, rel: str, source: Source) -> list[str]:
-    """The file's folded paragraphs split at sentence ends, each piece normalized."""
-    page = page_of(path, rel=rel, source=source)
-    if isinstance(page, Page):
-        paragraphs = _page_paragraphs(page)
-    else:
-        paragraphs = freeform_paragraphs(rel, source.text)
-    return prose_sentences(paragraphs)
+def _page_paragraphs(page: Page) -> list[str]:
+    """Folded paragraphs across every non-empty paragraph on `page`."""
+    out: list[str] = []
+    for paragraph in page.paragraphs:
+        out.extend(_paragraph_paragraphs(paragraph))
+    return out

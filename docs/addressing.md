@@ -198,10 +198,9 @@ same ruling that keeps a Python type annotation out of the census.
 `f.c@c1 comment text='int x = /* why */ 5;'` -- the statement itself handed to four reviewers as
 prose, carrying no annotation to say so.
 
-! **The proof got STRONGER.** `prove_unchanged` used to call such a file `unprovable` and refuse
-to compare it; now the line is code and is compared character for character, so `int x = /* why
-*/ 5;` and `int x = /* why */ 7;` differ. A run that CLOSES a multi-line comment beside code is
-still `unprovable` -- that line IS censused and the census cannot place it.
+! **The proof compares the line as code.** `prove_unchanged` compares the line character for
+character, so `int x = /* why */ 5;` and `int x = /* why */ 7;` differ. A file whose reader fails
+to parse it fails admission before comparison runs.
 
 ## Every potential place has an address too
 
@@ -235,10 +234,9 @@ numbers. Documentation additions and removals must preserve the original ordinar
 FULLY ENUMERATED. A code line missed anywhere above a place does not fail: it RENAMES every place
 below the hole, silently and consistently.
 
-!! **And it claims nothing on an UNPROVABLE file.** `prove_unchanged` returns `unprovable` for a
-comment delimiter sharing a line with code, an unterminated block comment, or a census that
-disagrees with the file. Such a run is reported and counted a failure, so no address is handed to
-stage 8 for a file the proof does not cover.
+!! **A proof that cannot compare fails the run.** A missing read, a changed proof kind, or an
+unidentified documentation owner fails `prove_unchanged` and is counted as a failure rather than
+passing.
 
 ## Why this was rebuilt
 

@@ -12,10 +12,6 @@ from typing import Protocol, Self
 
 from comment_review.reading.diagnostics import ReadDiagnostic
 
-#: The diagnostic code a read reports when it cannot separate prose from code,
-#: so sameness is neither shown nor refuted.
-UNPROVABLE = "unprovable"
-
 #: The diagnostic code a read reports when an approved docstring's anchor names
 #: no single declaration on both sides.
 UNIDENTIFIED_OWNER = "unidentified-documentation-owner"
@@ -40,11 +36,6 @@ class PreservationResult:
             raise ValueError(
                 "unchanged results have no diagnostics; changed results require them"
             )
-
-    @property
-    def unprovable(self) -> bool:
-        """The comparison could not be made, as opposed to finding a change."""
-        return any(d.code == UNPROVABLE for d in self.diagnostics)
 
 
 class SourceRead(Protocol):

@@ -32,6 +32,7 @@ from comment_review.commands.report import (
     counted,
     human_ledger,
     print_report,
+    refresh_proof,
     refused,
     save_next_batch,
     write_chief_copy,
@@ -147,6 +148,7 @@ def main() -> int:
                 address: (prior_stage, prior_reason)
                 for address, prior_stage, prior_reason in stage.prior_settled
             },
+            manuscript_root=stage.manuscript_root,
         )
     )
     return _reported(args, out, result, stage.root)
@@ -159,11 +161,15 @@ def _reported(
     root: Path,
 ) -> int:
     """Print the report, save the proof, batch, and chief copy on a commit."""
-    print_report(out)
     if result is None:
+        print_report(out)
         return code_for(out)
 
     code = code_for(out)
+    err = refresh_proof(code, args.proof_out, result.proof, jacket_path=args.jacket)
+    if err is not None:
+        return err
+    print_report(out)
     if code == OK and args.chief_out:
         err = write_chief_copy(args.chief_out, result.proof, root)
         if err is not None:

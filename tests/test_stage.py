@@ -10,9 +10,11 @@ from helpers import (
     TWO,
     _overlaid,
     a_clean,
+    a_correct_setting,
     a_move,
     a_real_binder_over,
     git_in,
+    taken_in_as_filed,
 )
 
 from comment_review.commands import check as check_command
@@ -517,7 +519,7 @@ def test_reopen_first_stage_verifies_against_original_binder_and_keeps_baseline(
     assert (run_dir / ORIGINAL_BINDER).read_bytes() == original_bytes
 
     (repo / "a.py").write_bytes(saved_a)
-    lines_reopened, reasons_reopened = open_stage(jacket_file, "4a", repo)
+    lines_reopened, reasons_reopened = reopen_stage(jacket_file, "4a", repo)
     assert reasons_reopened == [] and lines_reopened
     assert (run_dir / ORIGINAL_BINDER).read_bytes() == original_bytes
 
@@ -583,29 +585,24 @@ def test_original_binder_grows_only_after_verifying_new_file_sha(
     assert loaded_4a is not None, why
     chief_4a = tmp_path / "chief4a.json"
     save_json(chief_4a, synthesize_chief_copy(loaded_4a, repo).serialize())
-    assert close_stage(jacket_file, "4a", chief_4a) == []
-
-    before_grow, problems = load_binder(run_dir / ORIGINAL_BINDER)
-    assert before_grow is not None, problems
-    assert [p.path for p in before_grow.pages] == ["a.py"]
-
     saved_n = (repo / "n.py").read_bytes()
     (repo / "n.py").write_bytes(saved_n.replace(b"\n", b"\r\n"))
-    _lines, refused_open = open_stage(jacket_file, "4c", repo)
-    assert any("n.py: changed since the run started" in r for r in refused_open), (
-        refused_open
+    refused_close = close_stage(jacket_file, "4a", chief_4a)
+    assert any("n.py: changed since the run started" in r for r in refused_close), (
+        refused_close
     )
     still_ungrown, problems = load_binder(run_dir / ORIGINAL_BINDER)
     assert still_ungrown is not None, problems
     assert [p.path for p in still_ungrown.pages] == ["a.py"]
 
     (repo / "n.py").write_bytes(saved_n)
-    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
-    assert reasons_4c == [] and lines_4c
+    assert close_stage(jacket_file, "4a", chief_4a) == []
     grown, problems = load_binder(run_dir / ORIGINAL_BINDER)
     assert grown is not None, problems
     assert [p.path for p in grown.pages] == ["a.py", "n.py"]
 
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
     _close_stage_clean(tmp_path, monkeypatch, capsys, jacket_file, "4c", "proof4c.json")
     (repo / "n.py").write_bytes(saved_n.replace(b"\n", b"\r\n"))
     _lines, refused_replay = replay(jacket_file, repo, tmp_path / "out_moved_eol")
@@ -832,3 +829,501 @@ def test_stage_of_downstream_readers_accounts_for_series_and_cap(
     s_narrow, why = stage_of(jacket_narrow, "4a")
     assert s_narrow is not None and not why
     assert s_narrow.downstream_readers is False
+
+
+def test_directory_scope_with_readme_admits_identically_across_gather_and_open(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from comment_review.flows.gather import admitted_files_in_scope
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"other.py@b1": BASE})
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "a.py").write_text(
+        f"v0 = 0\n{BASE}v1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    (repo / "pkg" / "README.md").write_text(
+        "# Package notes\n", encoding="utf-8", newline="\n"
+    )
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    admitted = admitted_files_in_scope(repo, ("pkg",))
+    assert list(admitted) == ["pkg/a.py"]
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("pkg",)
+    )
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [], reasons_4c
+    assert lines_4c
+
+
+def test_stage_open_propagates_manuscript_root_shas_to_downstream_binder(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    scope = ("a.py",)
+    initial = gather(repo.resolve(), [repo / "a.py"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+        ],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", scope, repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    copy_path = resolved_path(jacket.stages["4a"].dispatched[0], jacket_file)
+    copy = json.loads(copy_path.read_text(encoding="utf-8"))
+    _overlaid(
+        copy,
+        {"a.py@b1": a_correct_setting("a.py@b1", "two", TWO)},
+    )
+    copy_path.write_text(json.dumps(copy), encoding="utf-8")
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(tmp_path / "proof4a.json"),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
+    loaded_4a, why = load_proof(tmp_path / "proof4a.json")
+    assert loaded_4a is not None, why
+    chief_4a = tmp_path / "chief4a.json"
+    save_json(chief_4a, synthesize_chief_copy(loaded_4a, repo).serialize())
+    assert close_stage(jacket_file, "4a", chief_4a) == []
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    original_binder, why = load_binder(run_dir / ORIGINAL_BINDER)
+    binder_4c, why_4c = load_binder(run_dir / "binder4c.json")
+    assert original_binder is not None and not why
+    assert binder_4c is not None and not why_4c
+    assert {p.path: p.sha for p in binder_4c.pages} == {
+        p.path: p.sha for p in original_binder.pages
+    }
+    root_4c = run_dir / "root4c"
+    assert TWO in (root_4c / "a.py").read_text(encoding="utf-8")
+    assert not (root_4c / "a.py.diff").exists()
+    assert (run_dir / "views4c" / "a.py.diff").is_file()
+    status = git_in(root_4c, "status", "--porcelain")
+    assert ".diff" not in status and ".diff3" not in status
+
+
+def test_setting_routes_cannot_admit_to_unreadable_input(tmp_path: Path) -> None:
+    from comment_review.flows.stage import UnreadableInput, _setting
+    from comment_review.flows.transcribe import CannotAdmit
+
+    with pytest.raises(UnreadableInput, match="bad reading"):
+        with _setting(tmp_path):
+            raise CannotAdmit(("bad reading",))
+
+
+def test_4a_f0_move_plus_4c_b1_edit_accumulates_imprimatur_at_4c_close(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    (repo / "m.py").write_text(
+        f"#!/usr/bin/env python3\nv0 = 0\n{BASE}v1 = 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1)]),
+        ],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    copy_4a_path = resolved_path(jacket.stages["4a"].dispatched[0], jacket_file)
+    copy_4a = json.loads(copy_4a_path.read_text(encoding="utf-8"))
+    _overlaid(copy_4a, {"m.py@b1": a_clean("m.py@b1")})
+    f0_mark = a_move(
+        "m.py@f0",
+        "m.py@b1",
+        change="#!/usr/bin/env python3",
+        reads="# one\n# two\n# three\n#!/usr/bin/env python3",
+    )
+    f0_mark["anchor"] = "<module>"
+    f0_mark["sources"] = [{"cite": "m.py:1", "verbatim": "#!/usr/bin/env python3"}]
+    copy_4a["sheets"][0]["marks"].append(f0_mark)
+    copy_4a_path.write_text(json.dumps(copy_4a), encoding="utf-8")
+    human = tmp_path / "human.toml"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(tmp_path / "proof0.json"),
+        with_stderr=True,
+    )
+    assert code == report.ASKS_THE_HUMAN, printed
+    digest = printed.split("[", 1)[1].split("]", 1)[0]
+    human.write_text(
+        '[[matter_approval]]\nrole = "ownership-context"\nat = "m.py@f0"\n'
+        f'action = "move -> m.py@b1"\ndigest = "{digest}"\napproved = true\n'
+        'note = "move ok"\n',
+        encoding="utf-8",
+    )
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4a",
+        "--proof-out",
+        str(tmp_path / "proof0.json"),
+        "--human",
+        str(human),
+        with_stderr=True,
+    )
+    assert code == report.REREADS, printed
+    taken_in_as_filed(tmp_path, monkeypatch, capsys)
+    loaded_4a, why = load_proof(tmp_path / "final.json")
+    assert loaded_4a is not None, why
+    chief_4a = tmp_path / "chief4a.json"
+    save_json(chief_4a, synthesize_chief_copy(loaded_4a, repo).serialize())
+    assert close_stage(jacket_file, "4a", chief_4a) == []
+
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    copy_4c_path = resolved_path(jacket.stages["4c"].dispatched[0], jacket_file)
+    copy_4c = json.loads(copy_4c_path.read_text(encoding="utf-8"))
+    _overlaid(
+        copy_4c,
+        {
+            "m.py@b1": a_correct_setting(
+                "m.py@b1",
+                "two",
+                "# one\n# TWO\n# three\n#!/usr/bin/env python3",
+            )
+        },
+    )
+    copy_4c_path.write_text(json.dumps(copy_4c), encoding="utf-8")
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(tmp_path / "proof0.json"),
+        with_stderr=True,
+    )
+    assert code == report.ESCALATIONS, printed
+    taken_in_as_filed(tmp_path, monkeypatch, capsys)
+    loaded_4c, why = load_proof(tmp_path / "final.json")
+    assert loaded_4c is not None, why
+    chief_4c = tmp_path / "chief4c.json"
+    root_4c = resolved_path(jacket.stages["4c"].root, jacket_file)
+    save_json(chief_4c, synthesize_chief_copy(loaded_4c, root_4c).serialize())
+    assert close_stage(jacket_file, "4c", chief_4c) == []
+
+    imp = json.loads(
+        (run_dir / "proof_4c" / "imprimatur.json").read_text(encoding="utf-8")
+    )
+    assert imp == {"m.py": ["f0"]}
+    assert "# TWO" in (run_dir / "proof_4c" / "pages" / "m.py").read_text(
+        encoding="utf-8"
+    )
+    assert not (run_dir / "root4c").exists()
+
+
+def test_save_next_batch_clears_stale_shards_and_base(tmp_path: Path) -> None:
+    from comment_review.commands.report import save_next_batch
+
+    base = tmp_path / "4c_batch.json"
+    stale_1 = tmp_path / "4c_batch_block-context_1.json"
+    stale_2 = tmp_path / "4c_batch_function-context_2.json"
+    unrelated = tmp_path / "4a_batch_block-context_1.json"
+    for p in (base, stale_1, stale_2, unrelated):
+        p.write_text("{}", encoding="utf-8")
+
+    save_next_batch(str(base), {"block-context": [{"address": "m.py@b1"}]}, 2, ())
+    assert base.is_file()
+    assert not stale_1.exists()
+    assert not stale_2.exists()
+    assert unrelated.is_file()
+
+    stale_3 = tmp_path / "4c_batch_block-context_3.json"
+    stale_3.write_text("{}", encoding="utf-8")
+    save_next_batch(str(base), None, 3, ())
+    assert not base.exists()
+    assert not stale_3.exists()
+    assert unrelated.is_file()
+
+
+def test_refresh_stage_proof_renders_decided_composed_and_contested_diff3(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from comment_review.flows.stage import refresh_stage_proof
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(
+        repo,
+        {
+            "m.py@b1": "# alpha\n# beta\n",
+            "m.py@b2": "# gamma\n",
+        },
+    )
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [("4c", [("block-context", 1), ("function-context", 1)])],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines, reasons = open_stage(jacket_file, "4c", repo)
+    assert reasons == [] and lines
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    by_role = {
+        "block-context": {
+            "m.py@b1": a_correct_setting("m.py@b1", "alpha", "# ALPHA\n# beta"),
+            "m.py@b2": a_correct_setting("m.py@b2", "gamma", "# GAMMA ONE"),
+        },
+        "function-context": {
+            "m.py@b1": a_correct_setting("m.py@b1", "beta", "# alpha\n# BETA"),
+            "m.py@b2": a_correct_setting("m.py@b2", "gamma", "# GAMMA TWO"),
+        },
+    }
+    for stored in jacket.stages["4c"].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        _overlaid(copy, by_role[copy["role"]])
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    proof_out = run_dir / "4c_proof0.json"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(proof_out),
+        with_stderr=True,
+    )
+    assert code == report.ESCALATIONS, printed
+    bundle = run_dir / "proof_4c"
+    assert (bundle / "imprimatur.json").is_file()
+    drafted = (bundle / "pages" / "m.py").read_text(encoding="utf-8")
+    assert "# ALPHA\n# BETA" in drafted
+    assert "# gamma" in drafted
+    assert "GAMMA ONE" not in drafted and "GAMMA TWO" not in drafted
+    diff3 = (bundle / "views" / "m.py.diff3").read_text(encoding="utf-8")
+    assert "=== m.py@b1 ===" in diff3
+    assert "=== m.py@b2 ===" in diff3
+    assert "GAMMA ONE" in diff3 and "GAMMA TWO" in diff3
+
+    loaded, why = load_proof(proof_out)
+    assert loaded is not None, why
+    assert refresh_stage_proof(proof_out, loaded) == []
+    assert refresh_stage_proof(tmp_path / "standalone" / "proof.json", loaded) == []
+
+
+def test_stage_cleanup_removes_remaining_root_worktrees(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from comment_review.flows.stage import cleanup_worktrees
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    assert (run_dir / "root4c").is_dir()
+
+    removed, problems = cleanup_worktrees(jacket_file)
+    assert problems == []
+    assert any("root4c" in line for line in removed)
+    assert not (run_dir / "root4c").exists()
+    assert repo.is_dir()
+
+
+def test_refresh_stage_proof_raises_unreadable_on_corrupt_jacket(
+    tmp_path: Path,
+) -> None:
+    from comment_review.desk.proof.master_proof import MasterProof
+    from comment_review.flows.jacket import discover_run_roots
+    from comment_review.flows.stage import UnreadableInput, refresh_stage_proof
+
+    bad_jacket = tmp_path / JACKET_FILE
+    bad_jacket.write_text("{not valid json", encoding="utf-8")
+    proof = MasterProof(stage="4a", read_from={}, edit_copies=(), page_readings={})
+    with pytest.raises(UnreadableInput):
+        refresh_stage_proof(tmp_path / "proof0.json", proof)
+
+    sub = tmp_path / "standalone"
+    sub.mkdir()
+    copy_path = sub / "copy.json"
+    copy_path.write_text("{}", encoding="utf-8")
+    assert discover_run_roots(copy_path, stage_name="") == (None, None, {})
+
+
+def test_publish_bundle_exdev_fallback_inside_repo_and_close_routes_oserror(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    import errno
+    import os
+
+    from comment_review.flows import set_proof
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    bundle = repo / ".comment-review" / "proof_4a"
+    real_replace = os.replace
+    exdev_calls: list[tuple[Path, Path]] = []
+
+    def cross_volume_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]):
+        src_path, dst_path = Path(src), Path(dst)
+        if src_path.parent.name.startswith(f".{bundle.name}-staging-"):
+            exdev_calls.append((src_path, dst_path))
+            raise OSError(errno.EXDEV, "cross-device link")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", cross_volume_replace)
+    result = set_proof.publish_bundle(
+        bundle,
+        source_tree=repo,
+        written={"m.py": ()},
+        manuscript_root=repo,
+        views=(),
+        view_repo=repo,
+    )
+    assert not result.refusals and not result.unproven
+    assert exdev_calls
+    assert (bundle / "pages" / "m.py").is_file()
+    assert (bundle / "imprimatur.json").is_file()
+    assert [p.name for p in bundle.parent.iterdir()] == ["proof_4a"]
+
+    monkeypatch.setattr(os, "replace", real_replace)
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [("4a", [("block-context", 1), ("function-context", 1)])],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines, reasons = open_stage(jacket_file, "4a", repo)
+    assert reasons == [] and lines
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    for stored in jacket.stages["4a"].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        _overlaid(copy, {"m.py@b1": a_clean("m.py@b1")})
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    def fail_publish(*args, **kwargs):
+        raise OSError(errno.EACCES, "permission denied")
+
+    real_publish = set_proof.publish_bundle
+    monkeypatch.setattr(set_proof, "publish_bundle", fail_publish)
+    proof_out = run_dir / "4a_proof0.json"
+    chief_path = run_dir / "4a_chief.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "collate",
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--proof-out",
+            str(proof_out),
+            "--chief-out",
+            str(chief_path),
+        ],
+    )
+    code = collate_command.main()
+    captured = capsys.readouterr()
+    assert code == report.BROKEN
+    assert captured.out == ""
+    assert "cannot build" in captured.err
+    assert not proof_out.exists()
+    assert not chief_path.exists()
+
+    monkeypatch.setattr(set_proof, "publish_bundle", real_publish)
+    code = collate_command.main()
+    capsys.readouterr()
+    assert code == report.OK
+    assert chief_path.is_file()
+
+    monkeypatch.setattr(set_proof, "publish_bundle", fail_publish)
+    close_reasons = close_stage(jacket_file, "4a", chief_path, repo)
+    assert close_reasons
+    assert any("cannot build" in line for line in close_reasons)

@@ -461,3 +461,198 @@ def test_dash_flag_lines_in_hash_comment_files_are_not_comments(tmp_path, capsys
         "run.sh\tKeep this shell note.",
         "3 sentences in no file",
     ]
+
+
+def test_overlay_with_non_repo_file_exits_2_on_stderr(tmp_path, capsys):
+    repo = _repo(tmp_path, {"mod.py": MODULE, "other.py": OTHER})
+    bundle = _draft(tmp_path / "proof_4a", "imprimatur.json", "{}\n")
+    views = bundle / "views"
+    views.mkdir()
+    (views / "mod.py.diff").write_text("--- a\n", encoding="utf-8")
+    jacket = _jacket(tmp_path, _move_proof(tmp_path, repo, Placement.WITHDRAWN))
+    assert _exit(repo, jacket, bundle) == 2
+    err = capsys.readouterr().err
+    assert "imprimatur.json" in err
+    assert "views/mod.py.diff" in err
+    assert "<bundle>/pages" in err
+
+
+def test_lost_runs_without_a_git_index(tmp_path, capsys):
+    repo = tmp_path / "plain_repo"
+    repo.mkdir()
+    (repo / "mod.py").write_text(MODULE, encoding="utf-8", newline="")
+    proof = _draft(tmp_path / "proof", "mod.py", DROPPED)
+    assert _lost(capsys, repo, proof) == [
+        "mod.py\tThe cache holds one entry per page.",
+        "1 sentences in no file",
+    ]
+
+
+def test_identical_sentence_in_unrelated_cue_does_not_mask_dropped_sentence(
+    tmp_path, capsys
+):
+    before = (
+        "def f():\n"
+        "    # Duplicate note.\n"
+        "    x = 1\n"
+        "    # Duplicate note.\n"
+        "    return x\n"
+    )
+    after = "def f():\n    x = 1\n    # Duplicate note.\n    return x\n"
+    repo = _repo(tmp_path, {"mod.py": before})
+    proof = _draft(tmp_path / "proof", "mod.py", after)
+    assert _lost(capsys, repo, proof) == [
+        "mod.py\tDuplicate note.",
+        "1 sentences in no file",
+    ]
+
+
+def test_same_file_move_saves_only_at_destination_cue(tmp_path, capsys):
+    before = "def f():\n    # Moved note.\n    x = 1\n    y = 2\n    return x + y\n"
+    moved_right = (
+        "def f():\n    x = 1\n    # Moved note.\n    y = 2\n    return x + y\n"
+    )
+    moved_wrong = (
+        "def f():\n    x = 1\n    y = 2\n    # Moved note.\n    return x + y\n"
+    )
+    repo = _repo(tmp_path, {"mod.py": before})
+    page = _page(repo, "mod.py")
+    origin = next(p for p in page.paragraphs if "Moved note." in p.text)
+    dest = next(
+        p
+        for p in page.paragraphs
+        if p.anchor.strip() == "y = 2" and p.address.rsplit("@", 1)[-1].startswith("b")
+    )
+    chief = ChiefCopy(
+        format=CHIEF_COPY_FORMAT,
+        stage="4a",
+        dispatched=(),
+        sheets=(
+            ChiefSheet(path="mod.py", sha=page.sha, places=(), reading=page.reading),
+        ),
+        moves=(
+            ChiefMove(
+                origin=origin.address,
+                destination=dest.address,
+                snippet=origin.raw_text,
+                roles=(CHIEF,),
+                reason="moved",
+            ),
+        ),
+    )
+    chief_path = tmp_path / "same_file_move.json"
+    save_json(chief_path, chief.serialize())
+    jacket = _jacket(tmp_path, chief_path)
+
+    right_drafts = _draft(tmp_path / "right", "mod.py", moved_right)
+    assert _lost(capsys, repo, "--jacket", jacket, right_drafts) == [
+        "0 sentences in no file"
+    ]
+
+    wrong_drafts = _draft(tmp_path / "wrong", "mod.py", moved_wrong)
+    assert _lost(capsys, repo, "--jacket", jacket, wrong_drafts) == [
+        "mod.py\tMoved note.",
+        "1 sentences in no file",
+    ]
+
+
+def test_transitive_two_stage_move_saves_at_final_destination_cue(tmp_path, capsys):
+    a_before = "def f():\n    # Chained note.\n    return 1\n"
+    b_before = "def g():\n    x = 1\n    return x\n"
+    c_before = "def h():\n    y = 2\n    return y\n"
+    a_after = "def f():\n    return 1\n"
+    c_after = "def h():\n    # Chained note.\n    y = 2\n    return y\n"
+    repo = _repo(tmp_path, {"a.py": a_before, "b.py": b_before, "c.py": c_before})
+    page_a = _page(repo, "a.py")
+    page_b = _page(repo, "b.py")
+    page_c = _page(repo, "c.py")
+    origin_a = next(p for p in page_a.paragraphs if "Chained note." in p.text)
+    mid_b = next(
+        p
+        for p in page_b.paragraphs
+        if p.anchor.strip() == "x = 1" and p.address.rsplit("@", 1)[-1].startswith("b")
+    )
+    end_c = next(
+        p
+        for p in page_c.paragraphs
+        if p.anchor.strip() == "y = 2" and p.address.rsplit("@", 1)[-1].startswith("b")
+    )
+    chief_4a = ChiefCopy(
+        format=CHIEF_COPY_FORMAT,
+        stage="4a",
+        dispatched=(),
+        sheets=(
+            ChiefSheet(path="a.py", sha=page_a.sha, places=(), reading=page_a.reading),
+            ChiefSheet(path="b.py", sha=page_b.sha, places=(), reading=page_b.reading),
+        ),
+        moves=(
+            ChiefMove(
+                origin=origin_a.address,
+                destination=mid_b.address,
+                snippet=origin_a.raw_text,
+                roles=(CHIEF,),
+                reason="hop 1",
+            ),
+        ),
+    )
+    chief_4c = ChiefCopy(
+        format=CHIEF_COPY_FORMAT,
+        stage="4c",
+        dispatched=(),
+        sheets=(
+            ChiefSheet(path="b.py", sha=page_b.sha, places=(), reading=page_b.reading),
+            ChiefSheet(path="c.py", sha=page_c.sha, places=(), reading=page_c.reading),
+        ),
+        moves=(
+            ChiefMove(
+                origin=mid_b.address,
+                destination=end_c.address,
+                snippet=origin_a.raw_text,
+                roles=(CHIEF,),
+                reason="hop 2",
+            ),
+        ),
+    )
+    p4a = tmp_path / "chief_4a.json"
+    p4c = tmp_path / "chief_4c.json"
+    save_json(p4a, chief_4a.serialize())
+    save_json(p4c, chief_4c.serialize())
+    topology = (
+        '[[stage]]\nname = "4a"\nkind = "editorial"\nreads = "original"\n'
+        '  [[stage.dispatch]]\n  role = "ownership-context"\n'
+        '[[stage]]\nname = "4c"\nkind = "editorial"\nreads = "revise:4a"\n'
+        '  [[stage.dispatch]]\n  role = "block-context"\n'
+    )
+    jacket = tmp_path / "run" / "jacket.json"
+    jacket.parent.mkdir(exist_ok=True)
+    save_jacket(
+        jacket,
+        Jacket(
+            "0" * 40,
+            ("a.py", "b.py", "c.py"),
+            topology,
+            {
+                "4a": StageEntry(
+                    "root",
+                    "b4a.json",
+                    (),
+                    Closed(stored_path(p4a, jacket), sha256_hex(p4a.read_bytes())),
+                ),
+                "4c": StageEntry(
+                    "root4c",
+                    "b4c.json",
+                    (),
+                    Closed(stored_path(p4c, jacket), sha256_hex(p4c.read_bytes())),
+                ),
+            },
+        ),
+    )
+    drafts = _draft(tmp_path / "drafts", "a.py", a_after)
+    _draft(drafts, "c.py", c_after)
+    assert _lost(capsys, repo, "--jacket", jacket, drafts) == ["0 sentences in no file"]
+
+    bad_drafts = _draft(tmp_path / "bad_drafts", "a.py", a_after)
+    assert _lost(capsys, repo, "--jacket", jacket, bad_drafts) == [
+        "a.py\tChained note.",
+        "1 sentences in no file",
+    ]

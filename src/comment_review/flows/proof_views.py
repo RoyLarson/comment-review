@@ -202,7 +202,8 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
 
     for view in views:
         for place in view.places:
-            if place.outcome is PlaceOutcome.STANDS:
+            has_sides = len(place.composed_sides) >= 2
+            if place.outcome is PlaceOutcome.STANDS and not has_sides:
                 continue
             if view.only is not None and place.address not in view.only:
                 continue
@@ -212,12 +213,13 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
             if rel not in readings:
                 readings[rel] = view.readings.get(rel)
             after = place.text
-            key = (rel, place.address)
-            if key not in diffs:
-                diffs[key] = [place.base, after]
-            else:
-                diffs[key][1] = after
-            if len(place.composed_sides) >= 2:
+            if place.outcome is not PlaceOutcome.STANDS:
+                key = (rel, place.address)
+                if key not in diffs:
+                    diffs[key] = [place.base, after]
+                else:
+                    diffs[key][1] = after
+            if has_sides:
                 diff3_by_rel.setdefault(rel, []).append(
                     (place.address, place.base, dict(place.composed_sides), after)
                 )

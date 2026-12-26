@@ -187,25 +187,6 @@ def test_standalone_a_file_with_no_code_line_proves_under_its_row(
     assert "PROVEN" in out
 
 
-def test_standalone_an_unprovable_comparison_refuses_at_equal_text(
-    tmp_path, monkeypatch
-):
-    from comment_review.flows import prove_unchanged
-    from comment_review.reading.diagnostics import ReadDiagnostic, ReadStage
-    from comment_review.reading.proof import UNPROVABLE, PreservationResult
-    from comment_review.reading.rust.records import RustRead
-
-    repo, target = proof_repository(tmp_path, "const VALUE: i32 = 1;\r\n", ".rs")
-    unprovable = PreservationResult(
-        False, (ReadDiagnostic(ReadStage.PLACE, UNPROVABLE, "not separated"),)
-    )
-    monkeypatch.setattr(RustRead, "preserved", lambda *_, **__: unprovable)
-    report = prove_unchanged.run(repo, repo.parent / "drafts", [target], approved={})
-    assert report.failures == 1
-    assert all("PROVEN" not in message for message in report.messages)
-    assert any("UNPROVABLE" in message for message in report.messages)
-
-
 @pytest.mark.parametrize("failed_side", ["draft", "original"])
 def test_standalone_strict_decode_failure_refuses(
     tmp_path, monkeypatch, capsys, failed_side
@@ -444,7 +425,7 @@ class TestProofTakesAnEditCopy:
         # so `m.py` is present here because `a_copy_on_disk` seeded a real
         # mark for it -- this asserts that mark actually landed, not merely
         # that the docket named the page.
-        drafted = (tmp_path / "r1" / "m.py").read_text(encoding="utf-8")
+        drafted = (tmp_path / "r1" / "pages" / "m.py").read_text(encoding="utf-8")
         assert drafted != SAMPLE
 
     def test_the_docket_flag_is_gone(self, monkeypatch, capsys):
@@ -655,7 +636,7 @@ class TestProofTakesAClosedProof:
         proof, repo = a_closed_proof(tmp_path, monkeypatch, capsys)
         code, out = _set(tmp_path, monkeypatch, capsys, proof, repo)
         assert code == 0, out
-        drafted = (tmp_path / "r1" / "m.py").read_text(encoding="utf-8")
+        drafted = (tmp_path / "r1" / "pages" / "m.py").read_text(encoding="utf-8")
         assert BOTH_FIXED in drafted
 
     def test_a_closed_proof_transcribes_to_one_alteration_per_decided_place(
@@ -722,7 +703,9 @@ class TestProofTakesAClosedProof:
         proof, repo = a_closed_proof(tmp_path, monkeypatch, capsys)
         code, out = _set(tmp_path, monkeypatch, capsys, proof, repo, f"4c:{PLACE}")
         assert code == 0, out
-        assert BOTH_FIXED in (tmp_path / "r1" / "m.py").read_text(encoding="utf-8")
+        assert BOTH_FIXED in (tmp_path / "r1" / "pages" / "m.py").read_text(
+            encoding="utf-8"
+        )
 
     def test_an_only_the_proof_does_not_carry_is_refused_by_name(
         self, tmp_path, monkeypatch, capsys
@@ -749,8 +732,10 @@ class TestProofTakesAClosedProof:
         )
         assert code == 0, out
         assert "m.py@b2" not in out
-        assert TWO in (tmp_path / "r1" / "m.py").read_text(encoding="utf-8")
-        assert "# four\n" in (tmp_path / "r1" / "m.py").read_text(encoding="utf-8")
+        assert TWO in (tmp_path / "r1" / "pages" / "m.py").read_text(encoding="utf-8")
+        assert "# four\n" in (tmp_path / "r1" / "pages" / "m.py").read_text(
+            encoding="utf-8"
+        )
 
     @pytest.mark.parametrize(
         ("only", "imprimatur"),

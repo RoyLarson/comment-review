@@ -307,16 +307,20 @@ class TestShardCoverage:
     the file case, and misses a copy that kept 1 of its 4 seeded slots.
     """
 
-    def test_a_role_that_answered_for_part_of_its_shard_is_named(self):
-        binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": BASE})
+    def test_a_role_that_answered_for_part_of_its_shard_is_named(self, tmp_path):
+        binder = a_real_binder_over(
+            tmp_path / "repo", {"m.py@b1": BASE, "m.py@b5": BASE}
+        )
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         short = [returned(_without_sheet(copies[0], "m.py"))]
         found = coverage_problems(short, binder)
         assert [p.role for p in found] == ["block-context"]
         assert "m.py@b1" in found[0].message
 
-    def test_a_copy_that_kept_one_of_its_four_seeded_slots_is_named(self):
-        binder = a_binder_over({f"m.py@b{n}": BASE for n in (1, 2, 3, 4)})
+    def test_a_copy_that_kept_one_of_its_four_seeded_slots_is_named(self, tmp_path):
+        binder = a_real_binder_over(
+            tmp_path / "repo", {f"m.py@b{n}": BASE for n in (1, 2, 3, 4)}
+        )
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         kept = returned(_keeping_only(copies[0], ["m.py@b1"]))
         found = coverage_problems([kept], binder)
@@ -324,12 +328,16 @@ class TestShardCoverage:
         for missing in ("m.py@b2", "m.py@b3", "m.py@b4"):
             assert missing in found[0].message
 
-    def test_the_count_does_not_include_an_address_the_binder_never_held(self):
+    def test_the_count_does_not_include_an_address_the_binder_never_held(
+        self, tmp_path
+    ):
         """!! MEASURED 2026-08-31: a role that dropped one place and invented
         another reported *"answered for 2 of 2 places -- missing m.py@b5"* --
         a sentence contradicting itself. `carried` holds everything returned;
         the number the sentence means is the intersection with the binder's."""
-        binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": BASE})
+        binder = a_real_binder_over(
+            tmp_path / "repo", {"m.py@b1": BASE, "m.py@b5": BASE}
+        )
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         short = _keeping_only(copies[0], ["m.py@b1"])
         short["sheets"][0]["marks"].append(
@@ -340,7 +348,7 @@ class TestShardCoverage:
         assert "answered for 1 of 2 places" in found[0].message
         assert "missing m.py@b5" in found[0].message
 
-    def test_the_coverage_line_OPENS_with_the_missing_addresses(self):
+    def test_the_coverage_line_OPENS_with_the_missing_addresses(self, tmp_path):
         """Roy, 2026-09-01: *"That way the potential address comes as soon as
         possible."*
 
@@ -350,14 +358,16 @@ class TestShardCoverage:
         it names live only in the message. A reader scanning for somewhere to
         look had to read past a count to reach them.
         """
-        binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": BASE})
+        binder = a_real_binder_over(
+            tmp_path / "repo", {"m.py@b1": BASE, "m.py@b5": BASE}
+        )
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         kept = returned(_keeping_only(copies[0], ["m.py@b1"]))
         message = coverage_problems([kept], binder)[0].message
         assert message.startswith("missing m.py@b5"), message
         assert message.index("missing") < message.index("answered for"), message
 
-    def test_coverage_follows_what_the_stage_dealt(self):
+    def test_coverage_follows_what_the_stage_dealt(self, tmp_path):
         """`decision-log.md Process: #193`, Roy: only the places over the
         length limit are touched, and all the others are automatically clean
         for this role. So a copy holding the dealt place alone is complete,
@@ -368,13 +378,17 @@ class TestShardCoverage:
         stage = Stage(
             name="6", kind=Kind.EDITORIAL, cap=2, series=("b",), admits=("patch",)
         )
-        binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": "# short"})
+        binder = a_real_binder_over(
+            tmp_path / "repo1", {"m.py@b1": BASE, "m.py@b5": "# short"}
+        )
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         dealt = returned(_keeping_only(copies[0], ["m.py@b1"]))
         assert coverage_problems([dealt], binder, stage) == []
         # And it still bites inside the deal: a role that dropped a place the
         # stage did deal is as short as it ever was.
-        binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": BASE})
+        binder = a_real_binder_over(
+            tmp_path / "repo2", {"m.py@b1": BASE, "m.py@b5": BASE}
+        )
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         short = returned(_keeping_only(copies[0], ["m.py@b1"]))
         found = coverage_problems([short], binder, stage)
@@ -433,7 +447,9 @@ def _a_move_on_mark_py(repo, destination: str):
     return binder, wire, slot["address"]
 
 
-def test_admit_refuses_edit_to_unscheduled_gathered_file(tmp_path):
+def test_admit_routes_gathered_sha_drift_to_unadmitted(tmp_path):
+    from comment_review.desk.report import refusal_line
+
     repo = a_small_real_tree(tmp_path)
     binder = binder_of(repo)
     assert len(binder.pages) >= 2
@@ -445,10 +461,36 @@ def test_admit_refuses_edit_to_unscheduled_gathered_file(tmp_path):
         encoding="utf-8",
         newline="",
     )
-    problems = admit([returned(wire)], repo, binder=binder).problems
-    found = [p for p in problems if p.address == untouched]
-    assert found, problems
+    admission = admit([returned(wire)], repo, binder=binder)
+    found = [p for p in admission.unadmitted if p.address == untouched]
+    assert found, admission.unadmitted
     assert "changed since it was gathered" in found[0].message
+    assert "regather or run stage reopen" in found[0].message
+    assert admission.problems == []
+    rendered = refusal_line(found[0].role, found[0].address, found[0].message)
+    assert not rendered.startswith(" ")
+    assert rendered.startswith(f"{untouched}: ")
+
+
+def test_admit_verifies_binder_sha_against_manuscript_root(tmp_path):
+    repo = a_small_real_tree(tmp_path)
+    manuscript_root = tmp_path / "manuscript_root"
+    import shutil
+
+    shutil.copytree(repo, manuscript_root)
+    binder = binder_of(manuscript_root)
+    wire = seed(binder, "block-context")
+    untouched = binder.pages[-1].path
+    target = repo / untouched
+    target.write_text(
+        target.read_text(encoding="utf-8") + "\n# prior stage edit\n",
+        encoding="utf-8",
+        newline="",
+    )
+    admission = admit(
+        [returned(wire)], repo, binder=binder, manuscript_root=manuscript_root
+    )
+    assert admission.unadmitted == []
 
 
 def test_admit_refuses_tampered_series_and_cap_and_undealt_marks(tmp_path):

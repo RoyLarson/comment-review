@@ -10,12 +10,11 @@ from typing import Self, final
 
 from comment_review.reading.diagnostics import (
     DetachedDocumentation,
-    ReadDiagnostic,
     ReadFailure,
     ReadStage,
 )
 from comment_review.reading.paragraph import Paragraph
-from comment_review.reading.proof import UNPROVABLE, PreservationResult
+from comment_review.reading.proof import PreservationResult
 from comment_review.reading.source import (
     CodeLine,
     DocumentationOwner,
@@ -340,23 +339,13 @@ class RustRead:
         """Whether `after` holds this read's code unchanged.
 
         Every comment the read makes a section of is prose to the comparison,
-        documentation included, so `documented` is accepted and not read. An
-        `after` that is not a Rust read is unprovable.
+        documentation included, so `documented` is accepted and not read.
         """
         # Imported here because `preservation` reads this module's records.
         from comment_review.reading.rust.preservation import compare_preservation
 
         if not isinstance(after, RustRead):
-            return PreservationResult(
-                False,
-                (
-                    ReadDiagnostic(
-                        ReadStage.PLACE,
-                        UNPROVABLE,
-                        "the other side is not a Rust read",
-                    ),
-                ),
-            )
+            raise TypeError("the other side is not a Rust read")
         return compare_preservation(
             self, after, allow_interpreter_change=allow_interpreter_change
         )

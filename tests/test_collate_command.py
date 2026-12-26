@@ -10,7 +10,6 @@ import pytest
 from conftest import run_command
 from helpers import (
     MISSPELLINGS,
-    REPO,
     _keeping_only,
     a_binder_over,
     a_clean,
@@ -471,7 +470,8 @@ class TestExitCodes:
         assert code == 4
 
     def test_a_broken_mark_exits_one(self, tmp_path, monkeypatch, capsys):
-        binder = a_binder_over({"m.py@b1": BASE})
+        repo = tmp_path / "repo"
+        binder = a_real_binder_over(repo, {"m.py@b1": BASE})
         copies = copies_over(
             binder, {"block-context": {"m.py@b1": a_correct("m.py@b1")}}
         )
@@ -484,7 +484,7 @@ class TestExitCodes:
             "sys.argv",
             [
                 "collate",
-                *a_jacket_naming(binder_path, [copy_path]),
+                *a_jacket_naming(binder_path, [copy_path], root=repo),
                 "--proof-out",
                 str(tmp_path / "proof.json"),
             ],
@@ -560,7 +560,8 @@ class TestExitCodes:
 
         Each copy is compared with the binder, and the reason routes to
         the role that owes it, on stdout, like every other finding."""
-        binder = a_binder_over({"m.py@b1": BASE})
+        repo = tmp_path / "repo"
+        binder = a_real_binder_over(repo, {"m.py@b1": BASE})
         copies = copies_over(
             binder,
             {
@@ -578,7 +579,7 @@ class TestExitCodes:
             paths.append(path)
         argv = [
             "collate",
-            *a_jacket_naming(binder_path, paths),
+            *a_jacket_naming(binder_path, paths, root=repo),
             "--proof-out",
             str(tmp_path / "proof.json"),
         ]
@@ -598,7 +599,8 @@ class TestExitCodes:
         errors stack and each can be fixed or sent back to the role that owes
         it. Two broken marks, one per role: each role must read its own line.
         """
-        binder = a_binder_over({"m.py@b1": BASE})
+        repo = tmp_path / "repo"
+        binder = a_real_binder_over(repo, {"m.py@b1": BASE})
         copies = copies_over(
             binder,
             {
@@ -617,7 +619,7 @@ class TestExitCodes:
             paths.append(path)
         argv = [
             "collate",
-            *a_jacket_naming(binder_path, paths),
+            *a_jacket_naming(binder_path, paths, root=repo),
             "--proof-out",
             str(tmp_path / "proof.json"),
         ]
@@ -713,7 +715,8 @@ class TestExitCodes:
         ! The coverage line is the other meaning and stays, which is what makes
         this a distinction rather than a rename: both appear in this run.
         """
-        binder = a_binder_over({"m.py@b1": BASE, "m.py@b5": BASE})
+        repo = tmp_path / "repo"
+        binder = a_real_binder_over(repo, {"m.py@b1": BASE, "m.py@b5": BASE})
         copies = copies_over(binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}})
         copies[0]["sheets"][0]["marks"][0] = "not an object"
         binder_path = tmp_path / "binder.json"
@@ -724,7 +727,7 @@ class TestExitCodes:
             "sys.argv",
             [
                 "collate",
-                *a_jacket_naming(binder_path, [copy_path], root=REPO),
+                *a_jacket_naming(binder_path, [copy_path], root=repo),
                 "--proof-out",
                 str(tmp_path / "proof.json"),
             ],

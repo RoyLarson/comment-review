@@ -25,6 +25,7 @@ from pathlib import Path
 
 from comment_review.reading.comment import Comment, comment_form
 from comment_review.reading.series import Series
+from comment_review.reading.source import indent_width
 
 MARKERS = ("TODO", "FIXME", "HACK", "XXX", "BUG")
 WORK_MARKER = re.compile(r"^(" + "|".join(MARKERS) + r")\b")
@@ -34,21 +35,36 @@ LEAD_PUNCT = re.compile(r"^[\s#/*\-!=;%<>]+")
 
 
 def counted_lines(raw: list[str]) -> int:
-    """Lines a cap charges for: a marker LINE itself is free.
+    """Lines a cap charges for: a marker line and its indented continuations are free.
 
     A marker points at filed work; the explanation is the rest of the paragraph, and
     the cap measures the explanation. Charge the marker and the quickest route to
-    green is deleting the pointer -- which is quick to do and expensive to have
-    done: the work is still needed, and nothing names it any more.
+    green is deleting the pointer, leaving the work unnamed.
 
-    The exemption is one line wide. A run stays one run across a marker, and a
-    marker's continuation lines are charged: six lines plus a `TODO:` is six.
+    A marker line sets the indent floor for its continuation lines. Subsequent lines
+    with strictly greater prefix width stay free until a blank line, a bare comment
+    leader, or a line at or before the marker's indent ends the item.
     """
-    # ! A BLANK LINE IS FREE TOO. A run holds the blanks between its comments,
-    # and a paragraph cut from it keeps them. They are leading, not prose.
-    return sum(
-        1 for ln in raw if ln.strip() and not WORK_MARKER.match(LEAD_PUNCT.sub("", ln))
-    )
+    counted = 0
+    marker_indent: int | None = None
+    for ln in raw:
+        if not ln.strip():
+            marker_indent = None
+            continue
+        content = LEAD_PUNCT.sub("", ln)
+        if not content:
+            marker_indent = None
+            counted += 1
+            continue
+        indent = indent_width(ln[: len(ln) - len(content)])
+        if WORK_MARKER.match(content):
+            marker_indent = indent
+            continue
+        if marker_indent is not None and indent > marker_indent:
+            continue
+        marker_indent = None
+        counted += 1
+    return counted
 
 
 @dataclass

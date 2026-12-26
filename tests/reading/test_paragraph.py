@@ -27,8 +27,32 @@ def test_a_work_marker_line_is_free(marker):
     assert paragraph("# one", f"# {marker}: filed", "# two").lines == 2
 
 
-def test_a_marker_continuation_line_counts():
-    assert paragraph("# TODO: filed", "#   and its reason").lines == 1
+def test_indented_marker_continuation_lines_are_free():
+    assert paragraph("# TODO: filed", "#   and its reason").lines == 0
+    assert (
+        paragraph(
+            "# FIXME: filed",
+            "#   reason line one",
+            "#     nested detail",
+            "# normal prose",
+        ).lines
+        == 1
+    )
+    assert (
+        paragraph(
+            "    TODO: filed",
+            "        reason line one",
+            "    regular docstring prose",
+        ).lines
+        == 1
+    )
+    assert paragraph("// TODO: filed", "//   reason", "//   more").lines == 0
+
+
+def test_marker_continuation_ends_at_blank_same_indent_or_bare_comment():
+    assert paragraph("# TODO: filed", "# and same indent").lines == 1
+    assert paragraph("# TODO: filed", "", "#   after blank").lines == 1
+    assert paragraph("# TODO: filed", "#", "#   after bare marker").lines == 2
 
 
 def test_a_word_that_only_starts_like_a_marker_counts():

@@ -159,8 +159,8 @@ def test_copy_proof_writes_diff_for_rewrite_and_drop_and_skips_diff3(
         str(out_dir),
     )
     assert code == 0, out
-    diff_file = out_dir / "pkg/mod.py.diff"
-    diff3_file = out_dir / "pkg/mod.py.diff3"
+    diff_file = out_dir / "views" / "pkg/mod.py.diff"
+    diff3_file = out_dir / "views" / "pkg/mod.py.diff3"
     assert diff_file.is_file()
     assert not diff3_file.exists()
 
@@ -203,8 +203,8 @@ def test_copy_proof_writes_diff_and_diff3_when_two_marks_compose_one_paragraph(
         str(out_dir),
     )
     assert code == 0, out
-    diff_text = (out_dir / "pkg/mod.py.diff").read_text(encoding="utf-8")
-    diff3_text = (out_dir / "pkg/mod.py.diff3").read_text(encoding="utf-8")
+    diff_text = (out_dir / "views" / "pkg/mod.py.diff").read_text(encoding="utf-8")
+    diff3_text = (out_dir / "views" / "pkg/mod.py.diff3").read_text(encoding="utf-8")
 
     assert diff_text == "".join(unified(b1_base, composed, "pkg:mod.py@b1"))
     expected_diff3 = (
@@ -295,7 +295,7 @@ def test_jacket_proof_writes_diff_from_base_to_composed_text(
         str(out_dir),
     )
     assert code == 0, out
-    assert (out_dir / "m.py.diff").read_text(encoding="utf-8") == "".join(
+    assert (out_dir / "views" / "m.py.diff").read_text(encoding="utf-8") == "".join(
         unified(base, composed, "m.py@b1")
     )
 
@@ -401,7 +401,9 @@ def test_stage_close_and_jacket_proof_write_diff3_from_composed_sides(
         with_stderr=True,
     )
     assert code == 0, printed
-    stage_diff3 = (run_dir / "proof_4a" / "m.py.diff3").read_text(encoding="utf-8")
+    stage_diff3 = (run_dir / "proof_4a" / "views" / "m.py.diff3").read_text(
+        encoding="utf-8"
+    )
     assert "=== m.py@b1 ===\n" in stage_diff3
     assert "||||||| base\n" in stage_diff3
     assert "======= block-context\n" in stage_diff3
@@ -421,7 +423,7 @@ def test_stage_close_and_jacket_proof_write_diff3_from_composed_sides(
         str(out_dir),
     )
     assert code == 0, printed
-    replay_diff3 = (out_dir / "m.py.diff3").read_text(encoding="utf-8")
+    replay_diff3 = (out_dir / "views" / "m.py.diff3").read_text(encoding="utf-8")
     assert replay_diff3 == stage_diff3
 
 
@@ -505,18 +507,28 @@ def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, caps
     )
     from comment_review.flows.chief_copy import synthesize_chief_copy
 
+    chief1 = synthesize_chief_copy(loaded_proof1, repo)
     chief1_path = stage1_dir / "chief1.json"
     chief1_path.write_text(
-        json.dumps(synthesize_chief_copy(loaded_proof1, repo).serialize(), indent=2),
+        json.dumps(chief1.serialize(), indent=2),
         encoding="utf-8",
     )
     loaded_proof2, why = load_proof(proof2_path)
     assert loaded_proof2 is not None, why
+    chief2_raw = synthesize_chief_copy(loaded_proof2, stage2_repo)
+    orig_shas = {sheet.path: sheet.sha for sheet in chief1.sheets}
+    from dataclasses import replace
+
+    chief2 = replace(
+        chief2_raw,
+        sheets=tuple(
+            replace(sheet, sha=orig_shas.get(sheet.path, sheet.sha))
+            for sheet in chief2_raw.sheets
+        ),
+    )
     chief2_path = stage2_dir / "chief2.json"
     chief2_path.write_text(
-        json.dumps(
-            synthesize_chief_copy(loaded_proof2, stage2_repo).serialize(), indent=2
-        ),
+        json.dumps(chief2.serialize(), indent=2),
         encoding="utf-8",
     )
     stages = {
@@ -552,10 +564,10 @@ def test_jacket_proof_accumulates_diff_across_stages(tmp_path, monkeypatch, caps
         str(out_dir),
     )
     assert code == 0, out
-    assert (out_dir / "m.py.diff").read_text(encoding="utf-8") == "".join(
+    assert (out_dir / "views" / "m.py.diff").read_text(encoding="utf-8") == "".join(
         unified(base, final, "m.py@b1")
     )
-    assert not (out_dir / "m.py.diff3").exists()
+    assert not (out_dir / "views" / "m.py.diff3").exists()
     loaded, why = load_proof(proof2_path)
     assert loaded is not None, why
 
@@ -589,12 +601,12 @@ def test_copy_proof_with_human_query_and_patch_sets_patch_and_marks_pending(
         str(out_dir),
     )
     assert code == 0, out
-    drafted = (out_dir / "pkg/mod.py").read_text(encoding="utf-8")
+    drafted = (out_dir / "pages" / "pkg/mod.py").read_text(encoding="utf-8")
     assert b1_base in drafted
     assert b2_after in drafted
     assert (repo / "pkg/mod.py").read_bytes() == original_bytes
 
-    diff_text = (out_dir / "pkg/mod.py.diff").read_text(encoding="utf-8")
+    diff_text = (out_dir / "views" / "pkg/mod.py.diff").read_text(encoding="utf-8")
     expected = f"--- pkg:mod.py@b1 (pending human review)\n{question}\n" + "".join(
         unified(b2_base, b2_after, "pkg:mod.py@b2")
     )
@@ -625,14 +637,16 @@ def test_copy_proof_with_only_human_query_succeeds_and_writes_pending_diff(
     )
     assert code == 0, out
     assert out_dir.is_dir()
-    assert not (out_dir / "pkg/mod.py").exists()
+    assert not (out_dir / "pages" / "pkg/mod.py").exists()
     assert (repo / "pkg/mod.py").read_bytes() == original_bytes
-    assert (out_dir / "pkg/mod.py.diff").read_text(encoding="utf-8") == (
+    assert (out_dir / "views" / "pkg/mod.py.diff").read_text(encoding="utf-8") == (
         f"--- pkg:mod.py@b1 (pending human review)\n{question}\n"
     )
 
 
-def test_downstream_tools_ignore_diff_and_diff3_files(tmp_path, monkeypatch, capsys):
+def test_downstream_tools_use_partitioned_pages_and_lost_refuses_bundle_root(
+    tmp_path, monkeypatch, capsys
+):
     repo, binder, _doc_base, b1_base, _b2_base = _two_comment_repo(tmp_path)
     git_in(repo, "init", "-q")
     git_in(repo, "config", "core.autocrlf", "false")
@@ -667,14 +681,22 @@ def test_downstream_tools_ignore_diff_and_diff3_files(tmp_path, monkeypatch, cap
         str(out_dir),
     )
     assert code == 0, out
-    assert (out_dir / "pkg/mod.py.diff").is_file()
-    assert (out_dir / "pkg/mod.py.diff3").is_file()
+    assert (out_dir / "pages" / "pkg/mod.py").is_file()
+    assert (out_dir / "views" / "pkg/mod.py.diff").is_file()
+    assert (out_dir / "views" / "pkg/mod.py.diff3").is_file()
+    assert (out_dir / "imprimatur.json").is_file()
 
-    missing = lost.lost_sentences(repo, [out_dir])
-    assert missing is not None
+    with pytest.raises(lost.UnreadableOverlay) as exc_info:
+        lost.lost_sentences(repo, [out_dir])
+    assert any("imprimatur.json" in r for r in exc_info.value.reasons)
+    assert any("views/pkg/mod.py.diff" in r for r in exc_info.value.reasons)
+
+    missing = lost.lost_sentences(repo, [out_dir / "pages"])
     assert all(not rel.endswith((".diff", ".diff3")) for rel, _ in missing)
 
-    proved = prove_unchanged.run(repo, out_dir, [repo / "pkg/mod.py"], approved={})
+    proved = prove_unchanged.run(
+        repo, out_dir / "pages", [repo / "pkg/mod.py"], approved={}
+    )
     assert proved.failures == 0, proved.messages
     assert any("PROVEN" in msg for msg in proved.messages)
 

@@ -98,7 +98,13 @@ def validate_revise_out(raw_out: Path, repo: Path) -> tuple[Path | None, str]:
     return out, ""
 
 
-def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
+def pull(
+    docket: Docket,
+    repo: Path,
+    into: Path,
+    *,
+    manuscript_root: Path | None = None,
+) -> Pulled:
     """The docket's pages, with its corrections set -- or nothing at all.
 
     Args:
@@ -113,6 +119,8 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
             too, and `undraftable` then refuses the whole run before any page
             is read. Call `validate_revise_out(out, repo)` before getting here;
             `pull` as a flow does not, so the caller owns this.
+        manuscript_root: optional original checkout root whose bytes are
+            checked against `schedule.sha` when `repo` holds a stage worktree.
 
     Returns:
         `Pulled(into, set_by, [], documented)` when every page in the docket
@@ -148,7 +156,9 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
         # repo it drafts from, so scratch must be disjoint from `repo`; a fresh,
         # randomly named directory is disjoint from `into`.
         scratch = Path(tempfile.mkdtemp(prefix="revise-scratch-", dir=into.parent))
-        drafted, refusals = proof_setter.run(docket, repo, scratch)
+        drafted, refusals = proof_setter.run(
+            docket, repo, scratch, manuscript_root=manuscript_root
+        )
         if refusals:
             # !! One rule, carried up a level. `proof_setter.run` already
             # discarded every draft it wrote on this refusal; what is left

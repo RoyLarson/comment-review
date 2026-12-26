@@ -38,7 +38,7 @@ class Refused(NamedTuple):
 
 def refusal_line(role: str, where: str, reason: str) -> str:
     """Render one refusal using the location label supplied by its caller."""
-    return f"{role} {where}: {reason}"
+    return f"{role} {where}: {reason}" if role else f"{where}: {reason}"
 
 
 class AsksTheHuman(NamedTuple):
