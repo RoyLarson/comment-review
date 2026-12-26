@@ -39,11 +39,6 @@ AGENT_FACING = (
 #: Commands present in `COMMANDS` before agent prose adopts them.
 DEV_ONLY: frozenset[str] = frozenset({"freeform"})
 
-#: Retired flags still named in `src/plugin/` pending the `agents` update.
-PENDING_AGENTS_FLAGS: frozenset[tuple[str, str]] = frozenset(
-    {("human", "--recast-prose"), ("human", "--reason")}
-)
-
 #: `comment-review.py <name>` or `python <script> <name>` (quoted or unquoted;
 #: `<script>` stands for `<skill>/scripts/comment-review.py` in `compact.md`) --
 #: the name is the first token after the script, never a flag (starts with `-`).
@@ -70,6 +65,63 @@ INLINE_INVOCATION = re.compile(r"`([a-z_]+)\s+([^`\n]*(?:\n(?!\n)[^`\n]*)?)`")
 INLINE_FLAG = re.compile(r"--[a-z]")
 
 
+@functools.cache
+def _file_invocations(
+    path,
+) -> tuple[tuple[str, str | None, tuple[str, ...], str, int], ...]:
+    """Cached invocation scan for a single Markdown file."""
+    from comment_review.__main__ import COMMANDS
+
+    raw = path.read_text(encoding="utf-8")
+    lines = raw.splitlines()
+    file_found: list[tuple[str, str | None, tuple[str, ...], str, int]] = []
+    i = 0
+    while i < len(lines):
+        match = INVOCATION.search(lines[i])
+        if not match:
+            i += 1
+            continue
+        name = match.group(1)
+        start = i
+        text = lines[i][match.end() :]
+        while lines[i].rstrip().endswith("\\") and i + 1 < len(lines):
+            i += 1
+            text += " " + lines[i]
+        word = WORD.match(text.replace("\\", " "))
+        file_found.append(
+            (
+                name,
+                word.group(1) if word else None,
+                tuple(FLAG.findall(text)),
+                path.name,
+                start + 1,
+            )
+        )
+        i += 1
+
+    unfenced = FENCED_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), raw)
+    for match in INLINE_INVOCATION.finditer(unfenced):
+        if INVOCATION.search(match.group(0)):
+            continue
+        name, tail = match.group(1), match.group(2)
+        if name not in COMMANDS or not INLINE_FLAG.search(tail):
+            continue
+        word = WORD.match(tail.replace("\\", " "))
+        line_no = unfenced[: match.start()].count("\n") + 1
+        file_found.append(
+            (
+                name,
+                word.group(1) if word else None,
+                tuple(FLAG.findall(tail)),
+                path.name,
+                line_no,
+            )
+        )
+
+    file_found.sort(key=lambda item: item[4])
+    return tuple(file_found)
+
+
 def _invocations(
     paths=AGENT_FACING,
 ) -> list[tuple[str, str | None, list[str], str, int]]:
@@ -82,58 +134,10 @@ def _invocations(
     `  --out DIR` -- is not missed. Also scans unfenced inline backtick spans
     `` `<cmd> ... --<flag>...` `` whose command is in `COMMANDS`.
     """
-    from comment_review.__main__ import COMMANDS
-
     found: list[tuple[str, str | None, list[str], str, int]] = []
     for path in paths:
-        raw = path.read_text(encoding="utf-8")
-        lines = raw.splitlines()
-        file_found: list[tuple[str, str | None, list[str], str, int]] = []
-        i = 0
-        while i < len(lines):
-            match = INVOCATION.search(lines[i])
-            if not match:
-                i += 1
-                continue
-            name = match.group(1)
-            start = i
-            text = lines[i][match.end() :]
-            while lines[i].rstrip().endswith("\\") and i + 1 < len(lines):
-                i += 1
-                text += " " + lines[i]
-            word = WORD.match(text.replace("\\", " "))
-            file_found.append(
-                (
-                    name,
-                    word.group(1) if word else None,
-                    FLAG.findall(text),
-                    path.name,
-                    start + 1,
-                )
-            )
-            i += 1
-
-        unfenced = FENCED_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), raw)
-        for match in INLINE_INVOCATION.finditer(unfenced):
-            if INVOCATION.search(match.group(0)):
-                continue
-            name, tail = match.group(1), match.group(2)
-            if name not in COMMANDS or not INLINE_FLAG.search(tail):
-                continue
-            word = WORD.match(tail.replace("\\", " "))
-            line_no = unfenced[: match.start()].count("\n") + 1
-            file_found.append(
-                (
-                    name,
-                    word.group(1) if word else None,
-                    FLAG.findall(tail),
-                    path.name,
-                    line_no,
-                )
-            )
-
-        file_found.sort(key=lambda item: item[4])
-        found.extend(file_found)
+        for name, word, flags, filename, line_no in _file_invocations(path):
+            found.append((name, word, list(flags), filename, line_no))
     return found
 
 
@@ -219,20 +223,8 @@ def test_every_command_named_in_agent_facing_prose_exists():
 
 
 def test_every_flag_named_beside_it_is_accepted_by_that_command():
-    bad = [
-        item
-        for item in _unaccepted(_invocations())
-        if (item[1], item[0]) not in PENDING_AGENTS_FLAGS
-    ]
+    bad = _unaccepted(_invocations())
     assert not bad, f"flag not accepted by its command's own parser: {bad}"
-
-
-def test_pending_agents_flags_name_real_unmigrated_invocations():
-    """Every `PENDING_AGENTS_FLAGS` entry still occurs in `AGENT_FACING`."""
-    unaccepted = {(cmd, flag) for flag, cmd, _, _ in _unaccepted(_invocations())}
-    assert PENDING_AGENTS_FLAGS <= unaccepted, (
-        f"stale PENDING_AGENTS_FLAGS: {sorted(PENDING_AGENTS_FLAGS - unaccepted)}"
-    )
 
 
 def test_a_flag_on_the_wrong_subcommand_is_refused():
@@ -306,6 +298,58 @@ def test_a_proof_without_the_jacket_is_refused(tmp_path):
     assert proof_without_the_jacket([prose]) == [
         (["--proof", "--repo", "--out"], "SKILL.md", 1),
         (["--copy", "--repo", "--out"], "SKILL.md", 2),
+    ]
+
+
+#: Commands reserved for editorial roles, the condenser, or the copy chief --
+#: never invoked by the managing editor (`SKILL.md`).
+TASK_AGENT_FORBIDDEN: frozenset[str] = frozenset(
+    {"mark", "diff_mark", "disposition", "freeform"}
+)
+
+
+def task_agent_forbidden_invocations(
+    paths=TASK_AGENT_FILES,
+) -> list[tuple[str, list[str], str, int]]:
+    """Every invocation in `paths` naming a role- or chief-only command.
+
+    Returns `(command name, flags, filename, 1-based line)` for each match in
+    `TASK_AGENT_FORBIDDEN`.
+    """
+    return [
+        (name, flags, path, line)
+        for name, _word, flags, path, line in _invocations(paths)
+        if name in TASK_AGENT_FORBIDDEN
+    ]
+
+
+def test_the_task_agent_invokes_no_editorial_role_or_chief_commands():
+    bad = task_agent_forbidden_invocations()
+    assert bad == [], f"task-agent SKILL.md invokes forbidden command(s): {bad}"
+
+
+def test_an_editorial_command_in_skill_md_is_refused(tmp_path):
+    """Every role- or chief-only command is caught in full and inline forms."""
+    prose = tmp_path / "SKILL.md"
+    prose.write_text(
+        "comment-review.py disposition --proof P.json --out C.json\n"
+        "comment-review.py mark --edit-copy C.json --withdraw\n"
+        "comment-review.py diff_mark --answers A.json\n"
+        "comment-review.py freeform decide --sheet S.json\n"
+        "Send back `mark --edit-copy C --withdraw` and `disposition --out C`.\n"
+        "Also forbid `diff_mark --answers A` and `freeform decide --out D`.\n"
+        "Allow `collate --jacket J --stage 4a`.\n",
+        encoding="utf-8",
+    )
+    assert task_agent_forbidden_invocations([prose]) == [
+        ("disposition", ["--proof", "--out"], "SKILL.md", 1),
+        ("mark", ["--edit-copy", "--withdraw"], "SKILL.md", 2),
+        ("diff_mark", ["--answers"], "SKILL.md", 3),
+        ("freeform", ["--sheet"], "SKILL.md", 4),
+        ("mark", ["--edit-copy", "--withdraw"], "SKILL.md", 5),
+        ("disposition", ["--out"], "SKILL.md", 5),
+        ("diff_mark", ["--answers"], "SKILL.md", 6),
+        ("freeform", ["--out"], "SKILL.md", 6),
     ]
 
 

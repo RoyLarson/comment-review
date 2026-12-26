@@ -242,8 +242,9 @@ class TestVocabularyGates(unittest.TestCase):
     def test_check_vocabulary_derives_freeform_for_its_five_roles(self):
         """`check_vocabulary.text_for` includes `freeform.md` for its 5 roles only."""
         freeform_text = (cv.REFERENCES / "freeform.md").read_text(encoding="utf-8")
+        brief_text = (cv.REFERENCES / "reviewer-brief.md").read_text(encoding="utf-8")
         for role in (
-            "task-agent",
+            "copy-chief",
             "ownership-context",
             "block-context",
             "function-context",
@@ -253,7 +254,9 @@ class TestVocabularyGates(unittest.TestCase):
             self.assertIsNotNone(role_text)
             assert role_text is not None
             self.assertIn(freeform_text, role_text, role)
-        for role in ("compact", "review"):
+            if role == "copy-chief":
+                self.assertNotIn(brief_text, role_text)
+        for role in ("task-agent", "compact", "review"):
             role_text = cv.text_for(role)
             self.assertIsNotNone(role_text)
             assert role_text is not None

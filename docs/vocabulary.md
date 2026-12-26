@@ -98,7 +98,7 @@ system has a different problem with each.
 | --- | --- | --- |
 | **collating** | transferring every hand's marks onto ONE proof. Where two marks conflict, both go down and the conflict is left visible. It decides nothing | ruled 2026-08-23 (`decision-log.md Vocabulary: #11`), and built 2026-09-18 as `flows.places.places_of` with the fold over the places it builds. The 2026-08-23 row said `collator.py` and *"still to be built"*; `desk/collator.py` keeps the source-verification half alone, and its name is the open half of that ruling |
 | **master proof** | the single copy every mark has been collated onto, and the one the house then works from | **`master_proof`**, defined in `vocabulary.toml` and ruled 2026-08-29 (`decision-log.md Vocabulary: #28`). It is what `verdicts.py` printed before that module left for `prototype/` |
-| **editor** | who reads the master proof and decides what stands | **the COPY CHIEF**, defined in `vocabulary.toml` and ruled 2026-08-23 (`Vocabulary: #41`). Executed by the task agent until the `agents` lane adds `src/plugin/agents/comment-review-copy-chief.md` |
+| **editor** | who reads the master proof and decides what stands | **the copy chief**, defined in `vocabulary.toml` and ruled 2026-08-23 (`Vocabulary: #41`). Runs as the dedicated subagent `src/plugin/agents/comment-review-copy-chief.md` |
 
 ! **THE THREE ARE NOT ONE JOB, WHICH IS WHY ONE WORD WOULD NOT FIT.** Collating is mechanical and
 answerable by a program; ruling is not. `verdicts.py` checks citations, reports contradictions and
@@ -151,12 +151,12 @@ chief rules over the copy editors' marks -- one level above the four hands, whic
 relation here -- so it names the job without landing a syllable from `editorial role`.
 
 !! **AND THE RULING CARRIES A SHAPE, NOT ONLY A WORD.** Under `decision-log.md Vocabulary: #41`
-and `Process: #447`, `copy-chief` becomes its own dispatched subagent
+and `Process: #447`, `copy-chief` runs as its own dispatched subagent
 (`src/plugin/agents/comment-review-copy-chief.md`), leaving `task-agent` to route paperwork
-without altering editorial results. `copy chief` is already defined in
-`src/comment_review/references/vocabulary.toml` (for `task-agent` and the four editorial roles);
-the `[roles]."copy-chief"` row lands in the `agents` lane together with that agent file so
-`check_vocabulary.py`'s `NO AGENT FILE` check stays green.
+without altering editorial results. `copy chief` is defined in
+`src/comment_review/references/vocabulary.toml` (for `copy-chief`, `task-agent`, and the four
+editorial roles), and `[roles]."copy-chief"` carries the terms its agent file and
+`references/freeform.md` use.
 
 ! **Stage 6 actor (`6=compact`):** `src/comment_review/desk/stages.py:129-135` defines
 `COMPACT` (`"compact"`), `StageActor = Role | Literal["compact"]`, and
@@ -200,7 +200,7 @@ the rest of that plan gave the middle the ones under them. Only `to come` is in 
   `contested`, `refused`, `to-come`. `desk.proof.state.State`.
 - **to come** -- an end of a move whose placement is undecided, the trade's TK: it holds no
   text, asks no role anything and takes no ruling, and is read as any place once the placement
-  is decided. Not carried forward -- the move is. In `vocabulary.toml` for the task agent, who
+  is decided. Not carried forward -- the move is. In `vocabulary.toml` for `copy-chief`, who
   rules the placement. `decision-log.md Process: #201`.
 - **`side`** -- the one text a role proposes at a place, whatever number of marks it filed there.
   `place.sides` is role -> that text; it is what a batch slot carries and what a `taken_in` names.

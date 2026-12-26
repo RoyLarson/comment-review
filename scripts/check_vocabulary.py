@@ -147,12 +147,11 @@ EVERY_AGENT = "all"
 # The one role with no agent file.
 TASK_AGENT = "task-agent"
 
-# The task agent runs from SKILL.md, rules on freeform findings from `freeform.md`
-# at stage 5, and loads `write.md` at stage 7b; every other reference it names is
-# handed to another agent, so its text is those three.
+# The task agent runs from SKILL.md and loads `write.md` at stage 7b; every other
+# reference it names is handed to another agent (including `freeform.md`, handed
+# to reviewers and the copy chief), so its text is those two.
 TASK_AGENT_READS = (
     REFERENCES.parent / "SKILL.md",
-    REFERENCES / "freeform.md",
     REFERENCES / "write.md",
 )
 
