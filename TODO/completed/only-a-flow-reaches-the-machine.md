@@ -1,8 +1,8 @@
 # Route every machine read and write through a flow
 
 ```
-Status:   open
-Progress: 8 of 12 tasks closed
+Status:   closed
+Progress: 12 of 12 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-09-03 (systems)
@@ -60,14 +60,15 @@ for leaves of their own.
 - [x] T1 | compositor.approve deleted | 6a9322ea | Delete
       results.compositor.approve, which has no caller and writes the real file
         > 2026-11-23 comment-review 2026-11-23: approve() has no caller in src or tests
-- [ ] T2 | Move the write in results.compositor.draft out to the flow that calls
-      it
+- [x] T2 | Deleted compositor.draft; flows/proof_setter writes set_page output via write_raw | 70773901 | Move
+      the write in results.compositor.draft out to the flow that calls it
         > 2026-12-25 2026-12-25 broken review P23: compositor.draft write_raw
 - [x] T3 | lossless and identity take strings; read_source left the compositor | 9ae8fd94 | Move
       read_source out of results.compositor lossless and the identity check
 - [x] T4 | results/prove_unchanged holds only dominant_ending | d8946e97 | Move
       read_raw out of results.prove_unchanged
-- [ ] T5 | Move the cited-source read out of desk.collator into the flow
+- [x] T5 | Moved cited-source reads to flows.source.line_reader injected as LineReader | 70773901 | Move
+      the cited-source read out of desk.collator into the flow
         > 2026-12-25 2026-12-25 broken review P23: collator cited-source read
 - [x] T6 | Ruled: only flows import machine; recorded as Process #207 | 2150eafe | Decide
       whether commands may reach the machine, or only flows
@@ -75,8 +76,9 @@ for leaves of their own.
 - [x] T7 | Three pure helpers relocated with imports and boundary checks | 0fa50229d32ab835ed324e6d9b9d2949185211aa | Move
       differences, constants and exceptions out of machine into top-level leaves
       (Process 207); machine keeps repo and json_object
-- [ ] T8 | Route every command's machine import through a flow (Process 207);
-      grep finds no commands module importing machine
+- [x] T8 | Verified zero commands modules import machine and enforced in test_areas.py | 70773901 | Route
+      every command's machine import through a flow (Process 207); grep finds no
+      commands module importing machine
         > 2026-11-23 comment-review 2026-11-23: commands/mark.py imports read_raw
 - [x] T9 | concordance imports no machine; the gather flow walks and reads | 034a5fec | Move
       concordance's machine reads, walk_files and git, into the flow that calls
@@ -85,7 +87,8 @@ for leaves of their own.
       the git call out of results.prove_unchanged into the flow; grep finds no
       results import of machine.repo
         > 2026-11-04 Process #104 removes the git call; see lexical-code-identity T16
-- [ ] T11 | Make tests/test_areas.py refuse a `machine` import outside `flows/`
+- [x] T11 | Enforced full 8-area ALLOWED matrix and pure-area I/O ban in test_areas.py | 70773901 | Make
+      tests/test_areas.py refuse a `machine` import outside `flows/`
         > 2026-11-22 Check: results/compositor.py's machine import fails the area test
         > 2026-12-25 2026-12-25 broken review P23: area gate machine rule
 - [x] T12 | Ruled: flow-helpers-placement settles where they go | 0ae9cbb99461eeae2b3f7e5b5932918a6269e958 | Decide

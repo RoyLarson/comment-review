@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 14 tasks closed
+Progress: 3 of 14 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -64,7 +64,8 @@ gaps:
       unreachable UNPROVABLE branches in prove_unchanged flows
         > 2026-12-25 Check: addressing.md plus prove_unchanged match reader outcomes
         > 2026-12-25 2026-12-25 broken review isolated N17 pair
-- [ ] T13 | Update reading/addresser.py docstring for prove_unchanged
+- [x] T13 | Updated reading/addresser.py docstring for prove_unchanged outcomes | 70773901 | Update
+      reading/addresser.py docstring for prove_unchanged
         > 2026-12-25 Check: addresser.py lists PROVEN, UNCHECKED, FAIL outcomes (N17)
 - [x] T14 | Scoped reader-backed lost survival to paragraph cues and transitive moves | 17d364ed | Scope
       lost sentence survival to mark plus move destination cues

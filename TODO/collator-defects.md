@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 46 of 59 tasks closed
+Progress: 47 of 59 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, from the blind rewrite of collator.py -- the prose was
@@ -259,8 +259,9 @@ Four defects in collator.py, found by reading only the code.
 - [ ] T47 | Add WITHIN, Cache, cite_at, cited_problems to desk/collator.py's
       member roll
         > 2026-11-22 Check: the roll names every public name collator.py defines
-- [ ] T48 | Delete the last KNOWN crossing, results/compositor.py ->
-      binder.page, from the area gate
+- [x] T48 | Replaced binder.page.Page import in compositor.py with CompositorPage Protocol | 70773901 | Delete
+      the last KNOWN crossing, results/compositor.py -> binder.page, from the
+      area gate
         > 2026-11-22 Check: KNOWN is empty; the area gate still fails a crossing
         > 2026-12-25 2026-12-25 broken review P23: compositor Page Protocol
 - [ ] T49 | Correct 'those three' in desk/collator.py's member roll to the two

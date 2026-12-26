@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 14 of 24 tasks closed
+Progress: 17 of 24 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-21 (the /code-review xhigh of 2026-08-21, focused on the file-to-
@@ -122,9 +122,12 @@ and the brief is a reviewer's only spec for the shape this branch changed.
 - [x] T21 | Updated proof_setter.py comment for explicit agent tools: list | 65c74378 | Update
       proof_setter.py:400-402 comment claiming no agent declares tools:
         > 2026-12-24 Check: proof_setter.py:400-402 reflects explicit tools: frontmatter
-- [ ] T22 | Correct DiffMark label in flows/proof_views.py docstring
+- [x] T22 | Updated flows/proof_views.py docstring to name unified diff views | 70773901 | Correct
+      DiffMark label in flows/proof_views.py docstring
         > 2026-12-25 Check: proof_views.py docstring names unified diff views (D9, N13)
-- [ ] T23 | Document keep_movers pass in docs/the-turn.md
+- [x] T23 | Documented all nine decide passes including keep_movers in docs/the-turn.md | 70773901 | Document
+      keep_movers pass in docs/the-turn.md
         > 2026-12-25 Check: docs/the-turn.md lists all nine passes in decide (W12, N15)
-- [ ] T24 | Update docs/the-turn.md Stage 5 closing contract for ChiefCopy
+- [x] T24 | Updated docs/the-turn.md for ChiefCopy closing contract and set_proof bundles | 70773901 | Update
+      docs/the-turn.md Stage 5 closing contract for ChiefCopy
         > 2026-12-25 Check: docs/the-turn.md matches stage close --chief contract (P24)

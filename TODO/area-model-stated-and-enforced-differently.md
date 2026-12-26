@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 6 tasks closed
+Progress: 2 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-23 (broken review, 2026-11-23)
@@ -37,7 +37,8 @@ another [A-F2, A-F4, A-F6, A-F7, I-F9; V25]
 
 ## Tasks
 
-- [ ] T1 | Make the area gate enforce the area table docs/conventions.md states
+- [x] T1 | Enforced full design.md 8-area ALLOWED matrix with KNOWN = set() in test_areas.py | 70773901 | Make
+      the area gate enforce the area table docs/conventions.md states
         > 2026-11-23 Symptom: commands-reach-past-flows.md T2
         > 2026-11-23 Symptom: only-a-flow-reaches-the-machine.md T11
         > 2026-12-25 2026-12-25 broken review P23: upward area imports
