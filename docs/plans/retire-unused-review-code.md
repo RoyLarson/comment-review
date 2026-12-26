@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 1 of 1 TODO tasks closed
-Plan-tasks: 2 of 2 plan tasks closed
+P-steps:  2 of 2 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-21 (rebuilt-middle-final-review.md)
@@ -20,7 +20,7 @@ Remove verified dead functions, event fields and the no-op anchor-line flag
 - [x] T32 | Delete what nothing reads: AnswerRow.question, three event fields,
       desk/proof.py, diff3, tally, mark --anchor-line (E2)
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Removed tally and unused payloads. Proof and rollback behavior verified. | 1bd897f077a06dc469bfec75390cca32317a8553 | Remove
       unused functions and event fields

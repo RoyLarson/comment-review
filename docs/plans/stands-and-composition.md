@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 2 of 2 TODO tasks closed
-Plan-tasks: 2 of 2 plan tasks closed
+P-steps:  2 of 2 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-21 (rebuilt-middle-final-review.md)
@@ -23,7 +23,7 @@ answers conflict
 - [x] T24 | Decide whether a reader that answered clean becomes a side and is
       then asked an escalation (B6)
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | State definition and architecture documentation agree. | 61faae9e1b4e4a934dad63ecf4ac3219a1521cf2 | Define
       the stands state once

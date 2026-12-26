@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 23 of 23 TODO tasks closed
-Plan-tasks: 26 of 26 plan tasks closed
+P-steps:  26 of 26 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-11 (founded by move-t from 2026-10-11-lexical-readers)
@@ -413,7 +413,7 @@ because this machinery exists.
 - [x] T4 | Describe page coverage in current terms; verify the edited docstring
       contains no dated deletion history
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Immutable definition validation passes 62 tests and independent review | 72ed0aa4 | Define
       immutable language definitions; verify required fields, explicit empties,

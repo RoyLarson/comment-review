@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 46 of 46 TODO tasks closed
-Plan-tasks: 24 of 24 plan tasks closed
+P-steps:  24 of 24 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-25 (founded by move-t from 2026-10-11-lexical-readers)
@@ -79,7 +79,7 @@ per step; each step lands its failing test first.
 
 - [x] T7 | Prove a lexical file that has no line of code
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | One derivation (comment_form, #227); reviewed clean | d8a5666a | Derive
       Paragraph.text in Paragraph for every reader

@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 17 of 17 TODO tasks closed
-Plan-tasks: 14 of 14 plan tasks closed
+P-steps:  14 of 14 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-11 (founded by move-t from 2026-10-11-lexical-readers)
@@ -286,7 +286,7 @@ runtime implementation is included in the plan-authoring commit.
 - [x] T57 | Report physical identity mismatch lines; verify Unicode separators
       inside text do not shift line numbers
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Immutable diagnostics and empty-success distinction verified | 42752127 | Define
       immutable diagnostics and failed-read outcomes; verify stages, codes,

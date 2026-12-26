@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 9 of 9 TODO tasks closed
-Plan-tasks: 1 of 1 plan tasks closed
+P-steps:  1 of 1 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-21 (rebuilt-middle-final-review.md)
@@ -37,7 +37,7 @@ final-review items
 - [x] T38 | Delete the-turn.md's 'a run cannot spin'; no code holds a cap, so
       nothing can check it (G4)
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Corrected confirmed issues and ran 110 focused tests. T36 source list still outstanding. | 6a9c61768401adaa12c31066fbc882e570a49e9e | Correct
       the confirmed documentation and advisory reporting findings

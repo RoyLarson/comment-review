@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 6 of 6 TODO tasks closed
-Plan-tasks: 13 of 13 plan tasks closed
+P-steps:  13 of 13 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-22 (founded by move-t from 2026-10-11-lexical-readers)
@@ -47,7 +47,7 @@ reader.
       does, or add a `.rs` fixture that does. Verify: it reproduces
       `matter-misses-two-languages`.
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Rust definition, validator, binding installed; row removed; review clean | 3f1a4817 | Install
       the Rust definition file, its validator and the rust-lexical binding

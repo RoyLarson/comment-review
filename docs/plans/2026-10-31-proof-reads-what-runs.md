@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 9 of 9 TODO tasks closed
-Plan-tasks: 9 of 9 plan tasks closed
+P-steps:  9 of 9 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-31 (code-review max, 2026-10-31)
@@ -46,7 +46,7 @@ A comment edit that changes what the language runs never reports PROVEN
 
 - [x] T5 | Refuse a comment inside JSX text in the stripped proof
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Lone CR refused at source_of, revision_source_of and _without_comments; tests fail first then pass | d506ea66c3357750b4bcf27375d4716a7d32abca | Refuse
       a lone CR at every read

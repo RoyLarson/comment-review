@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 1 of 1 TODO tasks closed
-Plan-tasks: 2 of 2 plan tasks closed
+P-steps:  2 of 2 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-21 (rebuilt-middle-final-review.md)
@@ -21,7 +21,7 @@ collate
 - [x] T16 | Move the ten rules held in flows and commands into desk, and hold
       check's pre-fold list equal to the bus's (D6)
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Check pauses for pending matter approval and passes when the matching answer is supplied. | 62e54ef4efc7993d11c2b542835efbcc4a034c8a | Report
       pending file matter approvals in check

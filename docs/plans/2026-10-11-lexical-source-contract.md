@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 3 of 3 TODO tasks closed
-Plan-tasks: 14 of 14 plan tasks closed
+P-steps:  14 of 14 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-11 (founded by move-t from 2026-10-11-lexical-readers)
@@ -118,7 +118,7 @@ development history.
 - [x] T4 | Reject non-string SourceStructure text; verify lists, bytes and None
       raise ValueError before caching
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Span and position records pass 35 tests and independent review | 937ba33b | Define
       SourceSpan and SourcePosition; test half-open slicing, empty spans,

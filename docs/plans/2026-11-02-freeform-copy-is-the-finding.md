@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 3 of 3 TODO tasks closed
-Plan-tasks: 0 of 0 plan tasks closed
+P-steps:  0 of 0 P steps closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-11-02 (decision-log #266, #270)
@@ -25,6 +25,6 @@ and no agent is dispatched to set it
 - [x] T13 | Fix current and at for an add and a string line
       (reviewer-brief.md:386-392; freeform.md:24,27)
 
-## Plan Tasks
+## P Steps
 
 

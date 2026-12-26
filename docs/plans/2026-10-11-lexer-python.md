@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 36 of 36 TODO tasks closed
-Plan-tasks: 53 of 53 plan tasks closed
+P-steps:  53 of 53 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-11 (founded by move-t from 2026-10-11-lexical-readers)
@@ -511,7 +511,7 @@ complete merely because this plan or its interfaces are approved.
 
 - [x] T48 | Remove the Python `Language` row from `LANGUAGES`
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Python definition validates; 216 tests and focused static checks pass; review approved | f23a9e18 | Install
       Python-owned grammar metadata; verify task 1 evidence with its RED/GREEN

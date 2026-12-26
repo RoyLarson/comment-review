@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 2 of 2 TODO tasks closed
-Plan-tasks: 2 of 2 plan tasks closed
+P-steps:  2 of 2 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-21 (rebuilt-middle-final-review.md)
@@ -23,7 +23,7 @@ output
 - [x] T30 | Decide what the chief's copy is on a turn; it is built every turn
       and never saved (C6)
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Fold and bus no longer synthesize chief marks. Full suite passed. | 4d43e9fef2460f704c2084d2a189a100eef7b115 | Remove
       chief-copy synthesis from the fold and bus

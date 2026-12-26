@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 8 of 8 TODO tasks closed
-Plan-tasks: 0 of 0 plan tasks closed
+P-steps:  0 of 0 P steps closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-24 (multi-harness-instructions.md)
@@ -27,6 +27,6 @@ cut-a-release discoverable in .agents/skills
 - [x] T7 | Ignore local .codex state in .gitignore
 - [x] T8 | Add AGENTS.md, GEMINI.md to the repo-wide row in docs/lanes.md
 
-## Plan Tasks
+## P Steps
 
 

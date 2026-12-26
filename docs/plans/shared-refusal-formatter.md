@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 1 of 1 TODO tasks closed
-Plan-tasks: 1 of 1 plan tasks closed
+P-steps:  1 of 1 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-21 (rebuilt-middle-final-review.md)
@@ -21,7 +21,7 @@ wording and context labels
 - [x] T29 | Make one renderer for a refusal line; it is spelled at seven sites
       (C5)
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | The CLI reporter, check and proof transcription use one formatter. | cd7e51498f42f8aeafd4f27448883de92963d653 | Move
       refusal line formatting into the shared report module

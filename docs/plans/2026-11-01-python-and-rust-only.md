@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 4 of 4 TODO tasks closed
-Plan-tasks: 9 of 9 plan tasks closed
+P-steps:  9 of 9 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-01 (decision-log #259, #260)
@@ -26,7 +26,7 @@ are freeform and answer UNCHECKED
 - [x] T42 | Move `NAMED_DEFS` into `concordance`
 - [x] T44 | Move the comment-form readers out of `lexer.py` to the desk
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Each general test has a Rust or Python case beside its lexical one; uv run pytest -q gave 6823 passed, 1 skipped, and the uninstall probe left only die-listed functions with no surviving id | e18de103c58dc8277c1099588a1ebd2e256ba16c | Port
       the tests that lean on a lexical language

@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 9 of 9 TODO tasks closed
-Plan-tasks: 0 of 0 plan tasks closed
+P-steps:  0 of 0 P steps closed
 Owner:    unassigned
 Requires-Roy: false
 Raised:   2026-12-23 (instructions-load-by-scope.md)
@@ -28,6 +28,6 @@ tree, the dated record in history.
 - [x] T8 | Split design discipline out of conventions.md into a scoped file
 - [x] T9 | Measure what a fresh session loads at start
 
-## Plan Tasks
+## P Steps
 
 

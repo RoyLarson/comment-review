@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 189 of 189 TODO tasks closed
-Plan-tasks: 61 of 61 plan tasks closed
+P-steps:  61 of 61 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-10-11 (founded by move-t from 0.2.4-the-middle-rebuilt)
@@ -643,7 +643,7 @@ interfaces, inputs and checks, without internal development files or history.
 - [x] T9 | MOVED to 2026-11-04-look-up-address-reads-the-page | Remove HELD and
       ABSENT from the reviewer brief's lookup output
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | Source contract subplan implemented, tested and reviewed; 196 focused tests pass | 1c455282 | Define
       ordered regions and ownership in reading/source.py; verify reconstruction

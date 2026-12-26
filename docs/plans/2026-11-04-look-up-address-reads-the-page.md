@@ -3,7 +3,7 @@
 ```
 Status:   closed
 Progress: 22 of 22 TODO tasks closed
-Plan-tasks: 11 of 11 plan tasks closed
+P-steps:  11 of 11 P steps closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-04 (founded by move-t from 2026-10-11-lexical-readers)
@@ -57,7 +57,7 @@ binder, as rulings #96 and #111 require
 - [x] T14 | Update SKILL.md and the brief to say absent places are filtered out
       of the binder and are looked up with addresser. Verify: both say so
 
-## Plan Tasks
+## P Steps
 
 - [x] P1 | addresser --line reads the page from --repo; suite 5806 passed | c43d6fca | Make
       the lookup read the page from the repo and a path, with no binder

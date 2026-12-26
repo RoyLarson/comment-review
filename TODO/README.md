@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (92)
+### open  (91)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -271,7 +271,6 @@ that changed a published name or rule:
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 0/14 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 2/16 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
-| [chief-copy-post-fold-settlement](chief-copy-post-fold-settlement.md) | backend | -- | 0/12 | Settle Stage 5 outputs in post-fold ChiefCopy over frozen role baselines |
 | [set-proof-bundles-and-manuscript-sha](set-proof-bundles-and-manuscript-sha.md) | backend | -- | 0/7 | Partition set-proof bundles and preserve MANUSCRIPT ROOT page shas |
 | [copy-chief-subagent-and-skill-alignment](copy-chief-subagent-and-skill-alignment.md) | agents | -- | 1/18 | Separate copy-chief subagent and align skill prompts with 0.2.4 CLI |
 
@@ -580,3 +579,4 @@ the reason is inside the file.
 | [second-key-stale-on-drop](completed/second-key-stale-on-drop.md) | 6 superseded |
 | [triggers-has-no-caller](completed/triggers-has-no-caller.md) | 3 finished |
 | [reading-prose-and-wrap-composition](completed/reading-prose-and-wrap-composition.md) | 6 finished |
+| [chief-copy-post-fold-settlement](completed/chief-copy-post-fold-settlement.md) | 12 finished |
