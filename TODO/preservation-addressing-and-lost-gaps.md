@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 14 tasks closed
+Progress: 2 of 14 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -60,10 +60,12 @@ gaps:
         > 2026-12-25 Check: referrers finds from-imports plus type annotations
 - [ ] T11 | Bound path token matches in flows/referrers.py fixed_buckets
         > 2026-12-25 Check: a.py no longer matches extra.py in referrers output
-- [ ] T12 | Retire unreachable UNPROVABLE branches in prove_unchanged flows
+- [x] T12 | Retired unreachable UNPROVABLE branches across reading, flows, addressing.md | 17d364ed | Retire
+      unreachable UNPROVABLE branches in prove_unchanged flows
         > 2026-12-25 Check: addressing.md plus prove_unchanged match reader outcomes
         > 2026-12-25 2026-12-25 broken review isolated N17 pair
 - [ ] T13 | Update reading/addresser.py docstring for prove_unchanged
         > 2026-12-25 Check: addresser.py lists PROVEN, UNCHECKED, FAIL outcomes (N17)
-- [ ] T14 | Scope lost sentence survival to mark plus move destination cues
+- [x] T14 | Scoped reader-backed lost survival to paragraph cues and transitive moves | 17d364ed | Scope
+      lost sentence survival to mark plus move destination cues
         > 2026-12-25 Check: lost reads mark plus move cues without git_ls_files (#452)

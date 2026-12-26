@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 28 of 44 tasks closed
+Progress: 34 of 44 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -55,13 +55,17 @@ mismatches:
 - [ ] T5 | Validate freeform findings files with jacket stage digests
         > 2026-12-25 Check: stage commands validate freeform JSON plus jacket hashes
         > 2026-12-25 2026-12-25 broken review P9; Ruling 24 (#455)
-- [ ] T6 | Exclude multi-line TODO continuation lines in reading/paragraph.py
+- [x] T6 | Skipped indented multi-line work-marker continuations in counted_lines | 17d364ed | Exclude
+      multi-line TODO continuation lines in reading/paragraph.py
         > 2026-12-25 Check: paragraph cap count skips multi-line TODO continuations
-- [ ] T7 | Reconcile live-tree SHA refusals with backend.md exit routing
+- [x] T7 | Routed gathered SHA drift to exit 2 stderr naming stage reopen remedy | 17d364ed | Reconcile
+      live-tree SHA refusals with backend.md exit routing
         > 2026-12-25 Check: gathered SHA drift names a stage remedy without blank role
-- [ ] T8 | Return exit 2 on CannotAdmit during stage open
+- [x] T8 | Routed CannotAdmit to UnreadableInput exit 2 stderr across stage flows | 17d364ed | Return
+      exit 2 on CannotAdmit during stage open
         > 2026-12-25 Check: stage open exits 2 when an earlier proof fails admit
-- [ ] T9 | Remove stage worktrees through a stage CLI cleanup command
+- [x] T9 | Removed root<stage> on stage close and added stage cleanup --jacket | 17d364ed | Remove
+      stage worktrees through a stage CLI cleanup command
         > 2026-12-25 Check: stage CLI removes root<stage> worktrees on close
         > 2026-12-25 2026-12-25 broken review P12: root<stage> CLI teardown
 - [x] T10 | Implemented typed three-table HumanLedger without question string sniffing | d850652f | Encode
@@ -125,9 +129,11 @@ mismatches:
 - [-] T29 | Reissued as T43 without ruling-triggering keyword | 19c952ee | Settle
       hold-plus-agree escalations beside bystander `clean` marks
         > 2026-12-25 Check: hold+agree settles; hold+withdraw asks bystander (#445)
-- [ ] T30 | Clear stale turn-shard batch files on batch write
+- [x] T30 | Unlinked stale turn-shard batch files in save_next_batch | 17d364ed | Clear
+      stale turn-shard batch files on batch write
         > 2026-12-25 Check: shrinking shard count removes old batch shards (P15, C10)
-- [ ] T31 | Clear Stage 5 batch, proof, chief outputs on stage reopen
+- [x] T31 | Purged Stage 5 batch, proof, chief, and view artifacts on stage reopen | 17d364ed | Clear
+      Stage 5 batch, proof, chief outputs on stage reopen
         > 2026-12-25 Check: stage reopen removes stale batch, proof, chief files (P15)
 - [ ] T32 | Add CLI writer command for freeform findings JSON
         > 2026-12-25 Check: CLI validates freeform findings with sources key (P9, P33)

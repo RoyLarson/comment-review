@@ -1,8 +1,8 @@
 # Partition set-proof bundles and preserve MANUSCRIPT ROOT page shas
 
 ```
-Status:   open
-Progress: 0 of 7 tasks closed
+Status:   closed
+Progress: 7 of 7 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -38,17 +38,24 @@ in `flows/lost.py` (`Process: #447, #453, #456`).
 
 ## Tasks
 
-- [ ] T1 | Unify gather file admission with stage._scoped_files
+- [x] T1 | Shared admitted_files_in_scope across flows/gather.py and flows/stage.py | 17d364ed | Unify
+      gather file admission with stage._scoped_files
         > 2026-12-25 Check: directory with README.md passes stage open 4a to 4c (P10)
-- [ ] T2 | Carry MANUSCRIPT ROOT page shas without mid-stage sha updates
+- [x] T2 | Carried invariant MANUSCRIPT ROOT page SHAs and per-cue base checks | 17d364ed | Carry
+      MANUSCRIPT ROOT page shas without mid-stage sha updates
         > 2026-12-25 Check: stage drops _check_declined_shas; --only uses base (P10)
-- [ ] T3 | Publish partitioned pages, views, imprimatur in set_proof.py
+- [x] T3 | Published partitioned pages, views, imprimatur bundles in flows/set_proof.py | 17d364ed | Publish
+      partitioned pages, views, imprimatur in set_proof.py
         > 2026-12-25 Check: set proofs write pages/, views/, cumulative cues (P13, C5)
-- [ ] T4 | Unify stage open, close, replay on replay_chain
+- [x] T4 | Unified stage open, close, replay onto replay_chain and views<stage> | 17d364ed | Unify
+      stage open, close, replay on replay_chain
         > 2026-12-25 Check: stage close checks baseline; views<stage> holds diffs (P13)
-- [ ] T5 | Render pre-close proof_<stage> bundles on Stage 5 rounds
+- [x] T5 | Refreshed pre-close proof_<stage> bundles on collate, turn, disposition | 17d364ed | Render
+      pre-close proof_<stage> bundles on Stage 5 rounds
         > 2026-12-25 Check: collate, turn, disposition refresh proof_<stage> (#447)
-- [ ] T6 | Support stage reopen on closed stages with replay invalidation
+- [x] T6 | Unlocked stage reopen on closed stages with reverse-topology teardown | 17d364ed | Support
+      stage reopen on closed stages with replay invalidation
         > 2026-12-25 Check: reopening closed 4a invalidates downstream 4c (#447)
-- [ ] T7 | Refuse non-repository overlay files in flows/lost.py
+- [x] T7 | Refused non-repository overlay files in flows/lost.py on exit 2 stderr | 17d364ed | Refuse
+      non-repository overlay files in flows/lost.py
         > 2026-12-25 Check: stray sidecar file in lost overlays exits nonzero (P13)

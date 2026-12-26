@@ -26,7 +26,7 @@
 | [0.2.4-review-write-boundaries](0.2.4-review-write-boundaries.md) | closed | 4/4 | 4/4 |
 | [0.2.4-rework-the-binder-hands-the-repo](0.2.4-rework-the-binder-hands-the-repo.md) | closed | 6/6 | 5/5 |
 | [0.2.4-settle-gates-vocabulary-and-smoke-systems](0.2.4-settle-gates-vocabulary-and-smoke-systems.md) | in-progress | 0/13 | 3/26 |
-| [0.2.4-settle-merges-bundles-and-contracts-backend](0.2.4-settle-merges-bundles-and-contracts-backend.md) | in-progress | 48/95 | 84/127 |
+| [0.2.4-settle-merges-bundles-and-contracts-backend](0.2.4-settle-merges-bundles-and-contracts-backend.md) | in-progress | 63/95 | 101/127 |
 | [0.2.4-simplify-followups-backend](0.2.4-simplify-followups-backend.md) | closed | 21/21 | 6/6 |
 | [0.2.4-simplify-followups-testing](0.2.4-simplify-followups-testing.md) | closed | 1/1 | 1/1 |
 | [0.2.4-source-contract](0.2.4-source-contract.md) | closed | 1/1 | 16/16 |
