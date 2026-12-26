@@ -3,7 +3,7 @@
 ! THIS MODULE HAS NO CLI OF ITS OWN. Ruled 2026-08-24 -- `decision-log.md
 Process: #12`: *"A module does one job and has no CLI; a flow calls
 modules; a command exposes a flow."* `flows/proof_setter.py` is the flow that
-calls `reset` below, followed by `compositor.draft`; `commands/proof.py` is the
+calls `reset` below, followed by `compositor.set_page`; `commands/proof.py` is the
 console face of that flow, and `galley` is its older name.
 
 The alterations are `{"<address>": "<the replacement text>"}` -- the address the

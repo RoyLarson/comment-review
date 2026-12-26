@@ -18,17 +18,12 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.work.fold import Fold
 from comment_review.docket.docket import (
     Alteration,
-    Docket,
     Schedule,
     canonical_schedule_path,
 )
 from comment_review.flows.places import places_of
-from comment_review.flows.revise import _set_by
 from comment_review.reading.context import ReadingContext
 
-#: One ordinary alteration, for the cases whose subject is a schedule's own
-#: fields rather than what any particular mark transcribes to.
-A_ROW = Alteration(cue="b1", text="# new")
 READING = ReadingContext(language="python", reader="lexical")
 
 #: The two paragraphs the move cases below stand on -- the sentence that
@@ -126,14 +121,6 @@ def test_a_null_sha_reads_as_ABSENT_not_the_word_None(tmp_path):
     proof, why = MasterProof.deserialize("4c", wire)
     assert proof is not None, why
     assert proof.edit_copies[0].sheets[0].sha == ""
-
-
-def test_an_empty_role_maps_set_by_to_empty():
-    page = Schedule(
-        path="m.py", sha="0" * 40, alterations=(A_ROW,), reading=READING, role=""
-    )
-    docket = Docket(schedules=(page,))
-    assert set(_set_by(docket).values()) == {""}
 
 
 def test_a_settled_move_DELETES_its_origin_and_writes_its_destination():

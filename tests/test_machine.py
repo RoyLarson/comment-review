@@ -12,9 +12,9 @@ import pytest
 from conftest import SRC  # noqa: F401  -- conftest puts src on the path
 from helpers import git_in
 
+from comment_review.constants import can_escape
 from comment_review.machine.repo import (
     Source,
-    can_escape,
     git_ls_files,
     read_raw,
     read_source,

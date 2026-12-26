@@ -75,13 +75,6 @@ class Alteration:
 class Schedule:
     """One page's alterations, and the page they are checked against.
 
-    `role` is optional and, when present, one per page: the role of the
-    `edit_copy` this docket was transcribed from. `flows.transcribe.transcribe_copy`
-    writes it, and `flows.revise._set_by` reads it back into `address -> role`,
-    the provenance a reversal pairs against. A role's own copy names that role
-    on every schedule; the copy chief's names `copy-chief`, because the fold set
-    those places.
-
     Attributes:
         path: as the repo sees it -- `pkg/a/util.py`, not flattened. It is
             joined to the checkout and to the draft directory, so it is the one
@@ -91,16 +84,12 @@ class Schedule:
         alterations: one `Alteration` per place, in the order the docket lists
             them.
         reading: the original context that assigned the saved cues.
-        role: the role whose mark decided every alteration here, or "" when
-            the docket carries none. `proof_setter` does not read this --
-            `flows.revise._set_by` does.
     """
 
     path: str
     sha: str
     alterations: tuple[Alteration, ...]
     reading: ReadingContext
-    role: str = ""
 
     @property
     def edits(self) -> dict[str, str | None]:

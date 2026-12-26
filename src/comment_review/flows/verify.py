@@ -33,8 +33,9 @@ from typing import NamedTuple
 
 from comment_review.binder.addresses import handed
 from comment_review.binder.binder import Binder
+from comment_review.constants import can_escape
 from comment_review.desk import report as events
-from comment_review.desk.collator import Cache, CueLookup, Problem, verify_report
+from comment_review.desk.collator import CueLookup, Problem, verify_report
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Touch
@@ -60,8 +61,7 @@ from comment_review.flows.on_the_page import (
 from comment_review.flows.places import bases_and_anchors, places_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
-from comment_review.flows.source import source_of
-from comment_review.machine.repo import can_escape
+from comment_review.flows.source import Cache, line_reader, source_of
 from comment_review.reading.addresser import (
     cue_of,
     is_matter,
@@ -172,13 +172,13 @@ def admit(
         if sha_problems:
             return Admission(table, {}, sha_problems, [], [], [], None)
     lookup = cue_lookup(paths, root, pages, imprints=table)
+    read_lines = line_reader(root, cache)
     for copy in copies:
         problems += [
             *verify_report(
                 copy,
                 _texts_at(copy, paths, root, pages, table),
-                root,
-                cache,
+                read_lines,
                 cue_lookup=lookup,
             ),
             *_resolution_problems(copy, paths, root, pages, table, lookup=lookup),

@@ -1,10 +1,11 @@
 """Comparison views written beside the drafted pages in `proof`'s `--out`.
 
-    save_copy(out, transcription)    `.diff` (DiffMark and pending human queries)
-                                     and `.diff3` (multi-mark compositions)
-    save_docket(out, docket, repo)   `.diff` (DiffMark) for each changed place
+    save_copy(out, transcription)    `.diff` (unified diff and pending human
+                                     queries) and `.diff3` (multi-mark
+                                     compositions)
     save_replay(out, repo, views)    `.diff` (initial base to final text) and
                                      `.diff3` (composed places) across stages
+    save_views(out, transcription)   `save_copy`, removing `out` on `OSError`
 
 Each view is written beside its drafted source page at `<out>/<rel>.diff` and
 `<out>/<rel>.diff3`, after `revise.pull` or stage replay has succeeded, never
@@ -21,7 +22,6 @@ from comment_review.desk.evaluate.passes import proposing
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.chief_copy import ChiefPlace, PlaceOutcome
 from comment_review.desk.proof.place import Place
-from comment_review.docket.docket import Docket
 from comment_review.flows.human import (
     CodeConcernPrompt,
     HumanPrompt,
@@ -32,7 +32,7 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.transcribe import CopyTranscription, cue_order_key
 from comment_review.machine.repo import remove_tree, write_raw
-from comment_review.reading.addresser import address_for, cue_of
+from comment_review.reading.addresser import cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -176,24 +176,6 @@ def save_copy(out: Path, transcription: CopyTranscription) -> None:
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)
 
 
-def save_docket(out: Path, docket: Docket, repo: Path) -> None:
-    """Write `.diff` views for each changed paragraph in `docket`."""
-    for schedule in sorted(docket.schedules, key=lambda s: s.path):
-        page = _load_page(repo, schedule.path, schedule.reading)
-        texts = {
-            cue_of(p.address).cue: p.raw_text for p in page.paragraphs if p.address
-        }
-        entries: list[tuple[str, int, str]] = []
-        for alteration in schedule.alterations:
-            base = texts.get(alteration.cue, "")
-            after = alteration.text or ""
-            if base != after:
-                address = address_for(schedule.path, alteration.cue)
-                rendered = "".join(differences.unified(base, after, address))
-                entries.append((address, 1, rendered))
-        _write_diff_entries(out, schedule.path, entries, _cue_order(page))
-
-
 def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
     """Write accumulated `.diff` and per-stage `.diff3` views for a replay."""
     diffs: dict[tuple[str, str], list[str]] = {}
@@ -236,18 +218,10 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)
 
 
-def save_views(
-    out: Path,
-    repo: Path,
-    docket: Docket,
-    transcription: CopyTranscription | None = None,
-) -> None:
-    """Save comparison views for `transcription` or `docket`; remove `out` on error."""
+def save_views(out: Path, transcription: CopyTranscription) -> None:
+    """Save comparison views for `transcription`; remove `out` on `OSError`."""
     try:
-        if transcription is not None:
-            save_copy(out, transcription)
-        else:
-            save_docket(out, docket, repo)
+        save_copy(out, transcription)
     except OSError:
         remove_tree(out, ignore_errors=True)
         raise

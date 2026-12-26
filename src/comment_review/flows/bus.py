@@ -41,7 +41,7 @@ from comment_review import constants
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
-from comment_review.desk.collator import Cache, Problem, cited_problems
+from comment_review.desk.collator import Problem, cited_problems
 from comment_review.desk.dispositions.table import (
     DISPOSITIONS,
     TAKEN_IN_NAME,
@@ -75,6 +75,7 @@ from comment_review.flows.human import (
 from comment_review.flows.on_the_page import PageCache
 from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.reading_context import admit_proof
+from comment_review.flows.source import Cache, line_reader
 from comment_review.flows.verify import admit
 
 
@@ -492,6 +493,9 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
         if effective_root is not None
         else None
     )
+    read_lines = (
+        line_reader(effective_root, cache) if effective_root is not None else None
+    )
     for i, entry in enumerate(message.dispositions, 1):
         named = str(entry.get("address") or "") if isinstance(entry, dict) else ""
         if constants.holds_surrogate(named):
@@ -581,7 +585,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
             continue
         sources = row.sources_of(disposition)
         if sources:
-            if effective_root is None:
+            if read_lines is None:
                 problems.append(
                     Problem(
                         CHIEF,
@@ -593,8 +597,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
             cited = cited_problems(
                 address,
                 sources,
-                effective_root,
-                cache,
+                read_lines,
                 cue_lookup=lookup,
             )
             if cited:

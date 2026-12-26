@@ -23,6 +23,7 @@ maintained.
 
 import re
 import sys
+from pathlib import Path
 
 #: The three things that end a line of a FILE: CRLF, CR, LF. Nothing else.
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
@@ -132,6 +133,17 @@ def scan_lines(text: str) -> list[str]:
     if lines:
         lines[0] = without_mark(lines[0])
     return lines
+
+
+def can_escape(rel: str) -> bool:
+    """Whether joining this path to a root would land somewhere other than under it.
+
+    Checks only the string itself -- absolute, drive-relative, rooted, or `..`
+    segments. A caller with a resolved root in hand still checks the resolved
+    target against it.
+    """
+    p = Path(rel)
+    return bool(p.is_absolute() or p.drive or p.root) or ".." in p.parts
 
 
 def utf8_console() -> None:

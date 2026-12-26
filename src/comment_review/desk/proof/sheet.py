@@ -63,8 +63,8 @@ def _sorted_entries(
     """One sheet's entries, split into the three kinds a returned sheet holds.
 
     !! The one place a returned sheet's entries are sorted into these kinds.
-    `read_mark` has two other callers, `flows.fill.marks_on` and
-    `flows.fill.fill`, which read a copy's wire entries themselves.
+    `read_mark` is also called by `flows.fill.fill`, which reads a copy's wire
+    entries itself.
 
     Args:
         path: the page this sheet holds, for the locator below. ! It is taken

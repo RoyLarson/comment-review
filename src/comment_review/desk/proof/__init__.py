@@ -11,7 +11,7 @@
     source.Source             one source entry a mark carries
     answer.Answer             one role's answer to one question in a turn
     disposition.Disposition   the chief's ruling at a carried-forward place or
-                              an open move
+                              an undecided move
     wire                      the seed half of the round trip, for Sheet and EditCopy
 
 Each container's `deserialize` is the boundary parse for it and everything under

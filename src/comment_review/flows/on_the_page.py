@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review.binder.page import Page
+from comment_review.constants import can_escape
 from comment_review.desk.collator import (
     CueLookup,
     ResolvedCue,
@@ -23,7 +24,6 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.reading_context import admit_proof, context_for
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import Source as FileSource
-from comment_review.machine.repo import can_escape
 from comment_review.reading.addresser import (
     SEPARATOR,
     address_for,

@@ -12,10 +12,10 @@ r"""The `disposition` command: apply one chief ruling or emit a closed chief cop
 
 The work is `flows.bus` and `flows.chief_copy`: each invocation applies one
 ruling while preserving prior rulings on `--proof`. While other carried-forward
-places or open moves remain, `--proof-out` is written, remaining items are
+places or undecided moves remain, `--proof-out` is written, remaining items are
 printed as put to `copy-chief`, `--out` is withheld, and the command exits
 `REREADS` or `ESCALATIONS`. Once the proof closes, `--out` receives the
-synthesized `EditCopy(role="copy-chief")` and the command exits `OK`.
+synthesized `ChiefCopy` and the command exits `OK`.
 """
 
 import argparse
@@ -64,7 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--out",
-        help="where to write EditCopy(role='copy-chief') once the proof closes",
+        help="where to write the synthesized ChiefCopy once the proof closes",
     )
     ap.add_argument(
         "--address", help="the place to rule on, or a move's origin address"

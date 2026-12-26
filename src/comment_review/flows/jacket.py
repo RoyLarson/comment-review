@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import cast
 
 from comment_review import exceptions
+from comment_review.constants import can_escape
 from comment_review.desk.proof.chief_copy import PlaceOutcome
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
@@ -58,7 +59,6 @@ from comment_review.flows.proof_io import (
 )
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
-    can_escape,
     commit_of,
     git_ls_files,
     git_untracked,

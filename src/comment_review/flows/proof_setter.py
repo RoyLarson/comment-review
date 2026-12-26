@@ -48,6 +48,7 @@ from typing import NamedTuple
 
 from comment_review import constants
 from comment_review.binder.page import Page
+from comment_review.constants import can_escape
 from comment_review.docket.docket import (
     Alteration,
     Docket,
@@ -57,7 +58,7 @@ from comment_review.docket.docket import (
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.source import source_from_text, source_of
-from comment_review.machine.repo import can_escape, undraftable
+from comment_review.machine.repo import undraftable, write_raw
 from comment_review.reading.addresser import COVERS, MODULE, address_for, cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
@@ -333,21 +334,12 @@ def _discard_all(drafted: list[Drafted], created: set[Path]) -> None:
 def _discard(draft: Path, created: set[Path]) -> None:
     """Remove a drafted file, and any directory THIS RUN made that it empties.
 
-    !! A STOPPED RUN LEAVES NO TRACE, NOT ONLY NO FILE. `_one`'s
-    `compositor.draft` creates `target.parent` with `parents=True`, so a
-    nested `rel` -- `pkg/d.py` -- can leave `<into>/pkg/` behind an unlink that
-    removes only the file. MEASURED 2026-08-25: a refused run over `pkg/d.py`
-    left exactly that directory on disk, against this module's own docstring
-    -- *"a stopped run leaves no half-set of files that no page describes."*
-    A description of files did not include the directories made to hold them.
-
-    !! AND IT REMOVES ONLY WHAT THE RUN MADE, which the earlier form did not.
-    It walked up `rmdir`-ing any empty directory under `into` -- MEASURED
-    2026-08-25: a `<into>/pkg` that existed BEFORE the run was gone after a run
-    that refused. Its docstring said *"any directory under `into` IT leaves
-    empty"*, a narrower promise than the code kept. `created` is what makes the
-    promise checkable: `_one` puts a directory in it only when the directory
-    did not exist at the moment the draft was about to be written.
+    !! A STOPPED RUN LEAVES NO TRACE, NOT ONLY NO FILE. `_one`'s `write_raw`
+    creates `target.parent` with `parents=True`, so a nested `rel` --
+    `pkg/d.py` -- can leave `<into>/pkg/` behind an unlink that removes only
+    the file. `created` is what makes the promise checkable: `_one` puts a
+    directory in it only when the directory did not exist at the moment the
+    draft was about to be written.
 
     ! `into` ITSELF IS NEVER IN `created` -- `run` makes it before the loop,
     whether or not this run drafts anything into it, so removing it is not
@@ -563,23 +555,13 @@ def _one(
     # run wrote is removed. The three calls below write the draft, read it back
     # and hash it; any of them can raise where none has a `Refusal` for it.
     #
-    # !! `compositor.draft` IS INSIDE THE `try`, AND WAS OUTSIDE IT UNTIL
-    # 2026-08-25. The mkdir runs before the write, so a write that raised left
-    # `<into>/pkg/` behind with no handler that could remove it -- MEASURED
-    # with `rel = "pkg/d.py"`: `into.iterdir()` answered `['pkg']`.
-    #
-    # ! ONE WRITER. `compositor.draft` IS `set_page` plus a call to
-    # `machine.repo.write_raw`, which carries the mkdir and the `newline=""` --
-    # load-bearing, since `read_source`'s untranslated read is what `_prove`'s
-    # byte-identity comparison depends on. `_one` used to spell those three
-    # lines itself, which is two spellings of the only writer: one gets updated
-    # and the other does not. The containment refusal above still runs FIRST,
-    # so this never writes a target that was not already cleared.
-    # ! THE `mkdir` MOVED INTO `machine` WITH THE WRITE (`P45`) and the comment
-    # above still holds: it runs before the bytes land either way, which is why
-    # `created` is recorded first and why this call is inside the `try`.
+    # ! ONE WRITER. `write_raw(target, compositor.set_page(page))` carries the
+    # mkdir and the untranslated write inside `machine.repo.write_raw`, which
+    # `_prove`'s byte-identity comparison depends on. The containment refusal
+    # above runs first, and `created` is recorded before the mkdir runs, so
+    # this call stays inside the `try`.
     try:
-        compositor.draft(page, target)
+        write_raw(target, compositor.set_page(page))
         # The draft is read once. `_reread` hands back the page it read, and
         # `_prove` takes its text and the places the alterations name on it,
         # the approved changes it compares against (`decision-log.md Process:

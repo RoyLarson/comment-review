@@ -229,15 +229,15 @@ def publish_bundle(
 
 
 def publish_docket(
-    docket: Docket,
     repo: Path,
     out: Path,
     *,
     manuscript_root: Path | None = None,
     ancestor_documented: Mapping[str, Collection[str]] | None = None,
-    transcription: CopyTranscription | None = None,
+    transcription: CopyTranscription,
 ) -> SetProofResult:
-    """Pull `docket` into a staged bundle, prove against `manuscript_root`, publish."""
+    """Pull `transcription.docket` into a staged bundle, prove, and publish."""
+    docket = transcription.docket
     resolved_out = out.resolve()
     resolved_repo = repo.resolve()
     resolved_ms = (
@@ -275,7 +275,7 @@ def publish_docket(
             for rel, cues in sorted(pulled.documented.items())
         }
         views_dir.mkdir(parents=True, exist_ok=True)
-        proof_views.save_views(views_dir, resolved_repo, docket, transcription)
+        proof_views.save_views(views_dir, transcription)
         return _publish_staged(
             bundle=resolved_out,
             staged=staged,

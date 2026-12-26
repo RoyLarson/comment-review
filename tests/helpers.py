@@ -211,12 +211,31 @@ def round_trip(path: Path) -> RoundTrip | ReadFailure:
     return RoundTrip(source.text, rendered, context)
 
 
+@dataclass(frozen=True)
+class CommandOutput:
+    """Exit code and captured stdout/stderr streams for one command run."""
+
+    code: int
+    out: str
+    err: str
+
+
+def run_command_streams(monkeypatch, capsys, command, *argv) -> CommandOutput:
+    """Run `command.main()` and return exit code with separated stdout/stderr."""
+    monkeypatch.setattr("sys.argv", [command.__name__.rsplit(".", 1)[-1], *argv])
+    code = command.main()
+    got = capsys.readouterr()
+    return CommandOutput(code, got.out, got.err)
+
+
 def classify(result: RoundTrip) -> tuple[str, str | None]:
     """Classify one round trip as `lossy`, `identical`, or `moved` with detail."""
-    gone = compositor.lossless(result.original, result.rendered)
+    from test_compositor import identity, lossless
+
+    gone = lossless(result.original, result.rendered)
     if gone is not None:
         return "lossy", gone
-    why = compositor.identity(result.original, result.rendered)
+    why = identity(result.original, result.rendered)
     if why is None:
         return "identical", None
     return "moved", why

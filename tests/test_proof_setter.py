@@ -420,7 +420,6 @@ def test_proof_setter_checks_schedule_sha_against_manuscript_root(tmp_path):
                 alterations=(
                     Alteration(cue="b1", text="# updated", anchor=row.anchor),
                 ),
-                role="block-context",
                 reading=page.reading,
             ),
         )
@@ -750,7 +749,7 @@ def test_ONE_FILES_REFUSAL_DRAFTS_NOTHING_FOR_ANY_FILE(tmp_path):
 def _fail_the_draft_of(monkeypatch, name: str, why: str) -> None:
     """Make ONE page's draft write raise, leaving every other page's alone.
 
-    !! IT PATCHES `results.compositor.write_raw`, AND PATCHED `Path.write_text`
+    !! IT PATCHES `proof_setter.write_raw`, AND PATCHED `Path.write_text`
     UNTIL `P45`. The draft reaches disk through `machine.repo.write_raw` now, so
     the old patch stopped biting -- and when it did, TWO of the three tests
     below went green WITHOUT RAISING. `docs/gates.md`: not *"does the check
@@ -766,20 +765,20 @@ def _fail_the_draft_of(monkeypatch, name: str, why: str) -> None:
         name: the basename whose write raises. Every other write is real.
         why: the `PermissionError`'s message.
     """
-    real = compositor.write_raw
+    real = proof_setter.write_raw
 
     def failing(path, text):
         if path.name == name:
             raise PermissionError(why)
         return real(path, text)
 
-    monkeypatch.setattr(compositor, "write_raw", failing)
+    monkeypatch.setattr(proof_setter, "write_raw", failing)
 
 
 def _the_draft_also(monkeypatch, old: str, new: str) -> None:
     """Make every draft carry one change beyond the approved alterations.
 
-    It patches `results.compositor.write_raw`, the one writer, so the draft
+    It patches `proof_setter.write_raw`, the one writer, so the draft
     `_one` reads back and proves holds `new` where the set page held `old`.
     `_reread` checks only the places an alteration names, so the change
     reaches `_prove`.
@@ -789,13 +788,13 @@ def _the_draft_also(monkeypatch, old: str, new: str) -> None:
         old: text the set page holds exactly once.
         new: what the draft holds in its place.
     """
-    real = compositor.write_raw
+    real = proof_setter.write_raw
 
     def changed(path, text):
         assert text.count(old) == 1, old
         return real(path, text.replace(old, new))
 
-    monkeypatch.setattr(compositor, "write_raw", changed)
+    monkeypatch.setattr(proof_setter, "write_raw", changed)
 
 
 def _two_pages(tmp_path):
@@ -1190,7 +1189,7 @@ def test_an_EXCEPTION_AFTER_THE_WRITE_removes_the_draft_that_raised(
 
 
 def test_a_refusal_over_a_NESTED_rel_removes_its_directory_too(tmp_path, monkeypatch):
-    """CRITICAL, measured 2026-08-25: `compositor.draft`'s
+    """CRITICAL, measured 2026-08-25: `proof_setter.write_raw`'s
     `target.parent.mkdir(parents=True, ...)` can create directories nested
     under `into` -- `pkg/` for a `rel` of `pkg/d.py` -- that unlinking the
     FILE alone never removes. A refused run over `pkg/d.py` left `<into>/pkg/`
@@ -1222,7 +1221,7 @@ def test_a_REREAD_REFUSAL_over_a_NESTED_rel_removes_its_directory_too(
 ):
     """The same defect, on the `_reread`-REFUSES branch rather than the
     raises branch -- `_one` unlinked `target` there too without removing the
-    directory `compositor.draft` made for it."""
+    directory `proof_setter.write_raw` made for it."""
     repo = tmp_path / "repo"
     (repo / "pkg").mkdir(parents=True)
     (repo / "pkg" / "d.py").write_text(SAMPLE, encoding="utf-8", newline="")
@@ -1869,13 +1868,13 @@ def test_occupied_draft_target_survives_later_schedule_refusal(tmp_path, monkeyp
     }
     docket = docket_from(alterations, binder)
     draft_calls: list[Path] = []
-    real_draft = proof_setter.compositor.draft
+    real_write = proof_setter.write_raw
 
-    def record_draft(page, target):
+    def record_write(target, text):
         draft_calls.append(target)
-        return real_draft(page, target)
+        return real_write(target, text)
 
-    monkeypatch.setattr(proof_setter.compositor, "draft", record_draft)
+    monkeypatch.setattr(proof_setter, "write_raw", record_write)
     drafted, refused = proof_setter.run(docket, repo, into)
     assert drafted == []
     assert refused
@@ -1917,13 +1916,13 @@ def test_occupied_draft_target_refuses_dangling_symlink(tmp_path, monkeypatch):
     binder = bind([build(SAMPLE, "a.py")], read_from={"root": str(repo)})
     docket = docket_from({address(binder, "a.py"): "# REPLACED"}, binder)
     draft_calls: list[Path] = []
-    real_draft = proof_setter.compositor.draft
+    real_write = proof_setter.write_raw
 
-    def record_draft(page, target):
+    def record_write(target, text):
         draft_calls.append(target)
-        return real_draft(page, target)
+        return real_write(target, text)
 
-    monkeypatch.setattr(proof_setter.compositor, "draft", record_draft)
+    monkeypatch.setattr(proof_setter, "write_raw", record_write)
     drafted, refused = proof_setter.run(docket, repo, into)
     assert drafted == []
     assert refused
@@ -2124,12 +2123,12 @@ def test_written_text_may_join_a_neighbour_or_read_elsewhere(
 def _draft_written_as(monkeypatch, wrong: str, spans: dict | None = None) -> None:
     """The compositor writes `wrong`, and reports `spans` if handed any."""
 
-    def write(page, into):
+    def write(into, _text):
         into.parent.mkdir(parents=True, exist_ok=True)
         into.write_bytes(wrong.encode("utf-8"))
         return into
 
-    monkeypatch.setattr(compositor, "draft", write)
+    monkeypatch.setattr(proof_setter, "write_raw", write)
     if spans is not None:
         monkeypatch.setattr(compositor, "spans", lambda page: spans)
 
@@ -2521,7 +2520,7 @@ def test_a_directory_THAT_WAS_THERE_BEFORE_the_run_survives_it(tmp_path, monkeyp
 
 
 def test_a_WRITE_THAT_RAISES_leaves_no_directory_behind(tmp_path, monkeypatch):
-    """IMPORTANT, measured 2026-08-25: `compositor.draft` mkdirs with
+    """IMPORTANT, measured 2026-08-25: `proof_setter.write_raw` mkdirs with
     `parents=True` and THEN writes, and the call sat OUTSIDE `_one`'s `try` --
     so with `rel = 'pkg/d.py'` and the write raising, `into.iterdir()` answered
     `['pkg']`. The existing regression above monkeypatches `_reread`, which

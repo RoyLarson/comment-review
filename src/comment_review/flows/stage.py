@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review import constants, exceptions
-from comment_review.desk.collator import Cache, CueLookup
+from comment_review.desk.collator import CueLookup
 from comment_review.desk.proof.chief_copy import ChiefCopy, PlaceOutcome
 from comment_review.desk.proof.freeform import FreeformDecisions
 from comment_review.desk.proof.master_proof import MasterProof
@@ -97,7 +97,7 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import decode_chief_copy, load_binder
 from comment_review.flows.proof_setter import Refusal
 from comment_review.flows.read_diagnostics import format_failure
-from comment_review.flows.source import source_of
+from comment_review.flows.source import Cache, source_of
 from comment_review.flows.transcribe import (
     CannotAdmit,
     CannotApprove,
@@ -106,7 +106,6 @@ from comment_review.flows.transcribe import (
     transcribe_chief,
 )
 from comment_review.machine.repo import (
-    can_escape,
     git_worktree_add,
     git_worktree_remove,
     remove_tree,
@@ -584,7 +583,7 @@ def _verify_unseen(
         schedule
         for schedule in docket.schedules
         if schedule.path not in known
-        and not can_escape(schedule.path)
+        and not constants.can_escape(schedule.path)
         and schedule.path in exclude_paths((schedule.path,), repo_resolved, exclude)
     ]
     if not new_schedules:
@@ -755,7 +754,7 @@ def _check_accepted_bases(
             raise CannotAdmit(
                 (f"chief copy: {sheet.path}: original sha is missing; regather",)
             )
-        if can_escape(sheet.path):
+        if constants.can_escape(sheet.path):
             raise CannotAdmit(
                 (f"chief copy: {sheet.path}: path escapes the repository; regather",)
             )

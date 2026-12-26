@@ -131,7 +131,6 @@ def main() -> int:
         return 2
     try:
         transcription = transcribe.transcribe_copy(copy, repo)
-        held = transcription.docket
     except transcribe.CannotAdmit as unread:
         return report.refused(list(unread.reasons))
     except transcribe.CannotTranscribe as refused:
@@ -142,7 +141,6 @@ def main() -> int:
 
     try:
         result = set_proof.publish_docket(
-            held,
             repo,
             out,
             manuscript_root=manuscript_root,
@@ -167,7 +165,7 @@ def main() -> int:
             print(line)
         print("nothing drafted -- prove_unchanged failed")
         return 1
-    schedules = sorted(held.schedules, key=lambda s: s.path)
+    schedules = sorted(transcription.docket.schedules, key=lambda s: s.path)
     for schedule in schedules:
         print(f"{schedule.path} -> {result.bundle / 'pages' / schedule.path}")
     print(f"{len(schedules)} page(s) drafted for review")

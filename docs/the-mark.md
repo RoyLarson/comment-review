@@ -268,8 +268,8 @@ the row in `desk/marks/table.py`. The gate reads both homes.
 
     not substantive        clean alone. It is the NULL mark and the coverage record
     empty change allowed   drop alone, where the claim names the whole paragraph
-    anchor named in backticks   add alone, and it is a FORM check on `claim.anchor`
     destination addressable     move alone
+    admitted on matter     clean, query and move -- an f place takes no in-place rewrite
     carries raw text        add and move -- the paragraph as it will read is the role's to
                             write, not the seed's
 

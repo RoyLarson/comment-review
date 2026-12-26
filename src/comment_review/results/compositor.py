@@ -9,15 +9,15 @@ is its places in sequence; `Cues.reading` is that sequence, recorded by the walk
 that emitted them. ! A paragraph's stored line numbers are not a position this
 step may trust: a paragraph that grows moves every line below it.
 
-!! Nothing here writes over the real file. `draft()` emits the whole page into
-a file of its own so a reviewer or the author can compare it against the
-original.
+!! Nothing here touches the filesystem. `set_page()` emits the whole page as
+text in memory, and `flows.proof_setter` writes it through
+`machine.repo.write_raw` into a file of its own so a reviewer or the author can
+compare it against the original.
 
 !! And the round trip is a test.
-For a supplied, unchanged `Page`, `set_page(page) == page.text`, byte for byte,
+For a supplied, unchanged page, `set_page(page) == page.text`, byte for byte,
 except where it normalises a comment between a declaration and the docstring
-inside it (see `_set`). `identity` checks that round trip byte for byte;
-`lossless` checks only that no line is lost or invented.
+inside it (see `_set`).
 ! The code proof answers a different question: `reading.proof`, asked by
 `flows.prove_unchanged`, says whether the executable code survived an edit,
 not whether the model of a page is lossless.
@@ -40,24 +40,57 @@ has text at all, and whether it ends on a line break. Nothing here guesses a
 line ending from paragraph text or from `page.text`.
 """
 
-import collections
-from pathlib import Path
+from collections.abc import Mapping, Sequence
+from typing import Protocol
 
 from comment_review import constants, exceptions
-from comment_review.binder.page import Page
-from comment_review.machine.repo import write_raw
-from comment_review.reading.addresser import COVERS, GAP, ON, cue_of
+from comment_review.reading.addresser import COVERS, GAP, ON, Cues, cue_of
+from comment_review.reading.paragraph import Paragraph
 from comment_review.reading.series import Kind
 
 
-def _held(page: Page) -> dict[str, list[str]]:
+class CompositorPage(Protocol):
+    """The page attributes read when setting text and computing spans."""
+
+    @property
+    def path(self) -> str:
+        """The repository-relative path of the page."""
+        ...
+
+    @property
+    def text(self) -> str:
+        """The page's original text."""
+        ...
+
+    @property
+    def newline(self) -> str:
+        """The decided line ending for the page."""
+        ...
+
+    @property
+    def leading(self) -> Mapping[str, str]:
+        """Mapping from a preceding cue to the leading run symbol after it."""
+        ...
+
+    @property
+    def paragraphs(self) -> Sequence[Paragraph]:
+        """The paragraphs carried by the page."""
+        ...
+
+    @property
+    def cues(self) -> Cues:
+        """The page's cue table and reading order."""
+        ...
+
+
+def _held(page: CompositorPage) -> dict[str, list[str]]:
     """The lines each place holds, by cue -- and each `d` by its symbol.
 
     ! Empty places hold none.
 
     !! Leading is keyed by its symbol because it has no address. It is not a
     place -- see `addresser.SERIES` -- so it never appears in the reading order
-    and is reached only through `Page.leading`, which names it by that symbol.
+    and is reached only through `page.leading`, which names it by that symbol.
     """
     out: dict[str, list[str]] = {}
     for paragraph in page.paragraphs:
@@ -73,12 +106,12 @@ def _held(page: Page) -> dict[str, list[str]]:
     return out
 
 
-def set_page(page: Page, newline: str | None = None) -> str:
+def set_page(page: CompositorPage, newline: str | None = None) -> str:
     """This page, set as the text of a file -- see `_set`."""
     return _set(page, newline)[0]
 
 
-def spans(page: Page) -> dict[str, tuple[int, int]]:
+def spans(page: CompositorPage) -> dict[str, tuple[int, int]]:
     """The lines each place holding prose is set on, by cue, first and last.
 
     Both ends are inclusive and count from 1. A place that sets no prose has no
@@ -88,7 +121,9 @@ def spans(page: Page) -> dict[str, tuple[int, int]]:
     return _set(page, None)[1]
 
 
-def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int]]]:
+def _set(
+    page: CompositorPage, newline: str | None
+) -> tuple[str, dict[str, tuple[int, int]]]:
     """This page as text, with the lines each place holding prose is set on.
 
     !! It walks the reading order and asks each place what it holds. That is the
@@ -122,7 +157,7 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
     out: list[str] = []
     lines_of: dict[str, tuple[int, int]] = {}
     # !! Leading is set between two places, not at one. It is an edge -- see
-    # `Page.leading` -- so the walk hands over a sequence of places and the
+    # `page.leading` -- so the walk hands over a sequence of places and the
     # space between each adjacent pair is looked up as it is reached. An absent
     # key means those two places sit against each other.
     #
@@ -295,9 +330,9 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
         # refuses the source, so a page reaching here with no `reading` was built
         # some other way, and every line of its file is unaccounted for.
         #
-        # ! Refusing is the only safe answer. `draft()` writes what this returns,
-        # and an empty draft approved by anyone not reading the diff is a deleted
-        # file.
+        # ! Refusing is the only safe answer. `flows.proof_setter` writes what
+        # this returns, and an empty draft approved by anyone not reading the
+        # diff is a deleted file.
         raise exceptions.Refused(
             f"{page.path}: the page has no places -- its source was never read"
         )
@@ -319,7 +354,7 @@ def _set(page: Page, newline: str | None) -> tuple[str, dict[str, tuple[int, int
     return ending.join(out) + tail, lines_of
 
 
-def _take_mark(page: Page, held: dict[str, list[str]]) -> None:
+def _take_mark(page: CompositorPage, held: dict[str, list[str]]) -> None:
     """Remove the byte-order mark from the paragraph that starts on line 1.
 
     A paragraph or code line carries the mark as line 1 had it, and `_set` sets
@@ -336,72 +371,3 @@ def _take_mark(page: Page, held: dict[str, list[str]]) -> None:
             lines = held.get(cue)
             if lines:
                 lines[0] = constants.without_mark(lines[0])
-
-
-def draft(page: Page, into: Path) -> Path:
-    """Write this page to `into` -- a file of its own, never the original.
-
-    !! The real file is not touched here. The page is emitted into a file of its
-    own, so a run that is abandoned, refused or wrong leaves the tree exactly as
-    it found it, and `git diff --no-index` against the original is the whole
-    review.
-
-    !! It reaches disk through `machine.repo.write_raw`. This module sets a page;
-    where the bytes land and how they are written is the checkout's business,
-    which is `machine`'s.
-
-    ! `write_raw` creates the parent directories and writes the text's own line
-    endings untranslated. `flows.proof_setter._one` records the parents it is
-    about to create before calling this, and `flows.proof_setter._prove`'s
-    comparison of the retained source, which holds literal characters exact,
-    depends on the untranslated write.
-    """
-    return write_raw(into, set_page(page))
-
-
-def lossless(original: str, rendered: str) -> str | None:
-    """Compare supplied text for retained lines; return None if all remain.
-
-    !! The weaker invariant, and the one that must never break. `identity` asks
-    for the same bytes in the same order; this compares line multisets, including
-    duplicate counts, without line endings. Reordering lines or changing their
-    endings can preserve this invariant while failing byte identity.
-
-    ! It is what separates a normalisation from a bug. A gate that could not tell
-    them apart would carry the known-acceptable failures, and the next one -- a
-    real one -- would land among them unnoticed.
-
-    Returns:
-        None when both texts hold the same lines, each as often; otherwise a
-        message naming the first lost line (`line lost: ...`), or failing that
-        the first invented one (`line invented: ...`).
-    """
-    if sorted(constants.text_lines(rendered)) == sorted(constants.text_lines(original)):
-        return None
-    was, now = (
-        collections.Counter(constants.text_lines(original)),
-        collections.Counter(constants.text_lines(rendered)),
-    )
-    missing = list((was - now).elements())[:1]
-    invented = list((now - was).elements())[:1]
-    if missing:
-        return f"line lost: {missing[0]!r}"
-    return f"line invented: {invented[0]!r}"
-
-
-def identity(original: str, rendered: str) -> str | None:
-    """Compare supplied strict UTF-8 bytes and report the first difference.
-
-    Returns:
-        `None` when the round trip is byte-identical. Otherwise name the first
-        differing physical line with its ending, or report changed line counts
-        when one text has extra lines after the shared prefix.
-    """
-    if original.encode("utf-8") == rendered.encode("utf-8"):
-        return None
-    was = [original[s:b] for s, _, b in constants.line_spans(original)]
-    now = [rendered[s:b] for s, _, b in constants.line_spans(rendered)]
-    for n, (a, b) in enumerate(zip(was, now, strict=False), 1):
-        if a != b:
-            return f"line {n}: was {a!r}, set {b!r}"
-    return f"{len(was)} lines in, {len(now)} out"

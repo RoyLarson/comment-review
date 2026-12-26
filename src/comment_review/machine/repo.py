@@ -416,39 +416,6 @@ def undraftable(into: Path, repo: Path) -> str:
     return ""
 
 
-def can_escape(rel: str) -> bool:
-    """Whether joining this path to a root would land somewhere other than under it.
-
-    !! A question about the string, and only about the string. It answers for
-    every root at once, which is what lets a caller stop asking per root -- but
-    it cannot answer for the filesystem, so a caller that has a root in hand
-    still compares the resolved target.
-
-    ! The drive and the root are asked beside `is_absolute`, because Windows has
-    a third form neither covers: `Path("C:util.py").is_absolute()` is `False`
-    and it carries a drive, so joining it to a root on any other drive
-    discards the root.
-
-    !! It lives here because several callers ask it. `flows/proof_setter.py`
-    asks it of a page path the schedule records; `desk/collator.py` asks it of
-    the `path` half of a `source`'s `cite`, which a role wrote; `flows/fill.py`
-    and `flows/on_the_page.py` ask it of paths before joining them to a root. Measured:
-    `Path(root) / "C:/outside/secrets.txt"` is `C:/outside/secrets.txt` --
-    `pathlib` discards the left operand when the right is absolute -- so a
-    citation check that joined without asking read a file outside the checkout,
-    found the `verbatim` in it, and reported the citation verified.
-
-    Args:
-        rel: a path that is about to be joined to a root -- a page path in the
-            repo's own form, or the `path` half of a `path:line` citation.
-
-    Returns:
-        `True` when it is absolute, drive-relative, rooted, or walks up.
-    """
-    p = Path(rel)
-    return bool(p.is_absolute() or p.drive or p.root) or ".." in p.parts
-
-
 def remove_tree(root: Path, *, ignore_errors: bool = False) -> None:
     r"""`shutil.rmtree`, clearing the read-only bit Windows refuses to unlink.
 
@@ -555,7 +522,7 @@ def relative_to(target: Path, start: Path) -> Path:
     'D:', start on mount 'C:'` there). ! There is no relative path between two
     anchors, so returning one is impossible and raising is unhelpful; the
     resolved target is the only honest answer. This package handles Windows
-    paths elsewhere too (`can_escape`, `remove_tree`) and fetches corpora to
+    paths elsewhere too (`remove_tree`) and fetches corpora to
     arbitrary roots, which is what makes two drives ordinary rather than exotic.
     """
     here = target.resolve()

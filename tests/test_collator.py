@@ -41,6 +41,7 @@ from comment_review.desk.proof.mark import Instruction, Mark, read_mark
 from comment_review.flows.distribute import seed
 from comment_review.flows.mark_errors import mark_errors
 from comment_review.flows.on_the_page import held_at
+from comment_review.flows.source import line_reader
 from comment_review.reading.addresser import address_for
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -215,7 +216,7 @@ class TestSourceProblems:
 
     def test_a_real_citation_resolves(self):
         cache = {}
-        assert source_problems("here", _well_formed(), ROOT, cache) == []
+        assert source_problems("here", _well_formed(), line_reader(ROOT, cache)) == []
 
     def test_a_bare_string_source_is_refused_not_dropped(self):
         """`record-and-verdicts-disagree` T3: the retired reader filtered
@@ -226,7 +227,7 @@ class TestSourceProblems:
         narrowed it to dicts would drop the entry before this check saw it,
         which is the same defect one step earlier."""
         bad = a_mark(sources=("src/mod.py:12 | def thing()",))
-        problems = source_problems("here", bad, ROOT, {})
+        problems = source_problems("here", bad, line_reader(ROOT, {}))
         assert problems
         assert "must be an object" in problems[0]
 
@@ -234,7 +235,7 @@ class TestSourceProblems:
         bad = a_mark(
             sources=({"cite": "src/comment_review/no_such_file.py:1", "verbatim": "x"},)
         )
-        problems = source_problems("here", bad, ROOT, {})
+        problems = source_problems("here", bad, line_reader(ROOT, {}))
         assert problems
         assert "cannot be read" in problems[0]
 
@@ -248,7 +249,7 @@ class TestSourceProblems:
             ("sample.py:1", "not in this file"),
         ):
             mark = a_mark(sources=({"cite": cite, "verbatim": verbatim},))
-            problems = source_problems("here", mark, tmp_path, {})
+            problems = source_problems("here", mark, line_reader(tmp_path, {}))
             assert problems, (cite, verbatim)
             assert f"does not start on {cite}" in problems[0]
 
@@ -262,21 +263,21 @@ class TestSourceProblems:
         ok = a_mark(
             sources=({"cite": "multi.py:2", "verbatim": "a = 1\nb = 2\nc = 3"},)
         )
-        assert source_problems("here", ok, tmp_path, {}) == []
+        assert source_problems("here", ok, line_reader(tmp_path, {})) == []
         crlf_ok = a_mark(
             sources=({"cite": "multi.py:2", "verbatim": "a = 1\r\nb = 2\r\nc = 3"},)
         )
-        assert source_problems("here", crlf_ok, tmp_path, {}) == []
+        assert source_problems("here", crlf_ok, line_reader(tmp_path, {})) == []
         wrong_start = a_mark(
             sources=({"cite": "multi.py:1", "verbatim": "a = 1\nb = 2\nc = 3"},)
         )
-        assert source_problems("here", wrong_start, tmp_path, {})
+        assert source_problems("here", wrong_start, line_reader(tmp_path, {}))
         past_end = a_mark(
             sources=({"cite": "multi.py:3", "verbatim": "b = 2\nc = 3\nz = 9"},)
         )
-        assert source_problems("here", past_end, tmp_path, {})
+        assert source_problems("here", past_end, line_reader(tmp_path, {}))
         leading_nl = a_mark(sources=({"cite": "multi.py:2", "verbatim": "\nb = 2"},))
-        assert source_problems("here", leading_nl, tmp_path, {})
+        assert source_problems("here", leading_nl, line_reader(tmp_path, {}))
 
     def test_cite_at_requires_ascii_digits_and_rejects_colon_after_at(self):
         from comment_review.desk.collator import cite_at
@@ -317,8 +318,7 @@ class TestSourceProblems:
             cited_problems(
                 "here",
                 [{"cite": "m.py@b1", "verbatim": "# first\n# second"}],
-                tmp_path,
-                {},
+                line_reader(tmp_path, {}),
                 cue_lookup=lookup,
             )
             == []
@@ -327,8 +327,7 @@ class TestSourceProblems:
             cited_problems(
                 "here",
                 [{"cite": "m.py@b1", "verbatim": "x = 1"}],
-                tmp_path,
-                {},
+                line_reader(tmp_path, {}),
                 cue_lookup=lookup,
             )
             == []
@@ -336,23 +335,20 @@ class TestSourceProblems:
         assert cited_problems(
             "here",
             [{"cite": "m.py@b1", "verbatim": "missing"}],
-            tmp_path,
-            {},
+            line_reader(tmp_path, {}),
             cue_lookup=lookup,
         ) == ["here: source 1: `verbatim` is not at m.py@b1"]
         assert cited_problems(
             "here",
             [{"cite": "m.py@f0", "verbatim": "<module>"}],
-            tmp_path,
-            {},
+            line_reader(tmp_path, {}),
             cue_lookup=lookup,
         ) == ["here: source 1: `verbatim` is not at m.py@f0"]
         assert (
             cited_problems(
                 "here",
                 [{"cite": "m.py@b1", "verbatim": "x = 1"}],
-                tmp_path,
-                {},
+                line_reader(tmp_path, {}),
             )
             != []
         )
@@ -365,8 +361,7 @@ class TestSourceProblems:
         escape_problems = cited_problems(
             "here",
             [{"cite": "..:outside:secret.py@b1", "verbatim": "x"}],
-            tmp_path,
-            {},
+            line_reader(tmp_path, {}),
             cue_lookup=forbidden_lookup,
         )
         assert escape_problems and "outside the checkout" in escape_problems[0]
@@ -375,8 +370,7 @@ class TestSourceProblems:
             cited_problems(
                 "here",
                 [{"cite": "m.py@b1:2", "verbatim": "x = 1"}],
-                tmp_path,
-                {},
+                line_reader(tmp_path, {}),
                 cue_lookup=lookup,
             )
             != []
@@ -402,7 +396,7 @@ class TestSourceProblems:
             sources=({"cite": f"{secret}:1", "verbatim": "TOKEN=the-line-outside"},)
         )
         cache: dict = {}
-        problems = source_problems("here", mark, root, cache)
+        problems = source_problems("here", mark, line_reader(root, cache))
         assert problems
         assert "outside the checkout" in problems[0]
         assert cache == {}  # nothing outside the root was ever opened
@@ -427,7 +421,7 @@ class TestSourceProblems:
             )
         )
         cache: dict = {}
-        problems = source_problems("here", mark, root, cache)
+        problems = source_problems("here", mark, line_reader(root, cache))
         assert problems
         assert "outside the checkout" in problems[0]
         assert cache == {}
@@ -439,8 +433,8 @@ class TestSourceProblems:
         second = a_mark(
             sources=({"cite": f"{CITED_FILE}:{CITED_LINE + 1}", "verbatim": ""},)
         )
-        source_problems("here", first, ROOT, cache)
-        source_problems("here", second, ROOT, cache)
+        source_problems("here", first, line_reader(ROOT, cache))
+        source_problems("here", second, line_reader(ROOT, cache))
         assert list(cache) == [CITED_FILE]
 
 
@@ -475,7 +469,7 @@ class TestACitedFileIsNumberedTheWAYTHEBINDERNUMBERSIT:
     !! `str.splitlines()` BREAKS ON ELEVEN CHARACTERS AND EIGHT ARE NOT LINE
     ENDINGS, which is why `machine/constants.text_lines` exists and why its
     docstring states that *"nothing in the reading or setting path calls
-    `splitlines`"*. `collator._lines` was the one site in `src/` that did.
+    `splitlines`"*. `flows.source.line_reader` preserves that guarantee.
 
     ! THE EXPECTATIONS BELOW ARE DERIVED FROM WHAT A LINE ENDING IS, by this
     file's own `line_of`/`re.split` -- not from `constants.text_lines`, and not
@@ -497,7 +491,7 @@ class TestACitedFileIsNumberedTheWAYTHEBINDERNUMBERSIT:
         mark = a_mark(
             sources=({"cite": f"pages.py:{at}", "verbatim": "# the cited comment"},)
         )
-        assert source_problems("here", mark, tmp_path, {}) == []
+        assert source_problems("here", mark, line_reader(tmp_path, {})) == []
 
     def test_the_page_breaks_really_do_move_the_number(self, tmp_path):
         """The case has to be able to fail, or the test above proves nothing:
@@ -514,7 +508,7 @@ class TestACitedFileIsNumberedTheWAYTHEBINDERNUMBERSIT:
         # the trailing break -- `re.split` leaves an empty final element.
         real = len([ln for ln in re.split(r"\r\n|\r|\n", PAGED)[:-1]])
         mark = a_mark(sources=({"cite": f"pages.py:{real + 2}", "verbatim": "x"},))
-        problems = source_problems("here", mark, tmp_path, {})
+        problems = source_problems("here", mark, line_reader(tmp_path, {}))
         assert problems
         assert "past the end of the file" in problems[0]
 
@@ -523,8 +517,8 @@ class TestACitedFileIsNumberedTheWAYTHEBINDERNUMBERSIT:
 
         ! This passes under BOTH readers, and is kept as the statement of that
         agreement rather than as a gate: `LINE_BREAK` splits on the same three
-        sequences universal-newline translation collapses. `collator._lines`
-        says so at the change.
+        sequences universal-newline translation collapses.
+        `flows.source.line_reader` says so at the read.
         """
         for name, text in (
             ("lf.py", "a = 1\nb = 2\nc = 3\n"),
@@ -534,7 +528,7 @@ class TestACitedFileIsNumberedTheWAYTHEBINDERNUMBERSIT:
             with open(p, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
             mark = a_mark(sources=({"cite": f"{name}:2", "verbatim": "b = 2"},))
-            assert source_problems("here", mark, tmp_path, {}) == [], name
+            assert source_problems("here", mark, line_reader(tmp_path, {})) == [], name
 
 
 class TestSourceVerification:
@@ -543,8 +537,7 @@ class TestSourceVerification:
             "here",
             _well_formed(),
             texts=(RAW_TEXT,),
-            root=ROOT,
-            cache={},
+            read_lines=line_reader(ROOT, {}),
         )
         assert problems == []
 
@@ -577,11 +570,11 @@ class TestVerifyReport:
         -- `desk.proof.mark.untouched`, a coverage gap rather than a problem this
         step reports."""
         copy = returned(seed(BINDER, "block-context"))
-        assert verify_report(copy, _texts(copy), ROOT, {}) == []
+        assert verify_report(copy, _texts(copy), line_reader(ROOT, {})) == []
 
     def test_one_filled_entry_is_checked_against_the_page(self):
         copy = _filled({})
-        assert verify_report(copy, _texts(copy), ROOT, {}) == []
+        assert verify_report(copy, _texts(copy), line_reader(ROOT, {})) == []
 
     def test_a_broken_entry_is_reported_by_its_address(self):
         copy = _filled(
@@ -592,7 +585,7 @@ class TestVerifyReport:
                 }
             }
         )
-        problems = verify_report(copy, _texts(copy), ROOT, {})
+        problems = verify_report(copy, _texts(copy), line_reader(ROOT, {}))
         assert problems
         # !! THE ADDRESS IS A FIELD SINCE 2026-08-31, not a prefix on a
         # sentence -- `P25` gave this a production caller, and `Problem` exists
@@ -618,7 +611,7 @@ class TestVerifyReport:
         first. It is reported once, and this asserts which of the two says it.
         """
         copy = _filled({"instruction": None})
-        assert verify_report(copy, _texts(copy), ROOT, {}) == []
+        assert verify_report(copy, _texts(copy), line_reader(ROOT, {})) == []
         found = mark_errors([copy])
         assert any("instruction" in reason for one in found for reason in one.reasons)
 
@@ -634,11 +627,23 @@ class TestTheBaseIsThePages:
         repo = a_small_real_tree(tmp_path)
         binder = binder_of(repo)
         wire = seed(binder, "block-context")
-        entry = wire["sheets"][0]["marks"][0]
+        entry = next(
+            mark
+            for sheet in wire["sheets"]
+            for mark in sheet["marks"]
+            if "@b" in mark["address"]
+        )
         entry.update(a_correct(entry["address"], "a sentence nobody wrote"))
-        entry["raw_text"] = "a sentence nobody wrote"
+        entry["raw_text"] = "# a sentence nobody wrote"
         copy = returned(wire)
-        problems = verify_report(copy, _texts(copy, binder, repo), repo, {})
+        assert any(
+            mark.address == entry["address"]
+            for sheet in copy.sheets
+            for mark in sheet.marks
+        )
+        problems = verify_report(
+            copy, _texts(copy, binder, repo), line_reader(repo, {})
+        )
         assert any("is not in the paragraph" in p.message for p in problems)
 
 
@@ -654,7 +659,7 @@ class TestEachCheckCanFire:
                 },
             )
         )
-        problems = source_problems("here", bad, ROOT, {})
+        problems = source_problems("here", bad, line_reader(ROOT, {}))
         assert problems
 
     def test_t3_3_a_paraphrase_of_the_false_clause_is_refused(self):
@@ -694,7 +699,9 @@ class TestAnAbsentAddressIsNotRefused:
             {**an_add(absent, reads=""), "sources": [cite], "anchor": ""}
         )
         copy = returned(wire)
-        problems = verify_report(copy, _texts(copy, binder, repo), repo, {})
+        problems = verify_report(
+            copy, _texts(copy, binder, repo), line_reader(repo, {})
+        )
         assert [p for p in problems if p.address == absent] == []
 
 

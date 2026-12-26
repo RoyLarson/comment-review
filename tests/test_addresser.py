@@ -1,8 +1,9 @@
 """Addresser contracts: missing anchor sentinel and carriage-return refusal."""
 
 import pytest
-from conftest import build, run_command
-from helpers import binder_of
+from conftest import build
+from helpers import binder_of, run_command_streams
+from test_compositor import lossless
 
 from comment_review.binder.binder import bind
 from comment_review.commands import addresses
@@ -52,7 +53,7 @@ class TestCarriageReturnAddressRefusal:
         self, monkeypatch, capsys, tmp_path
     ):
         (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8", newline="")
-        code, out = run_command(
+        got = run_command_streams(
             monkeypatch,
             capsys,
             addresses,
@@ -61,8 +62,9 @@ class TestCarriageReturnAddressRefusal:
             "--repo",
             str(tmp_path),
         )
-        assert code == 2
-        assert "carriage return" in out
+        assert got.code == 2
+        assert got.out == ""
+        assert "carriage return" in got.err
 
     def test_mark_read_refuses_carriage_return_address_by_name(self):
         mark, why = read_mark(
@@ -162,7 +164,7 @@ class TestCommentsAroundDocstringShareOneGap:
 
         page = build(source, "m.py")
         rendered = compositor.set_page(page)
-        assert compositor.lossless(source, rendered) is None
+        assert lossless(source, rendered) is None
 
     def test_function_comments_around_docstring_hold_one_b_gap_without_docstring(self):
         source = 'def f():\n    # one\n    """Doc."""\n    # two\n    return 1\n'

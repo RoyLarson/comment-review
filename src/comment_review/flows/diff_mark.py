@@ -16,7 +16,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from comment_review.desk.answers.table import ANSWERS
-from comment_review.desk.collator import Cache
 from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.mark import filled
 from comment_review.desk.proof.move import key_of
@@ -30,6 +29,7 @@ from comment_review.flows.fill import quoted_sources
 from comment_review.flows.on_the_page import PageCache
 from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.proof_io import repo_root_of, save_json
+from comment_review.flows.source import Cache
 from comment_review.reading.addresser import is_matter
 
 #: Every known answer instruction name, sorted for argparse choices.

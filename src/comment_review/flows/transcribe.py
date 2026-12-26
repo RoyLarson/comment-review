@@ -132,7 +132,6 @@ def _schedules_of(
     pages: dict[str, tuple[str, Page]],
     decided: dict[str, list[_Scheduled]],
     shas: dict[str, str],
-    role: str,
 ) -> tuple[Schedule, ...]:
     """One schedule per page a text was decided on, each page's places in order."""
     schedules: list[Schedule] = []
@@ -154,7 +153,6 @@ def _schedules_of(
                     )
                     for item in here
                 ),
-                role=role,
                 reading=page.reading,
             )
         )
@@ -283,7 +281,7 @@ def transcribe_chief(
     shas = {name: page.sha for name, (_rel, page) in pages.items()}
     shas.update({flatten(sheet.path): sheet.sha for sheet in target_sheets})
     return ChiefTranscription(
-        docket=Docket(schedules=_schedules_of(pages, changed_by_page, shas, CHIEF)),
+        docket=Docket(schedules=_schedules_of(pages, changed_by_page, shas)),
         pages=pages,
         places=places_out,
     )
@@ -341,7 +339,7 @@ def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
     shas.update({flatten(sheet.path): sheet.sha for sheet in copy.sheets})
     pending = tuple([*prompts_from_asks(admission.asks), *admission.approvals])
     return CopyTranscription(
-        docket=Docket(schedules=_schedules_of(pages, decided, shas, copy.role)),
+        docket=Docket(schedules=_schedules_of(pages, decided, shas)),
         pages=pages,
         places=fold.decided,
         pending=pending,

@@ -2542,8 +2542,7 @@ def read_payload(text, definition):
     assert not isinstance(expressions, ReadFailure)
     assert len(expressions) == 1
     documentation = import_module("comment_review.reading.python.documentation")
-    decoder = getattr(documentation, "decode_documentation", None)
-    assert callable(decoder), "Python documentation payload decoding is not implemented"
+    decoder = documentation._decode_validated
     return scan, expressions[0], decoder(scan, expressions[0], definition)
 
 
@@ -2660,10 +2659,11 @@ def test_payloads_required_escapes_and_unavailable_names_fail_at_raw_escape(
 
 
 def test_payloads_reject_invalid_definition(python_definition):
-    scan, expression, _ = read_payload('"doc"\n', python_definition)
+    scan, structure = read_placement('"doc"\n', python_definition)
+    assert not isinstance(structure, ReadFailure)
     definition = replace(python_definition, reader="unsupported")
     documentation = import_module("comment_review.reading.python.documentation")
-    result = documentation.decode_documentation(scan, expression, definition)
+    result = documentation.documentation_in(scan, structure, definition)
     assert isinstance(result, ReadFailure)
     assert result.diagnostics[0].stage == ReadStage.SELECT
     assert result.diagnostics[0].code == "invalid-language-definition"
@@ -2684,7 +2684,7 @@ def section_inputs(text, definition):
     assert not isinstance(expressions, ReadFailure)
     documentation = import_module("comment_review.reading.python.documentation")
     payloads = tuple(
-        documentation.decode_documentation(scan, expression, definition)
+        documentation._decode_validated(scan, expression, definition)
         for expression in expressions
     )
     assert all(not isinstance(payload, ReadFailure) for payload in payloads)
@@ -3010,7 +3010,7 @@ def test_sections_only_compose_completed_stages(python_definition, monkeypatch):
     for module, functions in (
         ("scanner", ("scan_python",)),
         ("structure", ("logical_lines", "place_declarations")),
-        ("documentation", ("documentation_in", "decode_documentation")),
+        ("documentation", ("documentation_in", "_decode_validated")),
         ("directives", ("directives_in",)),
     ):
         stage = import_module("comment_review.reading.python." + module)

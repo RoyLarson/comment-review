@@ -48,8 +48,9 @@ and a `diff3` view. The bus puts the decisions on the master proof, and the comm
     CHIEF       `disposition` applies the chief's rulings incrementally to each
                 carried-forward place or undecided move, and a `recast` at any
                 decided place the style sheet asks it to change
-    CLOSE       `flows.chief_copy.synthesize_chief_copy` emits `EditCopy(role="copy-chief")`
-                closing the stage; `stage close --chief` builds `<run-dir>/proof_<stage>/`
+    CLOSE       `flows.chief_copy.synthesize_chief_copy` emits a post-fold `ChiefCopy`
+                closing the stage; `stage close --chief` publishes `<run-dir>/proof_<stage>/`
+                (`pages/`, `views/`, `imprimatur.json`) and records `"closed": {"chief": ...}`
 
 **One batch, not one message per disagreement.** *"all of the disagreements are sent out as
 one batch"* -- so a turn is one send and one return per role, whatever the count of places.
@@ -81,7 +82,7 @@ no module holds a maximum.
 human", not "the place is dropped": *"the copy-chief or the task agent acting as copy chief
 applies its own ruling to the final piece and puts that in the copy-chiefs edit copy."*
 `disposition` records rulings on the master proof incrementally (Process #313, #434), and
-once closed emits `EditCopy(role="copy-chief")` (`Process: #435`).
+once closed emits a post-fold `ChiefCopy` (`flows.chief_copy.synthesize_chief_copy`).
 
 **The chief may be the task agent wearing that hat.** The role is a seat, not a separate
 dispatch. Its name is `desk.proof.disposition.CHIEF`, the string `copy-chief`.
@@ -165,19 +166,24 @@ move's placement (`Process: #195`, `#393`), below.
 
 ## The passes, and the one order they run in
 
-`desk.evaluate.passes.decide(places, moves, turn)` is the whole sequence and the only entry:
+`desk.evaluate.passes.decide(places, moves, turn)` runs the nine passes in order
+(`decide_roles` then `decide_dispositions`):
 
-    for each move      placement_pass, with the chief's placement ruling where
-                       there is one; then decide_ends, which takes a withdrawn
-                       move off both ends and an agreed move's untaken movers off
-    for each place     marks_pass, then answers_pass once per turn up to `turn`
-    for each move      cover_ends: a move the chief took in from its one mover
-                       decides each end that reads exactly as the move sets it;
-                       then hold_ends: an undecided move's ends are `to-come`,
-                       except an end already refused
-    for each place     dispositions_pass
-    for each move      keep_ends: a ruling that puts an agreed move's end back
-                       to its base is refused
+    for each move      1. placement_pass, with the chief's placement ruling where
+                          there is one
+                       2. decide_ends, which takes a withdrawn move off both ends
+                          and an agreed move's untaken movers off
+    for each place     3. marks_pass
+                       4. answers_pass once per turn up to `turn`
+    for each move      5. keep_movers: refuse an agreed move end whose mover
+                          withdrew alone
+                       6. cover_ends: a move the chief took in from its one mover
+                          decides each end that reads exactly as the move sets it
+                       7. hold_ends: an undecided move's ends are `to-come`,
+                          except an end already refused
+    for each place     8. dispositions_pass
+    for each move      9. keep_ends: a ruling that puts an agreed move's end back
+                          to its base is refused
 
 **A move's placement is decided before either end's words** -- `decision-log.md Process: #195`
 and `#200`. So the placement pass and its settling run first, and the ends are then read as
@@ -358,18 +364,20 @@ an end's own reasons at that end (`desk.work.fold.Fold.run`).
 
 ## What the write end reads
 
-**Each stage's closed copy-chief edit copy** -- `decision-log.md Process: #435`.
-Once a stage's master proof closes (zero carried-forward places, zero open moves),
-`flows.chief_copy.synthesize_chief_copy` writes `EditCopy(role="copy-chief")`.
+**Each stage's closed `ChiefCopy`.**
+Once a stage's master proof closes (zero carried-forward places, zero undecided moves),
+`flows.chief_copy.synthesize_chief_copy` writes a post-fold `ChiefCopy`.
 `collate --chief-out`, `turn --chief-out`, and `disposition --out` emit it on close.
-`proof --jacket <the jacket>` sets every stage's closed chief edit copy over the manuscript in
-topology order (`flows.stage.replay`) through `flows.transcribe.transcribe_copy`, which reads
+When a run jacket is present, each Stage 5 round refreshes the pre-close bundle
+`<run-dir>/proof_<stage>/` via `flows.stage.refresh_stage_proof`.
+`proof --jacket <the jacket>` sets every stage's closed `ChiefCopy` over the manuscript in
+topology order (`flows.stage.replay`) through `flows.transcribe.transcribe_chief`, which reads
 no master proof. For each stage, it transcribes one alteration per changed place in each page's
 own place order, with an emptied place written as the delete.
 
 **A partial approval is a place filter on that same command** -- `Process: #192`. The author
 approves some decided places and not others, so `proof --jacket <the jacket> --only
-<stage>:<address>`, repeatable, passes `only` to `transcribe_copy` and leaves every other place
+<stage>:<address>`, repeatable, passes `only` to `transcribe_chief` and leaves every other place
 as the page has it. A later stage's place on a page whose replayed text differs from the text that
 stage read is refused, naming the earlier stage's places on that page the author did not accept
 (`Process: #405`). It refuses an address the chief copy does not carry, and one end of a move
@@ -379,9 +387,11 @@ both. A named place the write end sets nothing at -- it stands on the text alrea
 approved with nothing to set rather than refused. `--only` without `--jacket` is
 an argument error.
 
-**The master proof records the editorial fold; `EditCopy(role="copy-chief")` closes Stage 5.**
-`stage close --chief` validates that copy, records it in the jacket, and builds
-`<run-dir>/proof_<stage>/` (`Process: #438`).
+**The master proof records the editorial fold; `ChiefCopy` closes Stage 5.**
+`stage close --chief` validates that copy, publishes `<run-dir>/proof_<stage>/`
+(`{pages, views, imprimatur.json}`), records `"closed": {"chief": ...}` (with its
+`sha256` and optional freeform fields) in the jacket, and removes `root<stage>` for
+non-first stages.
 
 **`proof --copy` stays, for a role's own draft.** A role's copy holds that role's marks and
 nobody else's (`Process: #76`). A later stage's tree is built by `stage open`, from the
@@ -570,13 +580,18 @@ for, not the only row they fit.
 **`stage open --jacket J --stage S` builds the tree a stage reads; `stage close` records the
 proof it closed on.** Both are `flows.stage`, and both read and write only
 `<run-dir>/jacket.json` (`flows.jacket`). A stage opens once every stage its `reads` chain names
-has closed, and the first open copies the manuscript. A stage reading `"original"` is gathered
-from the checkout. Any other is gathered from `<run-dir>/root<S>`: a worktree of the jacket's
-pre-edit commit, the manuscript over it with the tracked files the checkout had deleted removed
--- the checkout as the run started, for every path -- each earlier closed proof in chain order set through
-`revise.pull` -- so the docket's page-sha refusal and the address gate run on every stage tree
--- and then `<run-dir>/freeform/draft/`. A root already on disk is refused, never reused; a build
-that refuses removes its root; once the stage is recorded, removing the root is the caller's.
+has closed, and the first open copies the manuscript. A stage reading `"original"` is gathered from the checkout and writes
+`<run-dir>/original_binder.json` as the baseline. Any other is gathered from
+`<run-dir>/root<S>`: a worktree of the jacket's pre-edit commit, the manuscript
+over it with the tracked files the checkout had deleted removed -- the checkout
+as the run started, for every path -- each earlier closed `ChiefCopy` in chain
+order set through `revise.pull` -- so the docket's page-sha refusal and the
+address gate run on every stage tree -- and then `<run-dir>/freeform/draft/`,
+with views written to `<run-dir>/views<S>/` outside the worktree. Invariant
+manuscript-root `Page.sha` values propagate from `original_binder.json` onto
+later stage binders. A root already on disk is refused, never reused; a build
+that refuses removes its root; once the stage is recorded, `stage close` removes
+`root<S>` for non-first stages.
 
 **The gather is the scope plus every page an earlier docket wrote**, so a file that received
 moved text is read at the next stage. The binder's `read_from` carries `stage`, the copies are
@@ -585,25 +600,27 @@ jacket records the root, the binder and the copies dispatched.
 
 **A stage closes when it is open** and the proof is closed, stamped with its name, and its
 `returned` equals the copies the jacket records as dispatched. The stages form one chain and a
-stage opens only once the one before it closed, so one stage is open at a time; the jacket records the proof's path
-and sha256, and a later `stage open` refuses a proof whose bytes changed since. A refusal exits
-1; a jacket or a closed proof that cannot be read as one exits 2.
+stage opens only once the one before it closed, so one stage is open at a time; the jacket records
+`"closed": {"chief": ..., "sha256": ...}` (plus optional freeform fields), and a later `stage open`
+refuses a chief copy whose bytes changed since. Pre-close Stage 5 rounds refresh
+`<run-dir>/proof_<stage>/` via `refresh_stage_proof`. A refusal exits 1; a jacket or a closed
+proof that cannot be read as one exits 2.
 
-**`stage reopen --jacket J --stage S` discards a stage that is open and has not closed, and
-opens it again** under the installed reader -- `decision-log.md Process: #410`. It removes
-`<run-dir>/root<S>` as a worktree, the stage's binder, and each copy it dispatched with its
-received binder and its `freeform/<copy name>` directory, which a relaunched dispatch would
-otherwise reuse; the first stage's root is the checkout and is never removed. The jacket entry
-is cleared last, so a removal that leaves anything on disk refuses with the entry kept and a
-later reopen removes it. Then it opens as `stage open` does. A stage not opened or already
-closed is refused, exit 1; an unreadable jacket exits 2. Under the one-chain rule no later stage
-can be open beside it.
+**`stage reopen --jacket J --stage S` discards an open or closed stage and every
+downstream stage in reverse topology order, then opens `S` again** under the
+installed reader. It verifies the checkout against `original_binder.json`,
+removes `root<k>` worktrees (never the checkout itself), `views<k>`,
+`proof_<k>`, binders, copies with received binders, freeform stage outputs,
+round files, and final proof/accepted/scratch directories, clears their jacket
+entries last so a partial removal stays tracked, and opens `S` again. A stage
+not opened is refused, exit 1; an unreadable jacket exits 2.
 
 **`proof --jacket J --out D` sets the whole run, and `--only <stage>:<address>` is the author's
 approval over it** -- `decision-log.md Process: #405`. `flows.stage.replay` builds a tree as
-`stage open` builds a root, without the freeform drafts, and sets every stage's closed proof over
-it in topology order through `revise.pull`, each transcribed with that stage's accepted places
-alone when `--only` is given. `D` holds one draft per page a proof set, at its repo path.
+`stage open` builds a root, without the freeform drafts, and sets every stage's closed `ChiefCopy`
+over it in topology order through `revise.pull`, each transcribed with that stage's accepted places
+alone when `--only` is given. `D` holds the bundle `{pages, views, imprimatur.json}` with one draft
+per page a proof set under `D/pages/<rel>`.
 Accepting every place sets the last stage's tree with its own proof over it. A later stage's
 place on a page whose replayed text differs from what that stage read is refused by the docket's
 page-sha refusal, and the refusal names each earlier `<stage>:<address>` on that page the author
@@ -628,8 +645,8 @@ updated paragraph as raw text ([`the-mark.md`](the-mark.md)). The chief can take
 | | |
 | --- | --- |
 | disagreements collected at the fold | `flows.places.places_of`, `desk.evaluate.passes.marks_pass` |
-| the docket the write end sets from | `flows.transcribe.transcribe_copy`, from `EditCopy(role="copy-chief")` (`flows.chief_copy.synthesize_chief_copy`) |
-| the author's partial approval | `transcribe_copy`'s `only` argument; the flag is `proof --only` |
+| the docket the write end sets from | `flows.transcribe.transcribe_chief`, from `ChiefCopy` (`flows.chief_copy.synthesize_chief_copy`) |
+| the author's partial approval | `transcribe_chief`'s `only` argument; the flag is `proof --only` |
 | what a page holds at an address -- the base and anchor a place is built on | `flows.on_the_page.held_at`, read by `flows.places.bases_and_anchors` and `flows.verify` |
 | which places a stage deals | `desk.stages.deals`, read by `flows.distribute.seed` and `flows.verify.admit` |
 | the tree a stage reads, and the order stages open and close | `flows.stage.open_stage`, `reopen_stage` and `close_stage`; the command is `stage open` / `stage reopen` / `stage close` |
@@ -678,12 +695,12 @@ updated paragraph as raw text ([`the-mark.md`](the-mark.md)). The chief can take
 | the chief rules an undecided move's placement once, then its ends | `Process: #195` item 4, `#201` | `desk.evaluate.move._ruled`, `flows.bus._on_dispositions` |
 | the dropped-words list is advisory | `Process: #163`, `#177` | `desk.marks.table._correct_notes`, `events.Advised` |
 | copies from different trees are refused | `Process: #178` | `flows.verify.admit` |
-| the write end reads `EditCopy(role="copy-chief")` | `Process: #435` | `flows.chief_copy.synthesize_chief_copy`, `flows.transcribe.transcribe_copy`, `commands/proof.py` |
+| the write end reads `ChiefCopy` | `Process: #435` | `flows.chief_copy.synthesize_chief_copy`, `flows.transcribe.transcribe_chief`, `commands/proof.py` |
 | lone non-drop changes auto-settle before a multi-role stage | `Process: #437` | `desk.evaluate.passes._settled_single_side`, `desk.evaluate.move.placement_pass`, `flows.stage.stage_of` |
 | no drift check: nothing asks whether a page changed | `Process: #62`, `#185` | nothing |
 | a short shard or an unruled place rolls the round back | `Process: #186` | `flows.verify.admit`, `flows.mark_errors`, `flows.bus._on_copies` |
 | the fold's base is the page's text | `Process: #125`, `#187` | `flows.on_the_page`, `flows.places.bases_and_anchors`, `flows.bus._on_copies` |
-| a partial approval is a place filter on `proof` | `Process: #192` | `flows.transcribe.transcribe_copy`, `commands/proof.py` |
+| a partial approval is a place filter on `proof` | `Process: #192` | `flows.transcribe.transcribe_chief`, `commands/proof.py` |
 | compaction is a stage, dealt the places over its cap | `Process: #193` | `desk/topology.py`'s three keys, `desk.stages.deals` and `not_admitted` |
 | an empty recast drops the paragraph | `Process: #299` | `desk.proof.disposition.RecastRuling` |
 | a `clean`, `correct` or `patch` answer owes a source | `Process: #306` | `desk.proof.answer`'s `owes_sources` |

@@ -12,8 +12,8 @@ class Source(TypedDict):
     """One source as a mark holds it, once `problems` has found none.
 
     !! PAIRS, NOT STRINGS. A `path:line | text` string reads for a human and
-    cannot be checked -- nothing can confirm the verbatim string sits near the
-    cited line.
+    cannot be checked -- nothing can confirm the verbatim string starts on the
+    cited `path:line` line or appears at the cited `path@cue` place.
 
     ! `ran` is the command that SETTLED the claim, for a claim settled by
     running something; `sources` otherwise records WHAT was seen and never HOW.

@@ -4,7 +4,6 @@
     admitted(copy) -> (the copy's identity table, []) or ({}, problems)
     place_on_the_page(copies, address, root, imprints)
                          -> (that sheet's marks, a slot, []) or (None, {}, problems)
-    marks_on(copy) -> every entry on it that parses as a mark
     quoted_sources(root, sources) -> each source with its `verbatim` read in
     withdraw(copy, address, instruction, quote) -> one placed ruling taken back
     read_at_value(value) -> `value`, or the normalized file text for `@path`
@@ -72,7 +71,6 @@ from pathlib import Path
 
 from comment_review import constants
 from comment_review.desk.collator import (
-    Cache,
     CueLookup,
     address_path_escapes,
     cite_address,
@@ -85,7 +83,6 @@ from comment_review.desk.proof.mark import (
     ROLE_FIELDS,
     BlankMark,
     Instruction,
-    Mark,
     filled,
     mark_type,
     read_mark,
@@ -99,8 +96,9 @@ from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
+from comment_review.flows.source import Cache, line_reader
 from comment_review.flows.verify import admit, matter_mark_problem
-from comment_review.machine.repo import can_escape, read_raw
+from comment_review.machine.repo import read_raw
 from comment_review.reading.addresser import (
     cue_of,
     holds_carriage_return,
@@ -338,6 +336,7 @@ def quoted_sources(
         return None, ["`sources` must be a list of `{cite, verbatim}` objects"]
     out: list = []
     line_cache: Cache = {} if cache is None else cache
+    read_lines = line_reader(root, line_cache) if root is not None else None
     active_lookup: CueLookup | None = cue_lookup
     for i, source in enumerate(sources, 1):
         shape = entry_problems(f"source {i}", source, completing=True)
@@ -352,23 +351,16 @@ def quoted_sources(
         parsed = cite_at(cite)
         if parsed is not None:
             path, lineno = parsed
-            if can_escape(path):
+            if constants.can_escape(path):
                 return None, [
                     f"source {i}: `cite` {cite!r} names a path outside the checkout"
                 ]
-            if root is None:
+            if read_lines is None:
                 return None, [
                     f"source {i}: `cite` {cite!r} carries no `verbatim` and there is"
                     " no checkout to read the line from"
                 ]
-            if path not in line_cache:
-                try:
-                    line_cache[path] = tuple(
-                        constants.text_lines(read_raw(root / path))
-                    )
-                except READ_ERRORS:
-                    line_cache[path] = None
-            lines = line_cache[path]
+            lines = read_lines(path)
             if lines is None:
                 return None, [
                     f"source {i}: `cite` {cite!r} does not resolve -- the file "
@@ -421,26 +413,6 @@ def quoted_sources(
         if shape:
             return None, shape
     return out, []
-
-
-def marks_on(copy: dict) -> list[Mark]:
-    """Every entry on this copy that parses as a mark, in sheet then mark order.
-
-    A slot nobody ruled on is not one, and neither is an entry the parse
-    refuses -- `flows.mark_errors` is what names those, and a walk that has to
-    read what a role already placed is not the place to name them again.
-    """
-    out: list[Mark] = []
-    for sheet in copy.get("sheets", []):
-        if not isinstance(sheet, dict):
-            continue
-        for entry in sheet.get("marks") or []:
-            if untouched(entry):
-                continue
-            mark, _why = read_mark("", entry)
-            if mark is not None:
-                out.append(mark)
-    return out
 
 
 def _row_of(named: object):

@@ -12,13 +12,15 @@ any tree, and answers whether the setting changed anything but prose.
 
 ## 2. What it may import, and what may import it
 
-It is the write end. It reaches down to a leaf -- `machine`, `reading`, `concordance` -- rather
-than across to `binder` or `desk`; a flow hands it what it needs, since a flow is neither end
-and runs the steps. The reasoning is in [`conventions.md`](../../conventions.md), *No direct
-coupling between the ends and the middle*.
+It is the write end. It reaches down to a leaf -- `reading`, `differences`, `constants`,
+`exceptions`, `read_from` -- rather than across to `binder` or `desk`; it does not import
+`machine` either. A flow hands it what it needs, since a flow is neither end and runs the steps.
+The reasoning is in [`conventions.md`](../../conventions.md), *No direct coupling between the ends
+and the middle*.
 
-One crossing is open and filed: `results/compositor.py` imports `Page` and `page_for` from the
-read end. It is in `conventions.md`'s table of four couplings, measured 2026-08-31.
+`results/compositor.py` takes a reader-side `CompositorPage` protocol (using `Paragraph` and `Cues`
+from the `reading` leaf) and performs no filesystem I/O; `flows/proof_setter.py` writes the set
+text through `machine.repo.write_raw`.
 
 ## 3. Each module: what it owns
 
@@ -39,7 +41,7 @@ the design intent."*
 | --- | --- | --- |
 | `galley.reset` | a page, and `{address: text}` where `None` is a delete | one sentence per edit it could not place; empty means all landed |
 | `compositor.set_page` | the page the galley has updated | the file's text |
-| `compositor.draft` | that page, and a directory | the drafted file's path |
+| `flows.proof_setter` | calls `machine.repo.write_raw(target, compositor.set_page(page))` | the drafted file's path |
 
 `reset` resolves nothing. Roy, 2026-08-25: *"the galley shouldn't be resolving the page ... it
 should get handed the page, the cues-new text or a delete."* A page names its own file, so the

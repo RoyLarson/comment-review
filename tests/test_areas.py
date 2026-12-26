@@ -6,10 +6,10 @@ things from having import circles and keeps a single definition for what a thing
 is."* And the rule those serve: *"No direct coupling inside of ends and middle,
 flows are neither they run the steps."*
 
+    MACHINE     machine                 exceptions only
     LEAF        reading, differences,   other leaves only
                 constants, exceptions,
                 read_from
-    MACHINE     machine                 exceptions only
     INDEX       concordance             a leaf
     READ END    binder                  a leaf
     MIDDLE      desk                    a leaf
@@ -18,16 +18,15 @@ flows are neither they run the steps."*
     COMMAND     commands                commands siblings, flows, and the leaves
 
 !! THE QUIET HALF IS WHAT THIS CHECKS, NOT THE LOUD ONE. A cycle announces
-itself at import, and this tree has none -- measured 2026-08-31 by walking every
-`ImportFrom`. The failure with no symptom is the DEFINITION: a module reaching
-across has to know the other area's rules, so the rules end up stated twice and
-one copy goes stale.
+itself at import, and this tree has none. The failure with no symptom is the
+DEFINITION: a module reaching across has to know the other area's rules, so the
+rules end up stated twice and one copy goes stale.
 
-!! IT ASSERTS AN EXACT SET, NOT AN EMPTY ONE, BECAUSE THREE CROSSINGS ARE STILL
-OPEN. A test demanding zero would fail for reasons this branch is not fixing,
-and would then be relaxed rather than read -- which `docs/conventions.md` names
-as the one crossing this repo has no tolerance for. Naming them makes a NEW
-crossing fail while an old one stays visible and countable.
+! Pure areas (`reading`, `concordance`, `binder`, `desk`, `docket`, `results`)
+also carry no direct filesystem reads, writes, or replacements (`open`,
+`Path.read_text`, `Path.read_bytes`, `Path.write_text`, `Path.write_bytes`,
+`os.replace`). The single shipped-resource read in `reading/language.py` reads
+bundled TOML definitions through `importlib.resources.files`, not checkout I/O.
 
 ! IT IS A `backend` TEST DESPITE READING LIKE A GATE. `docs/lanes.md` files a
 test under the lane that owns what it ASKS, and this asks whether the Python's
@@ -42,75 +41,283 @@ import pytest
 from conftest import ROOT
 
 SRC = ROOT / "src" / "comment_review"
+_REAL_SRC = SRC
 
-#: Each area, and the areas it may NOT name. A LEAF is absent because it may
-#: import nothing above it and names no area at all; `flows` is absent because
-#: it may reach anywhere -- it runs the steps. `commands` may import sibling
-#: command modules, `flows`, and the leaves only.
-FORBIDDEN = {
-    "binder": ("desk", "docket", "results"),
-    "desk": ("binder", "docket", "results"),
-    "docket": ("binder", "desk", "results"),
-    "results": ("binder", "desk", "docket"),
-    "commands": ("machine", "binder", "desk", "docket", "results", "concordance"),
+LEAVES = frozenset({"reading", "differences", "constants", "exceptions", "read_from"})
+PURE_AREAS = ("reading", "concordance", "binder", "desk", "docket", "results")
+
+#: Each area and the areas it may import (in addition to itself).
+ALLOWED: dict[str, frozenset[str]] = {
+    "machine": frozenset({"exceptions"}),
+    "reading": LEAVES,
+    "differences": LEAVES,
+    "constants": LEAVES,
+    "exceptions": LEAVES,
+    "read_from": LEAVES,
+    "concordance": LEAVES,
+    "binder": LEAVES,
+    "desk": LEAVES,
+    "docket": LEAVES,
+    "results": LEAVES,
+    "flows": frozenset(),
+    "commands": frozenset({"commands", "flows", *LEAVES}),
+}
+ALL_AREAS = frozenset(ALLOWED)
+ALLOWED["flows"] = ALL_AREAS
+
+#: Top-level modules under `src/comment_review/` and what they may import.
+TOP_LEVEL_ALLOWED: dict[str, frozenset[str]] = {
+    "__init__.py": frozenset(),
+    "__main__.py": frozenset({"commands", *LEAVES}),
 }
 
-#: The crossings that EXIST and are not yet repaired, measured 2026-08-31 and
-#: recorded in `docs/conventions.md`. Each is a real defect; this set is what
-#: keeps them visible rather than asserted away.
-#:
-#: !! A ROW LEAVES THIS SET WHEN THE IMPORT GOES, NEVER TO MAKE A TEST PASS.
-#: `desk/collator.py -> comment_review.docket.docket` was the fourth and left at
-#: `P55`: the middle no longer builds the write end's artifact, because
-#: `flows/transcribe.py::transcribe_copy` does.
-KNOWN = {
-    # WRITE END -> READ END. `results/compositor.py` reads `Page` and `page_for`.
-    "results/compositor.py: comment_review.binder.page",
+#: Derived negative map for every area except `flows` (which may import all).
+FORBIDDEN: dict[str, frozenset[str]] = {
+    area: ALL_AREAS - allowed - {area}
+    for area, allowed in ALLOWED.items()
+    if area != "flows"
 }
+for _file, _allowed in TOP_LEVEL_ALLOWED.items():
+    FORBIDDEN[_file] = ALL_AREAS - _allowed
+
+#: Zero tolerated area crossings.
+KNOWN: set[str] = set()
+
+_IO_ATTRS = frozenset({"read_text", "read_bytes", "write_text", "write_bytes"})
+_SRC_AST_CACHE: dict[Path, ast.AST] | None = None
+
+
+def _ast_for(path: Path, root: Path) -> ast.AST:
+    """Return parsed AST for `path`, caching scans over the real `SRC` tree."""
+    global _SRC_AST_CACHE
+    if root != _REAL_SRC:
+        return ast.parse(path.read_text(encoding="utf-8"))
+    if _SRC_AST_CACHE is None:
+        _SRC_AST_CACHE = {
+            p: ast.parse(p.read_text(encoding="utf-8"))
+            for p in sorted(_REAL_SRC.rglob("*.py"))
+        }
+    return _SRC_AST_CACHE[path]
+
+
+def _area_target(area: str, root: Path = SRC) -> Path:
+    """Resolve an area key (package dir or leaf `.py` file) under `root`."""
+    py_file = root / f"{area}.py"
+    if py_file.is_file():
+        return py_file
+    return root / area
 
 
 def crossings(forbidden: dict | None = None) -> set[str]:
     """Every import a module makes into an area that module may not name."""
     found = set()
-    for area, may_not in (forbidden or FORBIDDEN).items():
-        area_path = SRC / area
+    for area, may_not in (FORBIDDEN if forbidden is None else forbidden).items():
+        area_path = _area_target(area, SRC)
         paths = [area_path] if area_path.is_file() else sorted(area_path.rglob("*.py"))
         for path in paths:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = _ast_for(path, SRC)
             rel = path.relative_to(SRC).as_posix()
+            _module_name, pkg_parts = _module_identity(rel)
             for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        parts = alias.name.split(".")
-                        if (
-                            len(parts) > 1
-                            and parts[0] == "comment_review"
-                            and parts[1] in may_not
-                        ):
-                            found.add(f"{rel}: {alias.name}")
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    parts = node.module.split(".")
-                    if parts[0] != "comment_review":
+                if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                    continue
+                for target in _imported_targets(node, pkg_parts):
+                    parts = target.split(".")
+                    if (
+                        len(parts) > 1
+                        and parts[0] == "comment_review"
+                        and parts[1] in may_not
+                    ):
+                        found.add(f"{rel}: {target}")
+    return found
+
+
+def _collect_import_aliases(
+    tree: ast.AST,
+) -> tuple[set[str], set[str], set[str], set[str], set[str], set[str], set[str]]:
+    """Collect module and symbol aliases used for I/O and package resource checks."""
+    builtins_mods: set[str] = set()
+    io_mods: set[str] = set()
+    os_mods: set[str] = set()
+    open_fns: set[str] = set()
+    replace_fns: set[str] = set()
+    files_fns: set[str] = set()
+    resources_mods: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if alias.name == "builtins":
+                    builtins_mods.add(name)
+                elif alias.name == "io":
+                    io_mods.add(name)
+                elif alias.name == "os":
+                    os_mods.add(name)
+                elif alias.name == "importlib.resources":
+                    resources_mods.add(name)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if node.module in ("builtins", "io") and alias.name == "open":
+                    open_fns.add(name)
+                elif node.module == "os" and alias.name == "replace":
+                    replace_fns.add(name)
+                elif node.module == "importlib.resources" and alias.name == "files":
+                    files_fns.add(name)
+    return (
+        builtins_mods,
+        io_mods,
+        os_mods,
+        open_fns,
+        replace_fns,
+        files_fns,
+        resources_mods,
+    )
+
+
+def _is_files_call(
+    node: ast.AST, files_fns: set[str], resources_mods: set[str]
+) -> bool:
+    """Whether `node` is `importlib.resources.files(...)` (optionally chained)."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Attribute) and func.attr == "joinpath":
+        return _is_files_call(func.value, files_fns, resources_mods)
+    if isinstance(func, ast.Name) and func.id in files_fns:
+        return True
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "files"
+        and isinstance(func.value, ast.Name)
+        and func.value.id in resources_mods
+    )
+
+
+def _resource_read_calls(
+    tree: ast.AST, files_fns: set[str], resources_mods: set[str]
+) -> set[ast.Call]:
+    """`entry.read_text(...)` calls inside `for` loops over `files(...).iterdir()`."""
+    exempt: set[ast.Call] = set()
+    if not files_fns and not resources_mods:
+        return exempt
+
+    def walk_scope(body: list[ast.stmt], folders: set[str], entries: set[str]) -> None:
+        local_folders = set(folders)
+        for stmt in body:
+            if isinstance(stmt, ast.Assign) and _is_files_call(
+                stmt.value, files_fns, resources_mods
+            ):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        local_folders.add(target.id)
+                continue
+            if isinstance(stmt, ast.For) and isinstance(stmt.target, ast.Name):
+                iter_call = stmt.iter
+                if (
+                    isinstance(iter_call, ast.Call)
+                    and iter_call.args
+                    and isinstance(iter_call.func, ast.Name)
+                    and iter_call.func.id == "sorted"
+                ):
+                    iter_call = iter_call.args[0]
+                is_resource_iter = (
+                    isinstance(iter_call, ast.Call)
+                    and isinstance(iter_call.func, ast.Attribute)
+                    and iter_call.func.attr == "iterdir"
+                    and (
+                        (
+                            isinstance(iter_call.func.value, ast.Name)
+                            and iter_call.func.value.id in local_folders
+                        )
+                        or _is_files_call(
+                            iter_call.func.value, files_fns, resources_mods
+                        )
+                    )
+                )
+                loop_entries = (
+                    entries | {stmt.target.id}
+                    if is_resource_iter
+                    else entries - {stmt.target.id}
+                )
+                walk_scope(stmt.body, local_folders, loop_entries)
+                walk_scope(stmt.orelse, local_folders, entries)
+                continue
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # Fresh local scope per function so a same-named variable in
+                # another function is never exempted.
+                walk_scope(stmt.body, set(), set())
+                continue
+            for node in ast.walk(stmt):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "read_text"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in entries
+                ):
+                    exempt.add(node)
+
+    if isinstance(tree, ast.Module):
+        walk_scope(tree.body, set(), set())
+    return exempt
+
+
+def direct_io(root: Path = SRC, areas: tuple[str, ...] = PURE_AREAS) -> set[str]:
+    """Direct file I/O calls inside the named areas."""
+    found: set[str] = set()
+    for area in areas:
+        area_path = _area_target(area, root)
+        paths = [area_path] if area_path.is_file() else sorted(area_path.rglob("*.py"))
+        for path in paths:
+            tree = _ast_for(path, root)
+            rel = path.relative_to(root).as_posix()
+            (
+                builtins_mods,
+                io_mods,
+                os_mods,
+                open_fns,
+                replace_fns,
+                files_fns,
+                resources_mods,
+            ) = _collect_import_aliases(tree)
+            exempt = _resource_read_calls(tree, files_fns, resources_mods)
+            open_mods = builtins_mods | io_mods
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                if isinstance(func, ast.Name) and (
+                    func.id == "open" or func.id in open_fns
+                ):
+                    found.add(f"{rel}:{node.lineno}: open")
+                elif isinstance(func, ast.Name) and func.id in replace_fns:
+                    found.add(f"{rel}:{node.lineno}: os.replace")
+                elif (
+                    isinstance(func, ast.Attribute)
+                    and isinstance(func.value, ast.Name)
+                    and func.value.id in open_mods
+                    and func.attr == "open"
+                ):
+                    kind = "builtins" if func.value.id in builtins_mods else "io"
+                    found.add(f"{rel}:{node.lineno}: {kind}.open")
+                elif (
+                    isinstance(func, ast.Attribute)
+                    and isinstance(func.value, ast.Name)
+                    and func.value.id in os_mods
+                    and func.attr == "replace"
+                ):
+                    found.add(f"{rel}:{node.lineno}: os.replace")
+                elif isinstance(func, ast.Attribute) and func.attr in _IO_ATTRS:
+                    if node in exempt:
                         continue
-                    if len(parts) > 1 and parts[1] in may_not:
-                        found.add(f"{rel}: {node.module}")
-                    elif len(parts) == 1:
-                        for alias in node.names:
-                            if alias.name in may_not:
-                                found.add(f"{rel}: comment_review.{alias.name}")
+                    found.add(f"{rel}:{node.lineno}: {func.attr}")
     return found
 
 
 @pytest.fixture(scope="module")
 def found() -> set[str]:
-    """`crossings()` over the real `FORBIDDEN`, computed once for this file.
-
-    ! IT PARSES 19 FILES, and two tests ask the same question of them. The walk
-    is pure -- same tree, same map, same answer -- so running it per test was an
-    exact duplication of a pure function's input rather than two measurements.
-    The witness below cannot share it: it passes a different map, which is the
-    whole point of it.
-    """
+    """`crossings()` over the real `FORBIDDEN`, computed once for this file."""
     return crossings()
 
 
@@ -119,8 +326,34 @@ def test_a_leaf_file_crossing_is_detected(tmp_path, monkeypatch):
         "from comment_review.desk.proof.place import Place\n", encoding="utf-8"
     )
     monkeypatch.setitem(crossings.__globals__, "SRC", tmp_path)
-    assert crossings({"differences.py": ("desk",)}) == {
+    assert crossings({"differences": FORBIDDEN["differences"]}) == {
         "differences.py: comment_review.desk.proof.place"
+    }
+
+
+def test_upward_and_relative_area_crossings_are_detected(tmp_path, monkeypatch):
+    for pkg in ("machine", "desk", "results"):
+        (tmp_path / pkg).mkdir()
+    (tmp_path / "machine" / "bad.py").write_text(
+        "from comment_review.reading import series\n", encoding="utf-8"
+    )
+    (tmp_path / "desk" / "bad.py").write_text(
+        "from comment_review.machine.repo import read_raw\n", encoding="utf-8"
+    )
+    (tmp_path / "results" / "bad.py").write_text(
+        "from ..binder.page import Page\n", encoding="utf-8"
+    )
+    monkeypatch.setitem(crossings.__globals__, "SRC", tmp_path)
+    assert crossings(
+        {
+            "machine": FORBIDDEN["machine"],
+            "desk": FORBIDDEN["desk"],
+            "results": FORBIDDEN["results"],
+        }
+    ) == {
+        "machine/bad.py: comment_review.reading.series",
+        "desk/bad.py: comment_review.machine.repo",
+        "results/bad.py: comment_review.binder.page",
     }
 
 
@@ -156,27 +389,97 @@ def test_a_commands_crossing_is_detected(tmp_path, monkeypatch):
 )
 def test_pure_helpers_reach_no_higher_area(leaf):
     assert (SRC / f"{leaf}.py").is_file()
-    assert (
-        crossings(
-            {
-                f"{leaf}.py": (
-                    "machine",
-                    "binder",
-                    "desk",
-                    "docket",
-                    "results",
-                    "flows",
-                    "commands",
-                    "concordance",
-                )
-            }
-        )
-        == set()
-    )
+    assert crossings({leaf: FORBIDDEN[leaf]}) == set()
+
+
+def test_every_top_level_module_belongs_to_the_area_map():
+    known = ALL_AREAS | set(TOP_LEVEL_ALLOWED)
+    found_top: set[str] = set()
+    for entry in SRC.iterdir():
+        if entry.name == "__pycache__":
+            continue
+        if entry.is_dir() and any(entry.rglob("*.py")):
+            found_top.add(entry.name)
+        elif entry.suffix == ".py":
+            stem = entry.stem
+            found_top.add(stem if stem in LEAVES else entry.name)
+    assert found_top == known
 
 
 def test_no_area_reaches_across_except_known_crossings(found):
     assert found == KNOWN
+
+
+def test_no_pure_area_performs_direct_file_io():
+    assert direct_io() == set()
+
+
+def test_direct_io_catches_every_banned_call(tmp_path):
+    desk = tmp_path / "desk"
+    desk.mkdir()
+    (desk / "bad.py").write_text(
+        "\n".join(
+            [
+                "import builtins as b",
+                "import io as i",
+                "import os as o",
+                "from builtins import open as b_open",
+                "from io import open as i_open",
+                "from os import replace as os_swap",
+                "from pathlib import Path",
+                "open('a')",
+                "b.open('a')",
+                "i.open('a')",
+                "b_open('a')",
+                "i_open('a')",
+                "Path('a').read_text()",
+                "Path('a').read_bytes()",
+                "Path('a').write_text('x')",
+                "Path('a').write_bytes(b'x')",
+                "o.replace('a', 'b')",
+                "os_swap('a', 'b')",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    reading = tmp_path / "reading"
+    reading.mkdir()
+    (reading / "language.py").write_text(
+        "\n".join(
+            [
+                "from importlib.resources import files",
+                "from pathlib import Path",
+                "def good():",
+                "    folder = files('comment_review').joinpath('references')",
+                "    for entry in sorted(folder.iterdir(), key=lambda p: p.name):",
+                "        entry.read_text(encoding='utf-8')",
+                "def bad():",
+                "    entry = Path('a')",
+                "    entry.read_text()",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert direct_io(tmp_path, ("desk", "reading")) == {
+        "desk/bad.py:8: open",
+        "desk/bad.py:9: builtins.open",
+        "desk/bad.py:10: io.open",
+        "desk/bad.py:11: open",
+        "desk/bad.py:12: open",
+        "desk/bad.py:13: read_text",
+        "desk/bad.py:14: read_bytes",
+        "desk/bad.py:15: write_text",
+        "desk/bad.py:16: write_bytes",
+        "desk/bad.py:17: os.replace",
+        "desk/bad.py:18: os.replace",
+        "reading/language.py:9: read_text",
+    }
+
+
+def test_direct_io_witness_sees_real_flow_io():
+    assert direct_io(SRC, ("flows",)), "the direct_io walker found nothing at all"
 
 
 def test_the_middle_no_longer_builds_the_write_ends_artifact(found):
@@ -229,7 +532,7 @@ def _imported_targets(node: ast.AST, pkg_parts: tuple[str, ...]) -> list[str]:
                 base_module = ".".join(base)
         if not base_module:
             return []
-        if base_module == "comment_review.reading":
+        if base_module in ("comment_review", "comment_review.reading"):
             targets.extend(f"{base_module}.{alias.name}" for alias in node.names)
         else:
             targets.append(base_module)
@@ -253,8 +556,10 @@ def language_crossings(root: Path = SRC) -> set[tuple[str, str]]:
         module_parts = module_name.split(".")
         if module_name == "comment_review.reading.readers":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = _ast_for(path, root)
         for node in ast.walk(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
             for target in _imported_targets(node, pkg_parts):
                 parts = target.split(".")
                 if (
@@ -273,7 +578,8 @@ def language_crossings(root: Path = SRC) -> set[tuple[str, str]]:
 def test_every_area_in_the_map_exists(area):
     """! A TYPO IN `FORBIDDEN` WOULD MAKE THIS CHECK ASK LESS AND STILL PASS,
     because `rglob` over a missing directory yields nothing."""
-    assert (SRC / area).is_dir(), f"{area} is not an area of src/comment_review"
+    target = _area_target(area)
+    assert target.exists(), f"{area} is not an area of src/comment_review"
 
 
 def test_no_module_outside_readers_and_language_package_imports_a_language_reader():

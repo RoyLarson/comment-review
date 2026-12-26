@@ -59,7 +59,6 @@ from comment_review.flows.proof_io import load_proof
 from comment_review.flows.revise import (
     AddressesMoved,
     Pulled,
-    _set_by,
     assert_addresses_held,
     pull,
 )
@@ -265,7 +264,7 @@ class TestDocketOf:
         )
         assert code == 0, out
         assert output.exists()
-        drafted = (output / "m.py").read_text(encoding="utf-8")
+        drafted = (output / "pages" / "m.py").read_text(encoding="utf-8")
         assert "# one" in drafted
         assert "# 2" in drafted
         assert before == {
@@ -455,19 +454,6 @@ class TestDocketOf:
             ("b1", mark.anchor),
         ]
 
-    def test_the_schedule_carries_the_copys_own_role(self, tmp_path):
-        """! The copy's role, not a per-place one. An ordinary role's copy names
-        that role; the fold's names `copy-chief`. Either is what set the page."""
-        root = tmp_path / "repo"
-        copy = a_copy(
-            root,
-            "ownership-context",
-            {"m.py@b1": "# a paragraph\n"},
-            {"m.py@b1": a_correct("m.py@b1", sentence="a paragraph")},
-        )
-        docket = transcribe_copy(copy, root).docket
-        assert docket.schedules[0].role == "ownership-context"
-
     def test_a_sheet_becomes_a_schedule_with_its_own_path_and_sha(self, tmp_path):
         root = tmp_path / "repo"
         copy = a_copy(
@@ -505,28 +491,6 @@ class TestDocketOf:
         )
         schedule = transcribe_copy(copy, root).docket.schedules[0]
         assert [(one.cue, one.text) for one in schedule.alterations] == [("b1", None)]
-
-    def test_set_by_names_the_role_whose_copy_was_pulled(self, tmp_path):
-        """!! Which role set a place is answered by which copy you pulled from.
-        Roy, 2026-09-02: *"If we are pulling from the individual roles already
-        then we know the answer."* `_set_by` maps every altered address to the
-        schedule's role, so a role's own copy attributes every place to that
-        role -- and the copy chief's attributes them to the fold, which is what
-        set them.
-
-        ! It was `tests/test_docket.py::test_set_by_stops_mapping_everything_to_
-        empty`, which built a `MasterProof` and went through `docket_from`. The
-        subject is the same and the input is now the one production carries.
-        """
-        root = tmp_path / "repo"
-        copy = a_copy(
-            root,
-            "module-context",
-            {"m.py@b1": "# one\n"},
-            {"m.py@b1": a_correct("m.py@b1", sentence="one")},
-        )
-        docket = transcribe_copy(copy, root).docket
-        assert set(_set_by(docket).values()) == {"module-context"}
 
     def test_a_page_nobody_ruled_on_gets_no_schedule(self, tmp_path):
         """!! An untouched slot is not an alteration. A seeded copy carries a
@@ -1362,7 +1326,7 @@ def test_matching_failed_readings_cannot_pass_the_address_gate(tmp_path, raw, co
         readings.append(page_of(path, rel="m.py"))
     assert all(isinstance(reading, ReadFailure) for reading in readings)
     assert readings[0] == readings[1]
-    pulled = Pulled(revise, {}, [], {})
+    pulled = Pulled(revise, [], {})
     with pytest.raises(AddressesMoved) as raised:
         assert_addresses_held(original, pulled, ["m.py"])
     assert code in str(raised.value)
@@ -1381,8 +1345,10 @@ def test_the_gate_raises_on_a_docket_page_whose_addresses_moved(tmp_path, monkey
     docket = a_docket_over(repo, ["mark.py"])
     real_run = proof_setter.run
 
-    def drafts_then_moves_the_code(docket, repo, into):
-        drafted, refusals = real_run(docket, repo, into)
+    def drafts_then_moves_the_code(docket, repo, into, *, manuscript_root=None):
+        drafted, refusals = real_run(
+            docket, repo, into, manuscript_root=manuscript_root
+        )
         for made in drafted:
             added = b"\n\ndef added():\n    return 1\n"
             made.draft.write_bytes(made.draft.read_bytes() + added)

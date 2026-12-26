@@ -296,8 +296,11 @@ class TestARulingIsPlaced:
     )
     def test_dash_led_at_path_change_is_read_as_a_value(self, run, flag_builder, prose):
         """`mark-defects` T60: dash-led content in `@path` does not trip argparse."""
-        to_file = run.dir / "change.txt"
-        to_file.write_text(prose + "\n", encoding="utf-8")
+        reason_file = run.dir / "reason.txt"
+        reason_file.write_text(prose + "\n", encoding="utf-8")
+        commented = f"# {prose}"
+        change_file = run.dir / "change.txt"
+        change_file.write_text(commented + "\n", encoding="utf-8")
         code, out = run(
             "--address",
             "m.py@b1",
@@ -306,15 +309,18 @@ class TestARulingIsPlaced:
             "--from",
             "# one\n# two\n# three",
             "--to",
-            f"@{to_file}",
+            f"@{change_file}",
             "--reason",
-            "replace with dash-led prose",
+            f"@{reason_file}",
             "--cite",
             "m.py:5",
-            *flag_builder(to_file),
+            *flag_builder(change_file),
         )
         assert code == command.OK, out
-        assert run.copy()["sheets"][0]["marks"][0]["change"] == prose
+        saved = run.copy()["sheets"][0]["marks"][0]
+        assert saved["reason"] == prose
+        assert saved["claim"]["to"] == commented
+        assert saved["change"] == commented
 
     def test_dash_led_at_path_drop_is_read_as_a_value(
         self, tmp_path, monkeypatch, capsys

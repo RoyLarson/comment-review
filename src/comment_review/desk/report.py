@@ -134,16 +134,3 @@ def rollback(
 ) -> list[Refused | AsksTheHuman | AsksMatterApproval | RolledBack]:
     """Report the blockers in order, then the rollback they caused."""
     return [*blockers, RolledBack()]
-
-
-Event = (
-    Refused
-    | AsksTheHuman
-    | AsksMatterApproval
-    | CarriedForward
-    | PlacementCarried
-    | Advised
-    | Decided
-    | Committed
-    | RolledBack
-)

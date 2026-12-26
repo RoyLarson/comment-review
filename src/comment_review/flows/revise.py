@@ -39,23 +39,17 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages, context_for
 from comment_review.machine.repo import remove_tree, undraftable
-from comment_review.reading.addresser import address_for
 from comment_review.reading.context import Imprint, ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 
 
 class Pulled(NamedTuple):
-    """One revise: where it landed and who set what.
+    """One revise: where it landed, refusals, and documented cues.
 
     Attributes:
         root: the revise -- each page the docket schedules, as drafted, at its
             repo path under this directory, and no other file. Absent when
             `refusals` is non-empty.
-        set_by: address -> the role that set it, over every alteration the
-            docket named. `role` is one per page of the docket and optional
-            -- `flows.transcribe.transcribe_copy` writes the source copy's own
-            role (including `copy-chief`); a page with none maps every one of
-            its addresses to `""`.
         refusals: every `proof_setter.Refusal`, or `[]` on success. Non-empty
             means `root` was discarded and does not exist.
         documented: each drafted page's path -> the `a` places whose
@@ -64,7 +58,6 @@ class Pulled(NamedTuple):
     """
 
     root: Path
-    set_by: dict[str, str]
     refusals: list[proof_setter.Refusal]
     documented: dict[str, tuple[str, ...]]
 
@@ -123,9 +116,9 @@ def pull(
             checked against `schedule.sha` when `repo` holds a stage worktree.
 
     Returns:
-        `Pulled(into, set_by, [], documented)` when every page in the docket
-        passed, or `Pulled(into, {}, refusals, {})` with `into` removed again
-        when any page refused.
+        `Pulled(into, [], documented)` when every page in the docket passed, or
+        `Pulled(into, refusals, {})` with `into` removed again when any page
+        refused.
 
     Nothing partial is left on any path. Once `into` is made, any exception
     -- in the drafting, the writing of the drafts into `into`, or the address
@@ -138,7 +131,6 @@ def pull(
     if problems:
         return Pulled(
             into,
-            {},
             [proof_setter.Refusal("read", "", p.text) for p in problems],
             {},
         )
@@ -169,7 +161,7 @@ def pull(
             # Nothing has been written into `into` on this path: the drafts go
             # in only once every page has passed.
             remove_tree(into)
-            return Pulled(root=into, set_by={}, refusals=refusals, documented={})
+            return Pulled(root=into, refusals=refusals, documented={})
 
         # Each draft is written at the path the docket names for its page, and
         # nothing else is written: the revise holds only the files the write
@@ -181,7 +173,6 @@ def pull(
 
         pulled = Pulled(
             root=into,
-            set_by=_set_by(docket),
             refusals=[],
             documented={made.path: made.documented for made in drafted},
         )
@@ -299,23 +290,3 @@ def _binder_over(
             raise AddressesMoved(format_failure(page, path=rel))
         held.append(page)
     return bind(held, read_from={"root": str(root)}, absent=True)
-
-
-def _set_by(docket: Docket) -> dict[str, str]:
-    """Every altered address, mapped to the role that set it.
-
-    ! Reads an optional field. `role` is per page and `flows.transcribe` writes
-    it; a page with no `role` yields `""` for each of its addresses, as
-    `Pulled.set_by` states.
-
-    Args:
-        docket: the transcribed docket.
-
-    Returns:
-        address -> role, one entry per alteration across every page.
-    """
-    return {
-        address_for(page.path, one.cue): page.role
-        for page in docket.schedules
-        for one in page.alterations
-    }

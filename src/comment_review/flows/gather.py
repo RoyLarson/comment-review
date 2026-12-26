@@ -39,14 +39,13 @@ from comment_review import exceptions
 from comment_review.binder.binder import Binder, bind
 from comment_review.binder.page import Page
 from comment_review.concordance.code_names import WALKED_TREE_ROW, no_harvester
-from comment_review.constants import without_mark
+from comment_review.constants import can_escape, without_mark
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
-    can_escape,
     git_ls_files,
     relative_to,
     tracked_paths,

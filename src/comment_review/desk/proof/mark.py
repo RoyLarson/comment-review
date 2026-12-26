@@ -188,9 +188,6 @@ class Mark:
     substantive: ClassVar[bool] = True
     #: Whether an empty `change` is the edit rather than a missing one.
     may_empty: ClassVar[bool] = False
-    #: Whether the claim's `anchor` must be named in backticks. No
-    #: check reads it: `AddMark._claim_problems` asks `ANCHOR_NAME` itself.
-    needs_anchor: ClassVar[bool] = False
     #: Whether this instruction may target a `Series.COVERS` (`f`) place.
     admitted_on_matter: ClassVar[bool] = False
 
@@ -586,7 +583,6 @@ class AddMark(Amendment):
 
     instruction: ClassVar[Instruction] = Instruction.ADD
     claim_all: ClassVar[tuple[str, ...]] = ("missing", "anchor")
-    needs_anchor: ClassVar[bool] = True
 
     def _claim(self) -> dict:
         return {"missing": self.missing, "anchor": self.named_anchor}

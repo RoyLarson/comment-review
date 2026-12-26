@@ -6,7 +6,6 @@
     load_proof(path)    -> (MasterProof | None, problems)
     load_topology(path) -> (list[Stage] | None, problems)
     load_human_ledger(path) -> (HumanLedger, problems)
-    decode_proof(path, raw) -> (MasterProof | None, problems)
     load_batch(path)    -> (role -> slots, problems)
     load_value(path)    -> (any JSON value, problems)      a role's answers, the rulings
     load_text(path)     -> (the text | None, problems)     the jacket's text
@@ -147,11 +146,6 @@ def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
 def decode_copy(path: Path, raw: bytes) -> tuple[EditCopy | None, list[str]]:
     """Decode raw UTF-8 bytes as an edit copy at `path`, or return problems."""
     return _decode(path, raw, "edit_copy", EditCopy.deserialize)
-
-
-def decode_proof(path: Path, raw: bytes) -> tuple[MasterProof | None, list[str]]:
-    """Decode raw UTF-8 bytes as a master proof at `path`, or return problems."""
-    return _decode(path, raw, "master_proof", MasterProof.deserialize)
 
 
 def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:

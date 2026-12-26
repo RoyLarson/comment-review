@@ -1,7 +1,7 @@
 """Project a closed `MasterProof` forward into a post-fold `ChiefCopy`.
 
 `synthesize_chief_copy(proof, root)` verifies page identities and confirms the
-proof has zero undecided places and zero open moves, projects each decided
+proof has zero undecided places and zero undecided moves, projects each decided
 place into a `ChiefPlace` and each agreed move into a `ChiefMove`, and checks
 both `ChiefCopy.deserialize` and `transcribe_chief` before returning.
 """

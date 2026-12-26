@@ -35,10 +35,17 @@ from comment_review.desk.marks.rules import (  # noqa: E402
 from comment_review.desk.marks.table import INSTRUCTIONS  # noqa: E402
 from comment_review.desk.proof.answer import Question  # noqa: E402
 from comment_review.desk.proof.disposition import ORIGINAL  # noqa: E402
-from comment_review.desk.proof.mark import Instruction, Shape  # noqa: E402
-from comment_review.flows.fill import marks_on  # noqa: E402
+from comment_review.desk.proof.edit_copy import EditCopy  # noqa: E402
+from comment_review.desk.proof.mark import Instruction, Mark, Shape  # noqa: E402
 from comment_review.flows.page_for import page_of  # noqa: E402
-from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.diagnostics import ReadFailure  # noqa: E402
+
+
+def _marks_on(copy: dict) -> list[Mark]:
+    """Every entry on `copy` that parses as a mark, in sheet then mark order."""
+    parsed, problems = EditCopy.deserialize("smoke copy", copy)
+    assert parsed is not None, problems
+    return [mark for sheet in parsed.sheets for mark in sheet.marks]
 
 
 def cue_of(paragraph) -> str:
@@ -501,7 +508,7 @@ class TestTheCopiesFileWhatTheLandingTableSays(unittest.TestCase):
         placed: dict[str, set] = {}
         for path in sorted((self.run_dir / "copies").glob("*.json")):
             copy = json.loads(path.read_text(encoding="utf-8"))
-            for mark in marks_on(copy):
+            for mark in _marks_on(copy):
                 for address, _touch in INSTRUCTIONS[mark.instruction].places(mark):
                     placed.setdefault(address, set()).add(str(mark.instruction))
         # A landing with nothing filed is a place only a replacement files,

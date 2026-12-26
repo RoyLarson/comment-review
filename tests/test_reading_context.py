@@ -7,11 +7,7 @@ from helpers import a_jacket_naming, round_trip
 
 from comment_review.flows import reading_context as flow_context
 from comment_review.flows.gather import gather
-from comment_review.reading.context import (
-    Imprint,
-    ReadingContext,
-    compatible_contexts,
-)
+from comment_review.reading.context import Imprint, ReadingContext
 from comment_review.reading.context_io import context_to_wire
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -695,17 +691,6 @@ def test_exact_context_equality():
     saved = ReadingContext("invented", "reader-one")
     current = ReadingContext("invented", "reader-one")
     assert saved == current
-    assert compatible_contexts(saved, current)
-
-
-@pytest.mark.parametrize(
-    "language,reader", [("other", "reader-one"), ("invented", "reader-two")]
-)
-def test_each_context_field_must_match(language, reader):
-    saved = ReadingContext("invented", "reader-one")
-    current = ReadingContext(language, reader)
-    assert not compatible_contexts(saved, current)
-    assert not compatible_contexts(current, saved)
 
 
 @pytest.mark.parametrize("field", ["language", "reader"])

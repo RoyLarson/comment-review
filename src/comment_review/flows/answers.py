@@ -31,7 +31,7 @@ from comment_review.desk.answers.table import (
     merge_rewrites,
     replacement_text,
 )
-from comment_review.desk.collator import Cache, CueLookup, Problem, cited_problems
+from comment_review.desk.collator import CueLookup, LineReader, Problem, cited_problems
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.answer import (
     Answer,
@@ -55,6 +55,7 @@ from comment_review.flows.on_the_page import (
     cue_lookup as make_cue_lookup,
 )
 from comment_review.flows.proof_io import load_value
+from comment_review.flows.source import Cache, line_reader
 from comment_review.reading.addresser import cue_of, flatten, is_matter
 
 
@@ -410,6 +411,7 @@ def answers_of(
         answered.setdefault(address, []).append((i, entry))
 
     active_cache: Cache = {} if cache is None else cache
+    read_lines = line_reader(root, active_cache)
     page_cache: PageCache = {}
     active_cue_lookup = (
         cue_lookup if cue_lookup is not None else make_cue_lookup([], root, page_cache)
@@ -428,9 +430,7 @@ def answers_of(
         read: list[tuple[int, Answer]] = []
         refused: list[Problem] = []
         for i, entry in entries:
-            answer, why = _read_one(
-                address, slot, entry, root, active_cache, active_cue_lookup
-            )
+            answer, why = _read_one(address, slot, entry, read_lines, active_cue_lookup)
             if answer is None:
                 refused += [Problem(role, address, one) for one in why]
             else:
@@ -481,8 +481,7 @@ def _read_one(
     address: str,
     slot: dict,
     entry: dict,
-    root: Path,
-    cache: Cache,
+    read_lines: LineReader,
     cue_lookup: CueLookup | None = None,
 ) -> tuple[Answer | None, list[str]]:
     """One entry read against its slot and its sources verified, or the reasons.
@@ -501,7 +500,7 @@ def _read_one(
     )
     if answer is not None:
         why = list(
-            cited_problems(address, answer.sources, root, cache, cue_lookup=cue_lookup)
+            cited_problems(address, answer.sources, read_lines, cue_lookup=cue_lookup)
         )
         why += slot_admits_problem(address, slot, answer.name)
         row = ANSWERS.get((answer.question, answer.name))

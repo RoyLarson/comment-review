@@ -5,6 +5,7 @@ from comment_review.desk.collator import cited_problems
 from comment_review.desk.proof.answer import read_answer
 from comment_review.desk.proof.mark import read_mark
 from comment_review.flows.fill import quoted_sources
+from comment_review.flows.source import line_reader
 
 MALFORMED = [
     "m.py:1 | x = 1",
@@ -37,7 +38,7 @@ def test_answers_refuse_malformed_supplied_sources(source):
 @pytest.mark.parametrize("source", MALFORMED)
 def test_source_shape_is_refused_before_file_resolution(tmp_path, source):
     cache = {}
-    problems = cited_problems("m.py@b1", [source], tmp_path, cache)
+    problems = cited_problems("m.py@b1", [source], line_reader(tmp_path, cache))
     assert problems and all("source 1" in p for p in problems)
     assert cache == {}
 
@@ -80,7 +81,9 @@ def test_mixed_entries_keep_positions_and_resolve_valid_evidence(tmp_path):
     (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
     valid = {"cite": "m.py:1", "verbatim": "x = 1", "ran": "a command"}
     cache = {}
-    problems = cited_problems("m.py@b1", [valid, {}, valid], tmp_path, cache)
+    problems = cited_problems(
+        "m.py@b1", [valid, {}, valid], line_reader(tmp_path, cache)
+    )
     assert problems and all("source 2" in p for p in problems)
     assert cache
 

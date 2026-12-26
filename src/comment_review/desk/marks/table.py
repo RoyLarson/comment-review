@@ -25,6 +25,7 @@ from comment_review.desk.proof.mark import (
     QueryMark,
     Shape,
     Touch,
+    mark_type,
 )
 from comment_review.desk.proof.source import Source
 
@@ -161,12 +162,6 @@ class Row:
     #: writes it, rather than the seeded paragraph as it stands. `flows.fill`
     #: takes it from the entry for these rows and from the page for every other.
     carries_raw_text: bool = False
-    #: True where this row seeds empty comments and docstrings during distribute.
-    seeds_empty: bool = False
-    #: True where this instruction is admitted in freeform reviewer reports.
-    admitted_on_freeform: bool = False
-    #: True where this instruction is admitted in freeform decision records.
-    admitted_on_freeform_decision: bool = False
 
     @property
     def is_move(self) -> bool:
@@ -205,30 +200,14 @@ class Row:
 
 INSTRUCTIONS: dict[Instruction, Row] = {
     Instruction.CLEAN: Row(pairs=_abstains),
-    Instruction.QUERY: Row(pairs=_query_stance, admitted_on_freeform=True),
-    Instruction.DROP: Row(
-        sets=_the_change,
-        seeds_empty=True,
-        admitted_on_freeform=True,
-        admitted_on_freeform_decision=True,
-    ),
-    Instruction.CORRECT: Row(
-        sets=_the_change,
-        notes=_correct_notes,
-        admitted_on_freeform=True,
-        admitted_on_freeform_decision=True,
-    ),
-    Instruction.PATCH: Row(
-        sets=_the_change,
-        admitted_on_freeform=True,
-        admitted_on_freeform_decision=True,
-    ),
+    Instruction.QUERY: Row(pairs=_query_stance),
+    Instruction.DROP: Row(sets=_the_change),
+    Instruction.CORRECT: Row(sets=_the_change, notes=_correct_notes),
+    Instruction.PATCH: Row(sets=_the_change),
     Instruction.ADD: Row(
         sets=_the_raw_text,
         reads=_add_reads,
         carries_raw_text=True,
-        admitted_on_freeform=True,
-        admitted_on_freeform_decision=True,
     ),
     Instruction.MOVE: Row(
         touches=(Touch.ORIGIN, Touch.DESTINATION),
@@ -240,16 +219,18 @@ INSTRUCTIONS: dict[Instruction, Row] = {
 
 
 #: Instruction name used when seeding an empty comment or docstring.
-EMPTY_DROP_INSTRUCTION: str = str(
-    next(name for name, row in INSTRUCTIONS.items() if row.seeds_empty)
-)
+EMPTY_DROP_INSTRUCTION: str = str(Instruction.DROP)
 #: Instruction names admitted on freeform reviewer findings reports.
 FREEFORM_INSTRUCTIONS: tuple[str, ...] = tuple(
-    str(name) for name, row in INSTRUCTIONS.items() if row.admitted_on_freeform
+    str(name)
+    for name, row in INSTRUCTIONS.items()
+    if mark_type(name).substantive and not row.is_move
 )
 #: Instruction names admitted on freeform decision records.
 FREEFORM_DECISION_INSTRUCTIONS: tuple[str, ...] = tuple(
-    str(name) for name, row in INSTRUCTIONS.items() if row.admitted_on_freeform_decision
+    str(name)
+    for name, row in INSTRUCTIONS.items()
+    if mark_type(name).owes_change and not row.is_move
 )
 #: Freeform instruction name that carries query claim fields.
 FREEFORM_QUERY_INSTRUCTION: str = str(Instruction.QUERY)

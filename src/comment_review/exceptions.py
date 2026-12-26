@@ -3,10 +3,9 @@
 !! A LEAF, LIKE `constants`. It imports nothing from this package, so any module
 may take it without acquiring a subject.
 
-`TOML_ERRORS` and `PARSE_ERRORS` are derived from `READ_ERRORS`, not restated:
-each is *reading, plus what else can fail once the bytes are in hand*, so each
-name says which. Written out separately they drift. `GIT_ERRORS` asks git rather
-than reading a file, and lists its members itself.
+`PARSE_ERRORS` is derived from `READ_ERRORS`, not restated: it is *reading,
+plus what else can fail once the bytes are in hand*. `GIT_ERRORS` asks git
+rather than reading a file, and lists its members itself.
 
 ! WHY A NAME AT ALL, rather than a tuple in the `except` clause: everything under
 `plugins/` is copied into other people's repositories and formatted by THEIR
@@ -18,7 +17,6 @@ hold, because it suppresses the report and not the rewrite.
 """
 
 import subprocess
-import tomllib
 
 
 class Refused(ValueError):
@@ -44,10 +42,6 @@ class Refused(ValueError):
 #: ! `UnicodeDecodeError` is a `ValueError` and not an `OSError`, so a handler
 #: catching only the latter misses a file that exists and cannot be decoded.
 READ_ERRORS = (OSError, UnicodeDecodeError)
-
-#: Reading a TOML file and decoding it: the read failures, and a malformed table
-#: (`tomllib.TOMLDecodeError`). Nothing under `src/` catches it.
-TOML_ERRORS = READ_ERRORS + (tomllib.TOMLDecodeError,)
 
 #: Reading a Python file AND parsing it -- both failures, under one name,
 #: because a caller that wants a tree cannot use the file either way.

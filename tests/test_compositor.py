@@ -11,6 +11,7 @@ not on line 1. It is a ruled normalisation, and a test over it would pin the
 sacrifice rather than the property.
 """
 
+import collections
 import subprocess
 import sys
 
@@ -18,9 +19,36 @@ import pytest
 from conftest import REPLACEMENT, SAMPLE, build, by_cue, cue
 from helpers import FORMS
 
-from comment_review import exceptions
+from comment_review import constants, exceptions
 from comment_review.results import compositor, galley
 from comment_review.results.compositor import set_page
+
+
+def lossless(original: str, rendered: str) -> str | None:
+    """Compare supplied text for retained lines; return None if all remain."""
+    if sorted(constants.text_lines(rendered)) == sorted(constants.text_lines(original)):
+        return None
+    was, now = (
+        collections.Counter(constants.text_lines(original)),
+        collections.Counter(constants.text_lines(rendered)),
+    )
+    missing = list((was - now).elements())[:1]
+    invented = list((now - was).elements())[:1]
+    if missing:
+        return f"line lost: {missing[0]!r}"
+    return f"line invented: {invented[0]!r}"
+
+
+def identity(original: str, rendered: str) -> str | None:
+    """Compare supplied strict UTF-8 bytes and report the first difference."""
+    if original.encode("utf-8") == rendered.encode("utf-8"):
+        return None
+    was = [original[s:b] for s, _, b in constants.line_spans(original)]
+    now = [rendered[s:b] for s, _, b in constants.line_spans(rendered)]
+    for n, (a, b) in enumerate(zip(was, now, strict=False), 1):
+        if a != b:
+            return f"line {n}: was {a!r}, set {b!r}"
+    return f"{len(was)} lines in, {len(now)} out"
 
 
 def test_failed_page_is_reported_before_setting(tmp_path, monkeypatch):
@@ -62,7 +90,7 @@ def test_unexpected_page_exception_propagates(tmp_path, monkeypatch):
     [("a\r\n", "a\n"), ("a\n", "a"), ("\ufeffa\n", "a\n"), ("a\nb\n", "b\na\n")],
 )
 def test_identity_compares_literal_bytes(original, rendered):
-    assert compositor.identity(original, rendered) is not None
+    assert identity(original, rendered) is not None
 
 
 @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85", "\x0b", "\x0c"])
@@ -75,7 +103,7 @@ def test_identity_reports_physical_lines_with_literal_separators(separator, endi
         "\r": "line 2: was 'x = 1\\r', set 'x = 2\\r'",
         "\n": "line 2: was 'x = 1\\n', set 'x = 2\\n'",
     }
-    assert compositor.identity(original, rendered) == expected[ending]
+    assert identity(original, rendered) == expected[ending]
 
 
 @pytest.mark.parametrize(
@@ -89,23 +117,23 @@ def test_identity_reports_physical_lines_with_literal_separators(separator, endi
     ],
 )
 def test_identity_retains_line_endings_in_diagnostics(original, rendered, expected):
-    assert compositor.identity(original, rendered) == expected
+    assert identity(original, rendered) == expected
 
 
 def test_retained_lines_are_weaker_than_identity():
-    assert compositor.lossless("a\r\nb\n", "b\na\n") is None
-    assert compositor.lossless("a\na\n", "a\n") == "line lost: 'a'"
+    assert lossless("a\r\nb\n", "b\na\n") is None
+    assert lossless("a\na\n", "a\n") == "line lost: 'a'"
 
 
 def test_identity_requires_strict_utf8():
     with pytest.raises(UnicodeEncodeError):
-        compositor.identity("\ud800", "\ud800")
+        identity("\ud800", "\ud800")
 
 
 def test_identical_literal_text_passes_both_comparisons():
     text = "\ufeffa\r\nb\n"
-    assert compositor.identity(text, text) is None
-    assert compositor.lossless(text, text) is None
+    assert identity(text, text) is None
+    assert lossless(text, text) is None
 
 
 @pytest.mark.parametrize("raw", [b"", b"x = 1\r\n"])

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from comment_review import constants, exceptions
 from comment_review.binder.binder import Binder
-from comment_review.desk.collator import Cache, CueLookup, cited_problems
+from comment_review.desk.collator import CueLookup, cited_problems
 from comment_review.desk.marks.table import (
     FREEFORM_DECISION_INSTRUCTIONS,
     FREEFORM_INSTRUCTIONS,
@@ -39,9 +39,10 @@ from comment_review.flows.proof_io import (
     save_json,
 )
 from comment_review.flows.reading_context import admit_pages
+from comment_review.flows.source import Cache, line_reader
 from comment_review.flows.verify import parse_copy
 from comment_review.machine.json_object import object_of
-from comment_review.machine.repo import can_escape, read_raw
+from comment_review.machine.repo import read_raw
 
 #: CLI instruction choices for freeform findings reports.
 REPORT_INSTRUCTIONS: tuple[str, ...] = FREEFORM_INSTRUCTIONS
@@ -128,7 +129,7 @@ def parse_roles(spec: str) -> tuple[tuple[str, ...], list[str]]:
 
 def _line_count(root: Path, rel: str) -> tuple[int | None, str]:
     """Return total line count for repo-relative `rel` under `root`, or an error."""
-    if can_escape(rel) or "\\" in rel:
+    if constants.can_escape(rel) or "\\" in rel:
         return None, f"{rel!r} is not a repo-relative posix path"
     resolved_root = root.resolve()
     target = (resolved_root / rel).resolve()
@@ -161,11 +162,13 @@ def _resolve_and_verify_sources(
     if not raw_sources:
         return [], []
     lookup = _cue_lookup_for(binder, root)
-    completed, why = quoted_sources(root, raw_sources, cue_lookup=lookup)
+    cache: Cache = {}
+    completed, why = quoted_sources(root, raw_sources, cache=cache, cue_lookup=lookup)
     if why or completed is None:
         return [], why
-    cache: Cache = {}
-    problems = cited_problems("sources", completed, root, cache, cue_lookup=lookup)
+    problems = cited_problems(
+        "sources", completed, line_reader(root, cache), cue_lookup=lookup
+    )
     if problems:
         return [], problems
     return completed, []
@@ -547,6 +550,7 @@ def validate_stage_freeform_report(
         problems.append(f"{where}: role {report.role!r}, expected {role!r}")
     active_lookup = cue_lookup
     active_cache: Cache = {} if cache is None else cache
+    read_lines = line_reader(input_root, active_cache)
     for entry in report.files:
         if entry.path not in freeform_paths:
             problems.append(
@@ -573,8 +577,7 @@ def validate_stage_freeform_report(
                 problems += cited_problems(
                     f"{where}: {finding.at}",
                     list(finding.sources),
-                    input_root,
-                    active_cache,
+                    read_lines,
                     cue_lookup=active_lookup,
                 )
     return problems
@@ -597,6 +600,7 @@ def validate_stage_freeform_decisions(
         problems.append(f"{where}: stage {decisions.stage!r}, expected {stage!r}")
     active_lookup = cue_lookup
     active_cache: Cache = {} if cache is None else cache
+    read_lines = line_reader(input_root, active_cache)
     for decision in decisions.decisions:
         if decision.path not in freeform_paths:
             problems.append(
@@ -609,8 +613,7 @@ def validate_stage_freeform_decisions(
             problems += cited_problems(
                 f"{where}: {decision.at}",
                 list(decision.sources),
-                input_root,
-                active_cache,
+                read_lines,
                 cue_lookup=active_lookup,
             )
     return problems
