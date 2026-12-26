@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (87)
+### open  (86)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -268,7 +268,6 @@ that changed a published name or rule:
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 3/14 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
-| [copy-chief-subagent-and-skill-alignment](copy-chief-subagent-and-skill-alignment.md) | agents | -- | 16/18 | Separate copy-chief subagent and align skill prompts with 0.2.4 CLI |
 
 ### in-progress  (8)
 
@@ -580,3 +579,4 @@ the reason is inside the file.
 | [desk-turn-and-stage-contracts](completed/desk-turn-and-stage-contracts.md) | 40 finished, 4 superseded |
 | [only-a-flow-reaches-the-machine](completed/only-a-flow-reaches-the-machine.md) | 12 finished |
 | [gate-blind-spots-and-sweeps](completed/gate-blind-spots-and-sweeps.md) | 16 finished |
+| [copy-chief-subagent-and-skill-alignment](completed/copy-chief-subagent-and-skill-alignment.md) | 17 finished, 1 superseded |

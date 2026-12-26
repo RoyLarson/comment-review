@@ -1,8 +1,8 @@
 # Separate copy-chief subagent and align skill prompts with 0.2.4 CLI
 
 ```
-Status:   open
-Progress: 16 of 18 tasks closed
+Status:   closed
+Progress: 18 of 18 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -81,9 +81,11 @@ attribution):
 - [x] T15 | Surfaced Stage 1 history-home append option in Stage 7a and 7b | 6c679595 | Surface
       Stage 1 history-home append option in Stage 7a
         > 2026-12-25 Check: Stage 7a offers appending dropped history to home (#452)
-- [ ] T16 | Rewrite add-with-destination wording in module-context.md
+- [x] T16 | Rewrote add-with-destination wording in comment-review-module-context.md | 540d5a0c | Rewrite
+      add-with-destination wording in module-context.md
         > 2026-12-25 Check: comment-review-module-context.md:101 drops add --to (W10)
-- [ ] T17 | Update mark --anchor symbol guidance in reviewer-brief.md
+- [x] T17 | Aligned --anchor, path@cue and exact-line --cite, and --change in reviewer-brief | 540d5a0c | Update
+      mark --anchor symbol guidance in reviewer-brief.md
         > 2026-12-25 Check: reviewer-brief.md states --anchor takes symbol name (P27)
 - [x] T18 | Distinguished mark --withdraw, diff_mark --clear/withdraw, and disposition | 554a0dc9 | Update
       Stage 5 disposition plus withdrawal terms in SKILL.md
