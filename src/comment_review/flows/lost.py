@@ -143,11 +143,25 @@ def _source(path: Path) -> Source | None:
     return None if isinstance(got, ReadFailure) else got
 
 
+def _page_paragraphs(page: Page) -> list[str]:
+    """Folded paragraphs across every non-empty paragraph on `page`."""
+    out: list[str] = []
+    for p in page.paragraphs:
+        if not p.raw_text.strip():
+            continue
+        comment = p.comment
+        if not comment.text:
+            continue
+        for fragment in comment.fragments:
+            out.extend(fragment_paragraphs(fragment))
+    return out
+
+
 def _prose(path: Path, rel: str, source: Source) -> list[str]:
-    """The file's prose paragraphs: page paragraph texts, or freeform paragraphs."""
+    """The file's prose paragraphs: folded page fragments, or freeform paragraphs."""
     page = page_of(path, rel=rel, source=source)
     if isinstance(page, Page):
-        return [p.text for p in page.paragraphs if p.text]
+        return _page_paragraphs(page)
     return freeform_paragraphs(rel, source.text)
 
 
@@ -155,13 +169,7 @@ def _lines(path: Path, rel: str, source: Source) -> list[str]:
     """The file's folded paragraphs split at sentence ends, each piece normalized."""
     page = page_of(path, rel=rel, source=source)
     if isinstance(page, Page):
-        paragraphs = [
-            paragraph
-            for p in page.paragraphs
-            if p.text
-            for fragment in p.comment.fragments
-            for paragraph in fragment_paragraphs(fragment)
-        ]
+        paragraphs = _page_paragraphs(page)
     else:
         paragraphs = freeform_paragraphs(rel, source.text)
     return prose_sentences(paragraphs)

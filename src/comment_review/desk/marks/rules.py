@@ -11,27 +11,13 @@ its type asks -- is `desk.proof.mark`.
 """
 
 import re
-from pathlib import Path
 
 from comment_review.desk.proof.mark import (
     Instruction,
     filled,
     mark_type,
 )
-from comment_review.reading.addresser import cue_of
-from comment_review.reading.comment import Comment, comment_form
-from comment_review.reading.series import Series
-
-
-def comment_at(
-    address: str, raw_text: str, *, anchor: str = "", newline: str = "\n"
-) -> Comment:
-    """The assigned form and prose carried by this address's raw text."""
-    named = cue_of(address)
-    return comment_form(
-        Path(named.path), Series.of(named.cue), raw_text, anchor, newline=newline
-    )
-
+from comment_review.reading.comment import comment_at as comment_at
 
 #: A word, as the keep-the-prose check counts one: a run of letters and
 #: digits. Punctuation, whitespace and the underscore only separate words.

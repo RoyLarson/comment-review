@@ -1,18 +1,23 @@
-"""Comment and prose paragraph extraction, folding, and sentence splitting.
+"""Comment and prose paragraph extraction, section folding, and wrap keys.
 
-On a reader-backed fragment, wrapped prose lines are folded within paragraph,
-heading, list, table, fence, and named field boundaries. On a freeform file,
-comment leaders are stripped from delimited comments and contiguous
-line-comment runs, and prose files fold paragraphs, headings, blockquotes, and
-angle-bracket delimited comments under the same boundaries.
+`fold_sections` folds `BodyLine` records in one pass into sections of
+`ProseRun` entries across fences, doctests, tables, headings, shebangs,
+section headers, list/field items, and indented literal runs. On a
+reader-backed fragment, `fragment_paragraphs` and `wrap_key` read the
+fragment's `body_lines` and `delimiter`. On a freeform file, comment leaders
+are stripped from delimited comments and contiguous line-comment runs, and
+prose files fold paragraphs, headings, blockquotes, and angle-bracket
+delimited comments through the same `fold_sections`.
 """
 
 import re
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from comment_review import constants
-from comment_review.reading.comment import Fragment
+from comment_review.reading.comment import Fragment, comment_at
+from comment_review.reading.source import BodyLine, indent_width
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _PROSE_SUFFIXES = frozenset({".md", ".markdown", ".rst", ".txt", ".adoc"})
@@ -70,16 +75,25 @@ _LIST_OR_FIELD = re.compile(
     r"^(?:"
     r"[-*+]\s+"
     r"|\d+[.)]\s+"
-    r"|(?:\*{0,2}[A-Za-z_][A-Za-z0-9_.]*(?:\s*\([^)]*\))?|:[A-Za-z_][A-Za-z0-9_ ]*):\s+"
+    r"|:[A-Za-z_][A-Za-z0-9_ ]*:\s+"
+    r"|\*\*[A-Za-z_][A-Za-z0-9_.]*\*\*\s*:\s+"
+    r"|[A-Za-z_][A-Za-z0-9_.]*(?:\s*\([^)]*\))?\s*:\s+"
     r")"
 )
 _MD_HEADING = re.compile(r"^(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
+_FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 _QUOTE_PREFIX = re.compile(r"^([ \t]*(?:>[ \t]?)+)(.*)$")
 _LINE_COMMENT = re.compile(r"^([ \t]*)(///|//!|//|--|#)(.*)$")
-_OPENED_LINE0 = re.compile(
-    r"^[ \t]*(?:[rRuUbBfF]{0,2}(?:\"\"\"|'''|\"|')|/\*[*!]?)[ \t]?"
-)
 _DELIMITED_STAR = re.compile(r"^[ \t]*\*[ \t]?")
+
+
+@dataclass(frozen=True)
+class ProseRun:
+    """One contiguous prose or verbatim run inside a folded section."""
+
+    verbatim: bool
+    text: str
+    lines: tuple[BodyLine, ...] = field(default=(), compare=False, repr=False)
 
 
 def normalize_prose(text: str) -> str:
@@ -97,61 +111,227 @@ def prose_sentences(paragraphs: Iterable[str]) -> list[str]:
     ]
 
 
-def fragment_paragraphs(fragment: Fragment) -> list[str]:
-    """Fold wrapped prose lines within `fragment` using raw line structure.
+def _next_fence(in_fence: str | None, fence_match: re.Match[str] | None) -> str | None:
+    """Updated opening fence delimiter after inspecting one line."""
+    if fence_match is None:
+        return in_fence
+    fence_seq, rest = fence_match.group(1), fence_match.group(2)
+    match in_fence:
+        case None:
+            return None if fence_seq in rest else fence_seq
+        case opener if (
+            fence_seq[0] == opener[0]
+            and len(fence_seq) >= len(opener)
+            and not rest.strip()
+        ):
+            return None
+        case _:
+            return in_fence
 
-    `positions` maps each prose character to its raw offset; where the two do
-    not line up (such as decoded concatenated literals), `fragment.text` is
-    returned whole.
+
+def _finalize_run(verbatim: bool, lines: list[BodyLine]) -> ProseRun:
+    if verbatim:
+        text = "\n".join(line.raw.rstrip("\r\n") for line in lines)
+    else:
+        text = normalize_prose(" ".join(line.raw.strip() for line in lines))
+    return ProseRun(verbatim=verbatim, text=text, lines=tuple(lines))
+
+
+def fold_sections(
+    lines: Sequence[BodyLine], *, allow_first_hanging: bool = False
+) -> tuple[tuple[ProseRun, ...], ...]:
+    """Fold `BodyLine` records in one pass into sections of `ProseRun` entries.
+
+    Blank lines split sections except inside code fences. Code
+    fences (3+ backticks or tildes; inline single-line spans are prose),
+    `>>>` / `...` doctests and lines following them within a section, `|`
+    table rows, ATX headings, `is_heading`, `is_shebang`, and 4-space indented
+    runs (`indent >= base + 4` outside list/field items) stay verbatim.
     """
-    text, at, raw = fragment.text, fragment.positions, fragment.raw_text
-    if not text:
-        return []
-    if len(at) != len(text):
-        return [text]
+    sections: list[tuple[ProseRun, ...]] = []
+    runs: list[tuple[bool, list[BodyLine]]] = []
+    para_indent: int | None = None
+    in_item = False
+    prev_header = False
+    hanging = False
+    in_fence: str | None = None
+    in_doctest = False
+    indented_base: int | None = None
 
-    bounds = [(s, e) for s, e, _ in constants.line_spans(raw)]
+    def reset_flow(*, header: bool = False) -> None:
+        nonlocal para_indent, in_item, prev_header, hanging, indented_base
+        para_indent = None
+        in_item = False
+        prev_header = header
+        hanging = False
+        indented_base = None
 
-    line_spans: dict[int, tuple[int, int]] = {}
-    line_idx = 0
-    for i, ch in enumerate(text):
-        if ch.isspace():
+    def flush_section() -> None:
+        nonlocal in_doctest
+        if runs:
+            sections.append(
+                tuple(_finalize_run(verbatim, group) for verbatim, group in runs)
+            )
+            runs.clear()
+        in_doctest = False
+        reset_flow()
+
+    for index, line in enumerate(lines):
+        stripped = line.raw.strip()
+        if not stripped:
+            if in_fence is not None:
+                runs[-1][1].append(line)
+            else:
+                flush_section()
             continue
-        raw_at = at[i]
-        while line_idx + 1 < len(bounds) and raw_at > bounds[line_idx][1]:
-            line_idx += 1
-        if line_idx not in line_spans:
-            line_spans[line_idx] = (raw_at, raw_at)
-        else:
-            line_spans[line_idx] = (line_spans[line_idx][0], raw_at)
 
-    if not line_spans:
-        return []
-    first_line = min(line_spans)
-    last_line = max(line_spans)
-    first_raw_line = raw[bounds[0][0] : bounds[0][1]]
-    opened_match = _OPENED_LINE0.match(first_raw_line)
-    base_indent = _indent_width(
-        first_raw_line[: len(first_raw_line) - len(first_raw_line.lstrip(" \t"))]
-    )
-    is_delimited = first_raw_line.lstrip(" \t").startswith("/*")
-
-    entries: list[tuple[int, str, bool]] = []
-    for idx in range(first_line, last_line + 1):
-        if idx not in line_spans:
-            entries.append((0, "", False))
-            continue
-        lo, hi = line_spans[idx]
-        prefix = raw[bounds[idx][0] : lo]
-        content = normalize_prose(raw[lo : hi + 1])
-        indent = _fragment_line_indent(
-            idx, prefix, opened_match, is_delimited, base_indent
+        fence_match = (
+            _FENCE.match(stripped) if stripped.startswith(("```", "~~~")) else None
         )
-        entries.append((indent, content, False))
+        if in_fence is not None:
+            runs[-1][1].append(line)
+            in_fence = _next_fence(in_fence, fence_match)
+            if in_fence is None:
+                reset_flow(header=True)
+            continue
 
-    return _fold_entries(
-        entries, allow_first_hanging=(opened_match is not None and first_line == 0)
+        opened_fence = _next_fence(None, fence_match)
+        if opened_fence is not None:
+            runs.append((True, [line]))
+            in_fence = opened_fence
+            in_doctest = False
+            reset_flow(header=True)
+            continue
+
+        is_doctest_prompt = stripped.startswith(">>>")
+        if in_doctest or is_doctest_prompt or stripped.startswith("..."):
+            if in_doctest and runs and runs[-1][0]:
+                runs[-1][1].append(line)
+            else:
+                runs.append((True, [line]))
+            if is_doctest_prompt:
+                in_doctest = True
+            reset_flow(header=True)
+            continue
+
+        if (
+            line.is_heading
+            or line.is_shebang
+            or (stripped.startswith("#") and _MD_HEADING.match(stripped))
+        ):
+            runs.append((True, [line]))
+            reset_flow(header=True)
+            continue
+
+        if stripped.startswith("|"):
+            runs.append((True, [line]))
+            reset_flow(header=True)
+            continue
+
+        if indented_base is not None:
+            if line.indent >= indented_base:
+                runs[-1][1].append(line)
+                continue
+            reset_flow()
+
+        if stripped.endswith(":"):
+            runs.append((False, [line]))
+            reset_flow(header=True)
+            continue
+
+        is_item = _LIST_OR_FIELD.match(stripped) is not None
+        if is_item or prev_header or para_indent is None:
+            runs.append((False, [line]))
+            para_indent = line.indent
+            in_item = is_item
+            prev_header = False
+            hanging = allow_first_hanging and index == 0 and not is_item
+            continue
+
+        if line.indent > para_indent and not in_item and hanging:
+            runs[-1][1].append(line)
+            para_indent = line.indent
+            hanging = False
+            continue
+
+        if not in_item and not hanging and line.indent >= para_indent + 4:
+            runs.append((True, [line]))
+            indented_base = para_indent + 4
+            continue
+
+        if line.indent < para_indent or (line.indent > para_indent and not in_item):
+            runs.append((False, [line]))
+            para_indent = line.indent
+            in_item = False
+            prev_header = False
+            hanging = False
+            continue
+
+        runs[-1][1].append(line)
+        hanging = False
+
+    flush_section()
+    return tuple(sections)
+
+
+def _sections_to_paragraphs(sections: tuple[tuple[ProseRun, ...], ...]) -> list[str]:
+    out: list[str] = []
+    for section in sections:
+        for run in section:
+            if run.verbatim:
+                out.extend(
+                    line.strip() for line in run.text.split("\n") if line.strip()
+                )
+            else:
+                out.append(run.text)
+    return out
+
+
+def fragment_paragraphs(fragment: Fragment) -> list[str]:
+    """Fold wrapped prose lines within `fragment` using its `body_lines`.
+
+    Where `body_lines` is empty (such as a manually constructed fragment),
+    `fragment.text` is returned whole when nonempty.
+    """
+    if not fragment.text:
+        return []
+    if not fragment.body_lines:
+        return [fragment.text]
+    sections = fold_sections(
+        fragment.body_lines, allow_first_hanging=fragment.allow_first_hanging
     )
+    return _sections_to_paragraphs(sections)
+
+
+def wrap_key(address: str, anchor: str, text: str) -> tuple[object, ...]:
+    """Wrap-equivalence key preserving structure, delimiters, indent, and prose."""
+    comment = comment_at(address, text, anchor=anchor)
+    if any(part.delimiter.kind == "unparsed" for part in comment.fragments):
+        return ("unparsed", text)
+    if comment.text == "":
+        return ("", "") if text == "" else ("", text)
+    lines = constants.text_lines(text)
+    first_line = lines[0] if lines else ""
+    first_indent = first_line[: len(first_line) - len(first_line.lstrip(" \t"))]
+    trailing_newline = text.endswith(("\n", "\r"))
+    fragment_keys = []
+    for part in comment.fragments:
+        delim = part.delimiter
+        envelope = (
+            delim.kind,
+            delim.opener,
+            delim.closer,
+            delim.parenthesised,
+            delim.quotes if delim.kind == "literal" else (),
+        )
+        sections = fold_sections(
+            part.body_lines, allow_first_hanging=part.allow_first_hanging
+        )
+        section_keys = tuple(
+            tuple((run.verbatim, run.text) for run in section) for section in sections
+        )
+        fragment_keys.append((envelope, part.suffix, section_keys))
+    return (first_indent, trailing_newline, tuple(fragment_keys))
 
 
 def freeform_paragraphs(rel: str, text: str) -> list[str]:
@@ -164,105 +344,12 @@ def freeform_paragraphs(rel: str, text: str) -> list[str]:
     return _freeform_code_paragraphs(lines, _line_leaders_for(suffix))
 
 
-def _indent_width(ws: str) -> int:
-    """Column width of leading whitespace, expanding tabs to four spaces."""
-    return len(ws.expandtabs(4))
-
-
-def _entry_from(raw: str, offset: int = 0) -> tuple[int, str, bool]:
-    """One line as `(indent, text, False)`, or a blank marker when empty."""
-    text = raw.strip()
-    if not text:
-        return (0, "", False)
+def _entry_from(raw: str, offset: int = 0) -> BodyLine:
+    """One line as a `BodyLine`, preserving raw text and relative indent."""
+    if not raw.strip():
+        return BodyLine(0, "")
     ws = raw[: len(raw) - len(raw.lstrip(" \t"))]
-    return (_indent_width(ws) - offset, text, False)
-
-
-def _fold_entries(
-    entries: Sequence[tuple[int, str, bool]], *, allow_first_hanging: bool = False
-) -> list[str]:
-    """Fold wrapped lines within paragraph, heading, list, and field boundaries."""
-    paragraphs: list[list[str]] = []
-    para_indent: int | None = None
-    in_item = False
-    prev_header = False
-    in_fence = False
-    hanging = False
-
-    def reset(*, header: bool = False) -> None:
-        nonlocal para_indent, in_item, prev_header, hanging
-        para_indent = None
-        in_item = False
-        prev_header = header
-        hanging = False
-
-    for index, (indent, text, is_heading) in enumerate(entries):
-        if not text:
-            reset()
-            continue
-        if text.startswith(("```", "~~~")):
-            paragraphs.append([text])
-            in_fence = not in_fence
-            reset(header=True)
-            continue
-        if in_fence or (
-            is_heading
-            or _MD_HEADING.match(text)
-            or text.startswith("|")
-            or text.endswith(":")
-        ):
-            paragraphs.append([text])
-            reset(header=True)
-            continue
-        is_item = _LIST_OR_FIELD.match(text) is not None
-        if is_item or prev_header or para_indent is None:
-            paragraphs.append([text])
-            para_indent = indent
-            in_item = is_item
-            prev_header = False
-            hanging = allow_first_hanging and index == 0 and not is_item
-            continue
-        if indent > para_indent and not in_item and hanging:
-            paragraphs[-1].append(text)
-            para_indent = indent
-            hanging = False
-            continue
-        if indent < para_indent or (indent > para_indent and not in_item):
-            paragraphs.append([text])
-            para_indent = indent
-            in_item = False
-            prev_header = False
-            hanging = False
-            continue
-        paragraphs[-1].append(text)
-        hanging = False
-
-    return [" ".join(paragraph) for paragraph in paragraphs]
-
-
-def _fragment_line_indent(
-    idx: int,
-    prefix: str,
-    opened_match: re.Match[str] | None,
-    is_delimited: bool,
-    base_indent: int,
-) -> int:
-    """Compute column indent for one raw line prefix within a fragment."""
-    if opened_match is not None:
-        if idx == 0:
-            return _indent_width(prefix[opened_match.end() :])
-        if is_delimited:
-            star = _DELIMITED_STAR.match(prefix)
-            if star is not None:
-                return _indent_width(prefix[star.end() :])
-        return _indent_width(prefix) - base_indent
-    lc = _LINE_COMMENT.match(prefix)
-    if lc is not None:
-        after = lc.group(3)
-        if after.startswith((" ", "\t")):
-            after = after[1:]
-        return _indent_width(after)
-    return _indent_width(prefix)
+    return BodyLine(indent_width(ws) - offset, raw.lstrip(" \t"))
 
 
 def _line_leaders_for(suffix: str) -> frozenset[str]:
@@ -296,21 +383,21 @@ def _match_line_comment(
     return base_ws, leader, after
 
 
-def _heading_entry(heading: re.Match[str]) -> tuple[int, str, bool]:
-    """One markdown heading match as an entry, or a blank marker if empty."""
+def _heading_entry(heading: re.Match[str]) -> BodyLine:
+    """One markdown heading match as a `BodyLine`, or blank if empty."""
     title = (heading.group(2) or "").strip()
-    return (0, title, True) if title else (0, "", False)
+    return BodyLine(0, title, is_heading=True) if title else BodyLine(0, "")
 
 
 def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
     """Fold prose lines, headings, blockquotes, and angle-bracket delimited comments."""
     paragraphs: list[str] = []
-    entries: list[tuple[int, str, bool]] = []
-    in_fence = False
+    entries: list[BodyLine] = []
+    in_fence: str | None = None
 
     def flush_entries() -> None:
         if entries:
-            paragraphs.extend(_fold_entries(entries))
+            paragraphs.extend(_sections_to_paragraphs(fold_sections(entries)))
             entries.clear()
 
     i = 0
@@ -318,13 +405,18 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
     while i < n:
         line = lines[i]
         stripped = line.strip()
-        if stripped.startswith(("```", "~~~")):
-            entries.append((0, stripped, False))
-            in_fence = not in_fence
+        fence_match = (
+            _FENCE.match(stripped) if stripped.startswith(("```", "~~~")) else None
+        )
+        if in_fence is not None:
+            entries.append(BodyLine(0, stripped))
+            in_fence = _next_fence(in_fence, fence_match)
             i += 1
             continue
-        if in_fence:
-            entries.append((0, stripped, False))
+        opened_fence = _next_fence(None, fence_match)
+        if opened_fence is not None:
+            entries.append(BodyLine(0, stripped))
+            in_fence = opened_fence
             i += 1
             continue
         if stripped.startswith("<!--"):
@@ -352,7 +444,7 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
             quote = _QUOTE_PREFIX.match(line)
             if quote is not None:
                 flush_entries()
-                quote_entries: list[tuple[int, str, bool]] = []
+                quote_entries: list[BodyLine] = []
                 while i < n:
                     qm = _QUOTE_PREFIX.match(lines[i])
                     if qm is None:
@@ -360,7 +452,7 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
                     rest = qm.group(2)
                     q_stripped = rest.strip()
                     if not q_stripped:
-                        quote_entries.append((0, "", False))
+                        quote_entries.append(BodyLine(0, ""))
                     else:
                         hm = _MD_HEADING.match(q_stripped)
                         if hm is not None:
@@ -368,7 +460,7 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
                         else:
                             quote_entries.append(_entry_from(rest))
                     i += 1
-                paragraphs.extend(_fold_entries(quote_entries))
+                paragraphs.extend(_sections_to_paragraphs(fold_sections(quote_entries)))
                 continue
         entries.append(_entry_from(line))
         i += 1
@@ -391,7 +483,7 @@ def _freeform_code_paragraphs(
             matched = _match_line_comment(lines[i], i, allowed_leaders)
             if matched is not None:
                 base_ws, leader, _ = matched
-                entries: list[tuple[int, str, bool]] = []
+                entries: list[BodyLine] = []
                 while i < n:
                     nxt = _match_line_comment(lines[i], i, allowed_leaders)
                     if nxt is None or nxt[0] != base_ws or nxt[1] != leader:
@@ -401,7 +493,7 @@ def _freeform_code_paragraphs(
                         after = after[1:]
                     entries.append(_entry_from(after))
                     i += 1
-                paragraphs.extend(_fold_entries(entries))
+                paragraphs.extend(_sections_to_paragraphs(fold_sections(entries)))
                 continue
         found = _scan_code_comment(lines[i], col, allow_slashes=allow_slashes)
         if found is None:
@@ -477,18 +569,18 @@ def _collect_delimited_comment(
         and line[col + 2 : col + 3] in ("*", "!")
         else 0
     )
-    base_indent = _indent_width(line[:col])
+    base_indent = indent_width(line[:col])
     close_col = line.find(closer, col + open_len)
     if close_col != -1:
         inner = line[col + open_len : close_col].strip()
         return ([inner] if inner else []), start_line, close_col + len(closer)
 
-    entries: list[tuple[int, str, bool]] = []
+    entries: list[BodyLine] = []
     head = line[col + open_len :]
     if head.startswith((" ", "\t")):
         head = head[1:]
     head_entry = _entry_from(head)
-    inline_head = bool(head_entry[1])
+    inline_head = bool(head_entry.raw.strip())
     if inline_head:
         entries.append(head_entry)
 
@@ -497,24 +589,26 @@ def _collect_delimited_comment(
         close_col = cur.find(closer)
         if close_col != -1:
             entry = _delimited_interior_entry(cur[:close_col], opener, base_indent)
-            if entry[1]:
+            if entry.raw.strip():
                 entries.append(entry)
             return (
-                _fold_entries(entries, allow_first_hanging=inline_head),
+                _sections_to_paragraphs(
+                    fold_sections(entries, allow_first_hanging=inline_head)
+                ),
                 j,
                 close_col + len(closer),
             )
         entries.append(_delimited_interior_entry(cur, opener, base_indent))
     return (
-        _fold_entries(entries, allow_first_hanging=inline_head),
+        _sections_to_paragraphs(
+            fold_sections(entries, allow_first_hanging=inline_head)
+        ),
         len(lines),
         0,
     )
 
 
-def _delimited_interior_entry(
-    segment: str, opener: str, base_indent: int
-) -> tuple[int, str, bool]:
+def _delimited_interior_entry(segment: str, opener: str, base_indent: int) -> BodyLine:
     """One interior or closing slice of a delimited comment."""
     if opener == "/*":
         star = _DELIMITED_STAR.match(segment)

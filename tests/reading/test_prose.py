@@ -4,12 +4,15 @@ from pathlib import Path
 
 from comment_review.reading.comment import Fragment, comment_form
 from comment_review.reading.prose import (
+    ProseRun,
+    fold_sections,
     fragment_paragraphs,
     freeform_paragraphs,
     normalize_prose,
     prose_sentences,
 )
 from comment_review.reading.series import Series
+from comment_review.reading.source import BodyLine
 
 
 def test_fragment_paragraphs_folds_docstring_and_field_boundaries():
@@ -116,3 +119,119 @@ def test_prose_sentences_and_normalize_prose():
         "Second sentence!",
         "Third?",
     ]
+
+
+def test_fold_sections_treats_inline_triple_backtick_span_as_prose():
+    lines = (
+        BodyLine(0, "```example``` is an"),
+        BodyLine(0, "inline span."),
+    )
+    sections = fold_sections(lines)
+    assert sections == (
+        (ProseRun(verbatim=False, text="```example``` is an inline span."),),
+    )
+    assert sections[0][0].lines == lines
+
+
+def test_fold_sections_keeps_nested_four_backtick_fence_and_blank_line_verbatim():
+    lines = (
+        BodyLine(0, "````markdown"),
+        BodyLine(0, "```python"),
+        BodyLine(0, "x = 1"),
+        BodyLine(0, ""),
+        BodyLine(0, "```"),
+        BodyLine(0, "````"),
+    )
+    sections = fold_sections(lines)
+    expected_text = "````markdown\n```python\nx = 1\n\n```\n````"
+    assert sections == ((ProseRun(verbatim=True, text=expected_text),),)
+    assert sections[0][0].lines == lines
+
+
+def test_fold_sections_folds_tab_indented_hanging_bullet_continuation():
+    raw = "# - first item\n# \tcontinues here.\n"
+    comment = comment_form(Path("m.py"), Series.GAP, raw)
+    fragment = comment.fragments[0]
+    sections = fold_sections(fragment.body_lines)
+    assert sections == (
+        (ProseRun(verbatim=False, text="- first item continues here."),),
+    )
+    assert sections[0][0].lines == fragment.body_lines
+
+
+def test_body_line_preserves_negative_outdent_and_lossless_prefix():
+    raw = '    """Summary.\n\n  Outdented.\n    Normal.\n    """'
+    comment = comment_form(Path("m.py"), Series.DECLARED, raw)
+    lines = comment.fragments[0].body_lines
+    outdented = next(line for line in lines if "Outdented." in line.raw)
+    normal = next(line for line in lines if "Normal." in line.raw)
+    assert outdented.indent == -2
+    assert outdented.raw_prefix + outdented.raw == "  Outdented."
+    assert normal.indent == 0
+    assert normal.raw_prefix + normal.raw == "    Normal."
+
+
+def test_fold_sections_splits_prose_returning_after_indented_verbatim_run():
+    lines = (
+        BodyLine(0, "Lead prose."),
+        BodyLine(4, "    code()"),
+        BodyLine(0, "Trailing prose."),
+    )
+    sections = fold_sections(lines)
+    assert sections == (
+        (
+            ProseRun(verbatim=False, text="Lead prose."),
+            ProseRun(verbatim=True, text="    code()"),
+            ProseRun(verbatim=False, text="Trailing prose."),
+        ),
+    )
+
+
+def test_fold_sections_standalone_ellipsis_does_not_latch_doctest():
+    lines = (
+        BodyLine(0, "..."),
+        BodyLine(0, "Ordinary prose after ellipsis."),
+    )
+    sections = fold_sections(lines)
+    assert sections == (
+        (
+            ProseRun(verbatim=True, text="..."),
+            ProseRun(verbatim=False, text="Ordinary prose after ellipsis."),
+        ),
+    )
+
+
+def test_python_docstring_with_trailing_code_on_next_line_is_unparsed():
+    for raw in ('    """Doc."""\n    x = 1\n', '    "First " "second."\n    x = 1\n'):
+        comment = comment_form(Path("m.py"), Series.DECLARED, raw)
+        assert comment.fragments[0].delimiter.kind == "unparsed"
+        assert comment.fragments[0].can_splice is False
+
+
+def test_python_docstring_with_leading_blank_line_extracts_prose():
+    raw = '\n    """Doc."""\n'
+    comment = comment_form(Path("m.py"), Series.DECLARED, raw)
+    assert comment.text == "Doc."
+    literal = next(p for p in comment.fragments if p.text)
+    assert literal.delimiter.kind == "literal"
+    assert literal.delimiter.opener == '"""'
+    assert literal.delimiter.closer == '"""'
+    assert literal.can_splice is True
+
+
+def test_single_literal_escape_controls_can_splice():
+    escaped = comment_form(Path("m.py"), Series.DECLARED, '    """First.\\nSecond."""')
+    assert escaped.fragments[0].can_splice is False
+    quoted = comment_form(Path("m.py"), Series.DECLARED, '    "Say \\"hi\\"."')
+    assert quoted.fragments[0].can_splice is False
+    raw_lit = comment_form(Path("m.py"), Series.DECLARED, '    r"""First.\\nSecond."""')
+    assert raw_lit.fragments[0].can_splice is True
+    plain = comment_form(Path("m.py"), Series.DECLARED, '    """Plain doc."""')
+    assert plain.fragments[0].can_splice is True
+
+
+def test_rust_double_slash_colon_keeps_double_slash_opener():
+    comment = comment_form(Path("lib.rs"), Series.GAP, "//: note\n//: more\n")
+    fragment = comment.fragments[0]
+    assert fragment.delimiter.kind == "line"
+    assert fragment.delimiter.opener == "//"

@@ -8,10 +8,84 @@ Beside them is the contract a reader hands the page its code lines by:
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from comment_review.reading.coordinates import SourceCoordinates
 from comment_review.reading.coordinates import SourcePosition as SourcePosition
+
+DelimiterKind = Literal["unparsed", "plain", "line", "delimited", "literal"]
+
+
+@dataclass(frozen=True)
+class CommentSpan:
+    """One comment in a paragraph's raw text, as its language's own reader reads it.
+
+    `start` and `end` are offsets into the raw text; `closer` is empty for a
+    line comment.
+    """
+
+    start: int
+    end: int
+    opener: str
+    closer: str
+    margin: str = ""
+    suffix_separator: str = ""
+    literal_indent_suffix: bool = False
+    can_splice: bool = True
+
+
+@dataclass(frozen=True)
+class Delimiter:
+    """Envelope markers that wrap a comment fragment."""
+
+    kind: DelimiterKind = "plain"
+    opener: str = ""
+    closer: str = ""
+    parenthesised: bool = False
+    quotes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class BodyLine:
+    """One marker-stripped body line inside a fragment, keeping raw line text.
+
+    `indent` uses 4-space tab expansion relative to the fragment's base margin,
+    without clamping negative outdents. `raw_prefix + raw` reconstructs the
+    original line content.
+    """
+
+    indent: int
+    raw: str
+    is_heading: bool = False
+    is_shebang: bool = False
+    raw_prefix: str = ""
+
+
+def indent_width(ws: str) -> int:
+    """Column width of leading whitespace, expanding tabs to four spaces."""
+    return len(ws.expandtabs(4))
+
+
+def body_line(
+    raw: str,
+    *,
+    raw_prefix: str = "",
+    is_heading: bool = False,
+    is_shebang: bool = False,
+) -> BodyLine:
+    """Build a `BodyLine` with 4-space tab-expanded indent from `raw`."""
+    if not raw.strip():
+        indent = 0
+    else:
+        ws = raw[: len(raw) - len(raw.lstrip(" \t"))]
+        indent = indent_width(ws)
+    return BodyLine(
+        indent=indent,
+        raw=raw,
+        is_heading=is_heading,
+        is_shebang=is_shebang,
+        raw_prefix=raw_prefix,
+    )
 
 
 @dataclass(frozen=True)

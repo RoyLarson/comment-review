@@ -171,7 +171,7 @@ def definition(**values: Any) -> Any:
 
 
 def binding(**changes: Any) -> Any:
-    values = {
+    values: dict[str, Any] = {
         "reader": "example-reader",
         "capabilities": ("comments",),
         "read": lambda path, text, definition, newline="\n": pytest.fail(

@@ -36,6 +36,7 @@ own areas hold -- not whether a release still installs. `tests/gates/` is
 """
 
 import ast
+from pathlib import Path
 
 import pytest
 from conftest import ROOT
@@ -197,8 +198,114 @@ def test_the_walker_can_see_a_crossing():
     assert crossings({"desk": ("reading",)}), "the walker found nothing at all"
 
 
+def _module_identity(rel: str) -> tuple[str, tuple[str, ...]]:
+    """Return `(module_name, package_parts)` for `rel` under `comment_review`."""
+    parts = list(Path(rel).with_suffix("").parts)
+    if parts[-1] == "__init__":
+        pkg_parts = ("comment_review", *parts[:-1])
+        module_name = ".".join(pkg_parts)
+    else:
+        pkg_parts = ("comment_review", *parts[:-1])
+        module_name = ".".join(("comment_review", *parts))
+    return module_name, pkg_parts
+
+
+def _imported_targets(node: ast.AST, pkg_parts: tuple[str, ...]) -> list[str]:
+    """Resolve absolute and relative imports made by `node`."""
+    targets: list[str] = []
+    if isinstance(node, ast.Import):
+        targets.extend(alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom):
+        if node.level == 0:
+            base_module = node.module or ""
+        else:
+            drop = node.level - 1
+            if drop > len(pkg_parts):
+                return []
+            base = pkg_parts[: len(pkg_parts) - drop]
+            if node.module:
+                base_module = ".".join((*base, *node.module.split(".")))
+            else:
+                base_module = ".".join(base)
+        if not base_module:
+            return []
+        if base_module == "comment_review.reading":
+            targets.extend(f"{base_module}.{alias.name}" for alias in node.names)
+        else:
+            targets.append(base_module)
+    return targets
+
+
+def language_crossings(root: Path = SRC) -> set[tuple[str, str]]:
+    """Imports of `comment_review.reading.<lang>` outside `readers` and `<lang>`."""
+    reading_dir = root / "reading"
+    if not reading_dir.is_dir():
+        return set()
+    languages = {
+        entry.name
+        for entry in reading_dir.iterdir()
+        if entry.is_dir() and not entry.name.startswith("_")
+    }
+    found: set[tuple[str, str]] = set()
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        module_name, pkg_parts = _module_identity(rel)
+        module_parts = module_name.split(".")
+        if module_name == "comment_review.reading.readers":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            for target in _imported_targets(node, pkg_parts):
+                parts = target.split(".")
+                if (
+                    len(parts) >= 3
+                    and parts[0] == "comment_review"
+                    and parts[1] == "reading"
+                    and parts[2] in languages
+                ):
+                    if module_parts[:3] == ["comment_review", "reading", parts[2]]:
+                        continue
+                    found.add((rel, target))
+    return found
+
+
 @pytest.mark.parametrize("area", sorted(FORBIDDEN))
 def test_every_area_in_the_map_exists(area):
     """! A TYPO IN `FORBIDDEN` WOULD MAKE THIS CHECK ASK LESS AND STILL PASS,
     because `rglob` over a missing directory yields nothing."""
     assert (SRC / area).is_dir(), f"{area} is not an area of src/comment_review"
+
+
+def test_no_module_outside_readers_and_language_package_imports_a_language_reader():
+    assert language_crossings() == set()
+
+
+def test_language_crossings_catches_direct_and_relative_reader_imports(tmp_path):
+    (tmp_path / "reading" / "python").mkdir(parents=True)
+    (tmp_path / "reading" / "rust").mkdir(parents=True)
+    (tmp_path / "desk").mkdir(parents=True)
+    (tmp_path / "reading" / "python" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "reading" / "rust" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "reading" / "readers.py").write_text(
+        "from comment_review.reading.python.docstring import scan_python_paragraph\n"
+        "from comment_review.reading.rust.scanner import scan_rust_paragraph\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "reading" / "python" / "ok.py").write_text(
+        "from . import docstring\n", encoding="utf-8"
+    )
+    (tmp_path / "reading" / "comment.py").write_text(
+        "from .python.docstring import scan_python_paragraph\n", encoding="utf-8"
+    )
+    (tmp_path / "desk" / "bad.py").write_text(
+        "from comment_review.reading.rust.scanner import scan_rust_paragraph\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "reading" / "python" / "cross.py").write_text(
+        "from ..rust.scanner import scan_rust_paragraph\n", encoding="utf-8"
+    )
+    assert language_crossings(tmp_path) == {
+        ("desk/bad.py", "comment_review.reading.rust.scanner"),
+        ("reading/comment.py", "comment_review.reading.python.docstring"),
+        ("reading/python/cross.py", "comment_review.reading.rust.scanner"),
+    }

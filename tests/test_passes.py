@@ -2316,3 +2316,54 @@ class TestWrapEquivalence:
         got = _from_sides(place, {"a": doc_a, "b": doc_b})
         assert got.state is State.AGREED
         assert got.sides["a"] == got.sides["b"] == got.text
+
+    def test_single_line_and_multi_line_rust_delimited_comments_unify_on_wrap(self):
+        single = "    /* Keep positive values only. */"
+        multi = "    /* Keep positive\n     * values only. */"
+        place = Place(
+            address="lib.rs@b1",
+            anchor="let x = 1;",
+            base="    /* Old. */",
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": single, "b": multi})
+        assert got.state is State.AGREED
+        assert got.sides["a"] == got.sides["b"] == got.text
+
+    def test_parenthesised_multi_literal_same_quotes_unify_mixed_contest(self):
+        same_a = '    ("Keep positive "\n     "values only.")\n'
+        same_b = '    ("Keep positive values "\n     "only.")\n'
+        place_same = Place(
+            address="m.py@a1",
+            anchor="def f():",
+            base='    """Old."""\n',
+            readers=("a", "b"),
+        )
+        got_same = _from_sides(place_same, {"a": same_a, "b": same_b})
+        assert got_same.state is State.AGREED
+        assert got_same.sides["a"] == got_same.sides["b"] == got_same.text
+
+        mixed_a = '    ("Keep positive "\n     "values only.")\n'
+        mixed_b = "    (\"Keep positive \"\n     'values only.')\n"
+        place_mixed = Place(
+            address="m.py@a1",
+            anchor="def f():",
+            base='    """Old."""\n',
+            readers=("a", "b"),
+        )
+        got_mixed = _from_sides(place_mixed, {"a": mixed_a, "b": mixed_b})
+        assert got_mixed.state is State.CONTESTED
+        assert got_mixed.sides == {"a": mixed_a, "b": mixed_b}
+
+    def test_unparsed_python_docstrings_with_trailing_code_stay_contested(self):
+        side_a = '    """Doc."""\n    x = 1\n'
+        side_b = '    """Doc."""\n    x  =  1\n'
+        place = Place(
+            address="m.py@a1",
+            anchor="def f():",
+            base='    """Old."""\n',
+            readers=("a", "b"),
+        )
+        got = _from_sides(place, {"a": side_a, "b": side_b})
+        assert got.state is State.CONTESTED
+        assert got.sides == {"a": side_a, "b": side_b}
