@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 20 of 44 tasks closed
+Progress: 28 of 44 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -64,7 +64,8 @@ mismatches:
 - [ ] T9 | Remove stage worktrees through a stage CLI cleanup command
         > 2026-12-25 Check: stage CLI removes root<stage> worktrees on close
         > 2026-12-25 2026-12-25 broken review P12: root<stage> CLI teardown
-- [ ] T10 | Encode prompt kind on human.toml entries without string sniffing
+- [x] T10 | Implemented typed three-table HumanLedger without question string sniffing | d850652f | Encode
+      prompt kind on human.toml entries without string sniffing
         > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
         > 2026-12-25 2026-12-25 broken review P4; Ruling 11 (#449)
 - [x] T11 | Refused unowed --change, --raw-text, and stray claim flags in Mark and fill | 9aab17f6 | Refuse
@@ -76,18 +77,23 @@ mismatches:
 - [x] T13 | Moved AgreeAnswer escalation claim_keys and slot_problems onto ANSWERS | 9aab17f6 | Move
       AgreeAnswer escalation-side claim logic into ANSWERS table
         > 2026-12-25 Check: flows/diff_mark.py has no AgreeAnswer branch (P3)
-- [ ] T14 | Bind multi-role asking claims on code_concern human.toml entries
+- [x] T14 | Bound multi-role ConcernClaim entries on [[code_concern]] rows | d850652f | Bind
+      multi-role asking claims on code_concern human.toml entries
         > 2026-12-25 Check: sibling --human keeps answer on partial withdrawal (P4)
-- [ ] T15 | Emit AsksMatterApproval without role-return prose on f moves
+- [x] T15 | Added AsksMatterApproval without role-return instructions on f moves | d850652f | Emit
+      AsksMatterApproval without role-return prose on f moves
         > 2026-12-25 Check: f-move pause omits send-it-back-to-role text (P4, #451)
-- [ ] T16 | Resolve round human prompts by mutually exclusive PromptSource
+- [x] T16 | Resolved round prompts via mutually exclusive PromptSource variants | d850652f | Resolve
+      round human prompts by mutually exclusive PromptSource
         > 2026-12-25 Check: turn human call ignores settled mark approvals (P4, C6)
 - [-] T17 | Overtaken by Process #458: f places forbid recast; --recast-prose deleted | 6e179e50 | Accept
       empty --recast-prose in commands/human.py
         > 2026-12-25 Check: human --recast-prose '' exits 0 on drop prompt (P2, C2)
-- [ ] T18 | Consolidate load_turn_answer_shards across turn, human, diff_mark
+- [x] T18 | Extracted shared load_turn_answer_shards skipping null template slots | d850652f | Consolidate
+      load_turn_answer_shards across turn, human, diff_mark
         > 2026-12-25 Check: untouched null-instruction slots cause no overlap (P16)
-- [ ] T19 | Rename proof_io human loaders to load_human_ledger
+- [x] T19 | Renamed load_answers/human_answers to load_human_ledger/human_ledger | d850652f | Rename
+      proof_io human loaders to load_human_ledger
         > 2026-12-25 Check: flows/proof_io.py defines no load_answers homonym (P16, P28)
 - [-] T20 | Reissued as T42 without ruling-triggering keyword | 19c952ee | Name
       --ruling in Disposition validation diagnostics
@@ -144,10 +150,12 @@ mismatches:
 - [x] T41 | Renamed Move.is_open to is_undecided across desk and flows | 8c7482bc | Rename
       is_open to is_undecided across move modules
         > 2026-12-25 Check: move refusal reports undecided move instead of open (P31)
-- [ ] T42 | Name disposition CLI flag in Disposition validation errors
+- [x] T42 | Named --ruling in read_disposition validation diagnostics | d850652f | Name
+      disposition CLI flag in Disposition validation errors
         > 2026-12-25 Check: invalid disposition flag message names --ruling (P28)
 - [x] T43 | Two-role ESCALATION convergence closes AGREED beside `clean` bystanders | 8c7482bc | Close
       hold-plus-agree escalations beside bystander `clean` marks
         > 2026-12-25 Check: hold+agree closes; hold+withdraw asks bystander (#445)
-- [ ] T44 | Delete unreachable --recast-prose in commands/human.py
+- [x] T44 | Removed unreachable --recast-prose from commands/human.py | d850652f | Delete
+      unreachable --recast-prose in commands/human.py
         > 2026-12-26 Check: human.py drops --recast-prose; ownership moves f (#458)
