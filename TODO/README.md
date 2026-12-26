@@ -178,7 +178,7 @@ that changed a published name or rule:
 
 ## Open
 
-### open  (90)
+### open  (89)
 
 | file | owner | roy? | done | what |
 | --- | --- | :-: | ---: | --- |
@@ -267,7 +267,6 @@ that changed a published name or rule:
 | [external-address-cites-dead-modules](external-address-cites-dead-modules.md) | backend | -- | 2/3 | external_address.py cites two modules that left the tree |
 | [dropped-history-has-no-home](dropped-history-has-no-home.md) | agents | -- | 8/10 | A dropped history sentence has no home |
 | [git-operations-in-the-middle](git-operations-in-the-middle.md) | backend | -- | 1/6 | Replace custom edit-context comparisons with git operations |
-| [desk-turn-and-stage-contracts](desk-turn-and-stage-contracts.md) | backend | -- | 34/44 | Close turn-deferral, disposition-field, human-answer, and stage gaps |
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 2/14 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 2/16 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
@@ -580,3 +579,4 @@ the reason is inside the file.
 | [reading-prose-and-wrap-composition](completed/reading-prose-and-wrap-composition.md) | 6 finished |
 | [chief-copy-post-fold-settlement](completed/chief-copy-post-fold-settlement.md) | 12 finished |
 | [set-proof-bundles-and-manuscript-sha](completed/set-proof-bundles-and-manuscript-sha.md) | 7 finished |
+| [desk-turn-and-stage-contracts](completed/desk-turn-and-stage-contracts.md) | 40 finished, 4 superseded |

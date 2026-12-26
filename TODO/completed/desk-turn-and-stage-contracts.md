@@ -1,8 +1,8 @@
 # Close turn-deferral, disposition-field, human-answer, and stage gaps
 
 ```
-Status:   open
-Progress: 34 of 44 tasks closed
+Status:   closed
+Progress: 44 of 44 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -52,7 +52,8 @@ mismatches:
 - [-] T4 | Reissued as T10 without ruling-triggering keyword | f3185f7b | Encode
       question kind on human.toml entries without string sniffing
         > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
-- [ ] T5 | Validate freeform findings files with jacket stage digests
+- [x] T5 | Validated dispatched freeform reports, byte accounting, and snapshot digests | c6e17804 | Validate
+      freeform findings files with jacket stage digests
         > 2026-12-25 Check: stage commands validate freeform JSON plus jacket hashes
         > 2026-12-25 2026-12-25 broken review P9; Ruling 24 (#455)
 - [x] T6 | Skipped indented multi-line work-marker continuations in counted_lines | 17d364ed | Exclude
@@ -135,23 +136,32 @@ mismatches:
 - [x] T31 | Purged Stage 5 batch, proof, chief, and view artifacts on stage reopen | 17d364ed | Clear
       Stage 5 batch, proof, chief outputs on stage reopen
         > 2026-12-25 Check: stage reopen removes stale batch, proof, chief files (P15)
-- [ ] T32 | Add CLI writer command for freeform findings JSON
+- [x] T32 | Added freeform sweep and mark CLI writers requiring plural sources | c6e17804 | Add
+      CLI writer command for freeform findings JSON
         > 2026-12-25 Check: CLI validates freeform findings with sources key (P9, P33)
-- [ ] T33 | Add CLI writer command for freeform decided_<stage> JSON
+- [x] T33 | Added freeform decide CLI writer for FreeformDecisions JSON | c6e17804 | Add
+      CLI writer command for freeform decided_<stage> JSON
         > 2026-12-25 Check: CLI writes validated decided_<stage>.json container (P9)
-- [ ] T34 | Capture per-stage freeform draft snapshots for stage reopen
+- [x] T34 | Captured per-stage freeform snapshots and rolled back drafts on stage reopen | c6e17804 | Capture
+      per-stage freeform draft snapshots for stage reopen
         > 2026-12-25 Check: stage reopen restores prior freeform draft snapshot (P9)
-- [ ] T35 | Track freeform draft relocations in flows/lost.py
+- [x] T35 | Tracked freeform moved_to origin-to-destination survival in flows/lost.py | c6e17804 | Track
+      freeform draft relocations in flows/lost.py
         > 2026-12-25 Check: lost --jacket passes relocated freeform comment (P9, #455)
-- [ ] T36 | Accept freeform-only prove_unchanged runs without --imprimatur
+- [x] T36 | Covered freeform-only prove_unchanged runs without --imprimatur | c6e17804 | Accept
+      freeform-only prove_unchanged runs without --imprimatur
         > 2026-12-25 Check: freeform-only prove_unchanged prints UNCHECKED exit 0 (P9)
-- [ ] T37 | Distinguish desk versus machine Source imports across flows/
+- [x] T37 | Qualified EvidenceSource versus FileSource imports across flows/ | c6e17804 | Distinguish
+      desk versus machine Source imports across flows/
         > 2026-12-25 Check: flows/ modules avoid ambiguous bare Source imports (P33)
-- [ ] T38 | Scope expand_args to prose value flags before CLI validation
+- [x] T38 | Scoped expand_args strictly to prose flags preserving patch --to @path | c6e17804 | Scope
+      expand_args to prose value flags before CLI validation
         > 2026-12-25 Check: @-prefixed repo path passes mark, diff_mark, human (P17)
-- [ ] T39 | Return exit 1 on malformed EditCopy in commands/proof.py
+- [x] T39 | Returned exit 1 on stdout for invalid EditCopy schema in proof --copy | c6e17804 | Return
+      exit 1 on malformed EditCopy in commands/proof.py
         > 2026-12-25 Check: proof --copy exits 1 BROKEN on invalid EditCopy JSON (P18)
-- [ ] T40 | Route exit-2 CLI diagnostics to stderr across commands/
+- [x] T40 | Routed all exit-2 UNREADABLE CLI diagnostics strictly to stderr | c6e17804 | Route
+      exit-2 CLI diagnostics to stderr across commands/
         > 2026-12-25 Check: UNREADABLE exit-2 failures write messages to stderr (P18)
 - [x] T41 | Renamed Move.is_open to is_undecided across desk and flows | 8c7482bc | Rename
       is_open to is_undecided across move modules
