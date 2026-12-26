@@ -39,7 +39,7 @@ from comment_review.desk.proof.answer import (
     read_answer,
 )
 from comment_review.desk.proof.edit_copy import _admits_of
-from comment_review.desk.proof.mark import filled
+from comment_review.desk.proof.mark import MoveFiling, filled
 from comment_review.desk.proof.move import key_of
 from comment_review.desk.stages import Role, not_admitted
 from comment_review.differences import (
@@ -72,14 +72,6 @@ class _CopyLike(Protocol):
     def sheets(self) -> Sequence[_SheetLike]: ...
 
 
-class _MoveLike(Protocol):
-    @property
-    def change(self) -> str: ...
-
-    @property
-    def raw_text(self) -> str: ...
-
-
 @dataclass(frozen=True)
 class Slot:
     """The question sent to a role and the context for reading its answer."""
@@ -90,7 +82,7 @@ class Slot:
     raw_text: str = ""
     sides: dict[str, str] = field(default_factory=dict)
     to: str = ""
-    movers: tuple[tuple[str, _MoveLike], ...] = ()
+    movers: tuple[tuple[str, MoveFiling], ...] = ()
     diff3: str = ""
     wrap_width: int = DEFAULT_WRAP_WIDTH
     admits: tuple[str, ...] = ()

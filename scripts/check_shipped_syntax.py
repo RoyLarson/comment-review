@@ -47,32 +47,33 @@ ROOT = Path(__file__).resolve().parent.parent
 READ_ERRORS = (OSError, UnicodeDecodeError)
 
 
-def _annotations(tree: ast.AST) -> list[tuple[int, str, ast.expr]]:
-    """Every annotation the floor EVALUATES, as `(line, where, expression)`.
-
-    !! ALL SIX POSITIONS, and the first version of this checked two. It read
-    `args.args` and `returns` only, so a keyword-only parameter, `*args`,
-    `**kwargs`, a positional-only parameter, and a dataclass field annotation
-    were all unexamined -- and a dataclass field is exactly how this repo
-    declares its records.
-
-    ! A STRING annotation is skipped: quoting is the sanctioned way to name a
-    type that is not bound at runtime, and it is what the fix looks like.
-    """
+def _node_annotations(n: ast.AST) -> list[tuple[int, str, ast.expr]]:
+    """Every non-string annotation attached to `n` that the floor evaluates."""
     out: list[tuple[int, str, ast.expr]] = []
-    for n in ast.walk(tree):
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            a = n.args
-            slots = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
-            for arg in slots:
-                if arg is not None and arg.annotation is not None:
-                    out.append((n.lineno, f"{n.name}()", arg.annotation))
-            if n.returns is not None:
-                out.append((n.lineno, f"{n.name}()", n.returns))
-        elif isinstance(n, ast.AnnAssign) and n.annotation is not None:
-            label = getattr(n.target, "id", "a field")
-            out.append((n.lineno, str(label), n.annotation))
+    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        a = n.args
+        slots = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
+        for arg in slots:
+            if arg is not None and arg.annotation is not None:
+                out.append((n.lineno, f"{n.name}()", arg.annotation))
+        if n.returns is not None:
+            out.append((n.lineno, f"{n.name}()", n.returns))
+    elif isinstance(n, ast.AnnAssign) and n.annotation is not None:
+        label = getattr(n.target, "id", "a field")
+        out.append((n.lineno, str(label), n.annotation))
     return [(ln, w, a) for ln, w, a in out if not isinstance(a, ast.Constant)]
+
+
+def _target_names(target: ast.expr) -> list[str]:
+    """Every bare identifier bound by an assignment target."""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: list[str] = []
+        for elt in target.elts:
+            names.extend(_target_names(elt))
+        return names
+    return []
 
 
 def runtime_defects(src: str) -> list[str]:
@@ -84,14 +85,14 @@ def runtime_defects(src: str) -> list[str]:
     out: list[str] = []
     tree = ast.parse(src)
     # ! The future import restores lazy evaluation at the floor, so a file
-    # carrying it is exempt from everything below.
-    if any(
+    # carrying it is exempt from the annotation checks below, though never from
+    # the except tuple-literal ban.
+    has_future_annotations = any(
         isinstance(n, ast.ImportFrom)
         and n.module == "__future__"
         and any(a.name == "annotations" for a in n.names)
         for n in tree.body
-    ):
-        return out
+    )
 
     # !! AN ANNOTATION MAY NAME ONLY WHAT IS BOUND AT RUNTIME. Python 3.14
     # evaluates annotations lazily (PEP 649), so a name that does not exist yet
@@ -104,21 +105,60 @@ def runtime_defects(src: str) -> list[str]:
     #               TYPE_CHECKING only -- which took census, prove_unchanged and
     #               verdicts down with it, four of eight shipped scripts, while
     #               this gate reported success
-    defined_at = {
-        n.name: n.lineno
-        for n in ast.walk(tree)
-        if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+    defined_at: dict[str, int] = {}
+    if not has_future_annotations:
+        for n in tree.body:
+            bound: list[str] = []
+            if isinstance(n, ast.Assign):
+                for target in n.targets:
+                    bound.extend(_target_names(target))
+            elif isinstance(n, ast.AnnAssign) and n.value is not None:
+                bound.extend(_target_names(n.target))
+            for name in bound:
+                if name not in defined_at or n.lineno < defined_at[name]:
+                    defined_at[name] = n.lineno
+
     type_only: set[str] = set()
+    annotations: list[tuple[int, str, ast.expr]] = []
+    pep604_calls: list[tuple[int, str]] = []
+    check_pep604 = FLOOR < (3, 10)
+
     for n in ast.walk(tree):
+        if isinstance(n, ast.ExceptHandler) and isinstance(n.type, ast.Tuple):
+            out.append(
+                f"line {n.lineno}: except clause holds a tuple literal -- "
+                "bind it to a name so a formatter cannot rewrite it into "
+                "PEP 758 syntax"
+            )
+        if has_future_annotations:
+            continue
+        if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            defined_at[n.name] = n.lineno
         if isinstance(n, ast.If) and "TYPE_CHECKING" in ast.dump(n.test):
             for sub in ast.walk(n):
                 if isinstance(sub, (ast.Import, ast.ImportFrom)):
                     type_only.update(
                         a.asname or a.name.split(".")[0] for a in sub.names
                     )
+        annotations.extend(_node_annotations(n))
+        # ! PEP 604 inside isinstance()/issubclass() is a TypeError before 3.10.
+        # `FLOOR` is 3.11, so this cannot fire today and is kept as a guard for
+        # a floor that drops -- the summary and docstring must not claim
+        # otherwise.
+        if check_pep604 and isinstance(n, ast.Call):
+            fn = getattr(n.func, "id", "")
+            if (
+                fn in ("isinstance", "issubclass")
+                and len(n.args) >= 2
+                and isinstance(n.args[1], ast.BinOp)
+                and isinstance(n.args[1].op, ast.BitOr)
+            ):
+                pep604_calls.append((n.lineno, fn))
 
-    for line, where, ann in _annotations(tree):
+    if has_future_annotations:
+        return out
+
+    for line, where, ann in annotations:
         for name in {x.id for x in ast.walk(ann) if isinstance(x, ast.Name)}:
             if name in type_only:
                 out.append(
@@ -131,22 +171,11 @@ def runtime_defects(src: str) -> list[str]:
                     f"{defined_at[name]} -- NameError on import"
                 )
 
-    # ! PEP 604 inside isinstance()/issubclass() is a TypeError before 3.10.
-    # `FLOOR` is 3.11, so this cannot fire today and is kept as a guard for a
-    # floor that drops -- the summary and the docstring must not claim otherwise.
-    if FLOOR >= (3, 10):
-        return out
-    for n in ast.walk(tree):
-        if not isinstance(n, ast.Call):
-            continue
-        fn = getattr(n.func, "id", "")
-        if fn not in ("isinstance", "issubclass") or len(n.args) < 2:
-            continue
-        if isinstance(n.args[1], ast.BinOp) and isinstance(n.args[1].op, ast.BitOr):
-            out.append(
-                f"line {n.lineno}: PEP 604 union inside {fn}() -- "
-                f"TypeError on Python {FLOOR_TEXT}, invisible to a syntax check"
-            )
+    for line, fn in pep604_calls:
+        out.append(
+            f"line {line}: PEP 604 union inside {fn}() -- "
+            f"TypeError on Python {FLOOR_TEXT}, invisible to a syntax check"
+        )
     return out
 
 

@@ -11,7 +11,6 @@ from pathlib import Path
 
 from comment_review.desk.dispositions.table import DISPOSITIONS
 from comment_review.desk.evaluate.move import moves_in
-from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.chief_copy import (
     CHIEF_COPY_FORMAT,
     ChiefCopy,
@@ -191,7 +190,7 @@ def _chief_moves(proof: MasterProof) -> tuple[ChiefMove, ...]:
         else:
             roles = tuple(sorted(move.filed))
         mark = move.filed[roles[0]]
-        snippet = INSTRUCTIONS[mark.instruction].proposed_change(mark)
+        snippet = mark.change
         reason = (
             _combined_reason(move.disposition.reason, mark.reason)
             if move.disposition is not None

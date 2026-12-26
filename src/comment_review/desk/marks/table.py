@@ -21,6 +21,7 @@ from comment_review.desk.proof.mark import (
     DropMark,
     Instruction,
     Mark,
+    MoveFiling,
     MoveMark,
     QueryMark,
     Shape,
@@ -176,8 +177,8 @@ class Row:
         """The `change` text of an amendment mark, or "" for any other mark."""
         return mark.change if isinstance(mark, Amendment) else ""
 
-    def as_move(self, mark: Mark) -> MoveMark | None:
-        """`mark` narrowed to `MoveMark` when this row moves text, else None."""
+    def as_move(self, mark: Mark) -> MoveFiling | None:
+        """`mark` narrowed to `MoveFiling` when this row moves text, else None."""
         return mark if isinstance(mark, MoveMark) else None
 
     def places(self, mark: Mark) -> tuple[tuple[str, Touch], ...]:

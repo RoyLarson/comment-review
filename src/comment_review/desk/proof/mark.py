@@ -40,7 +40,7 @@ here asks membership of an enum class directly (`x in SomeEnum` raises
 import re
 from dataclasses import dataclass, fields
 from enum import StrEnum, auto
-from typing import Any, ClassVar, Self, TypeGuard, TypeVar
+from typing import Any, ClassVar, Protocol, Self, TypeGuard, TypeVar
 
 from comment_review import constants
 from comment_review.desk.proof.source import Source, checked
@@ -732,6 +732,55 @@ def read_mark(where: str, entry: object) -> "tuple[Mark | None, list[str]]":
             f"{', '.join(sorted(INSTRUCTION_NAMES))}"
         ]
     return mark_type(Instruction(named)).read(where, data)
+
+
+class MoveFiling(Protocol):
+    """Structural contract of a mark that files a move."""
+
+    @property
+    def instruction(self) -> Instruction:
+        """The move instruction value."""
+        ...
+
+    @property
+    def address(self) -> str:
+        """Origin place address."""
+        ...
+
+    @property
+    def anchor(self) -> str:
+        """Origin line of code anchor."""
+        ...
+
+    @property
+    def raw_text(self) -> str:
+        """Destination paragraph as it will read."""
+        ...
+
+    @property
+    def reason(self) -> str:
+        """Rationale for moving the paragraph."""
+        ...
+
+    @property
+    def sources(self) -> tuple[Source, ...]:
+        """Supporting source citations."""
+        ...
+
+    @property
+    def change(self) -> str:
+        """Snippet leaving the origin place."""
+        ...
+
+    @property
+    def to(self) -> str:
+        """Destination address from the claim."""
+        ...
+
+    @property
+    def destination(self) -> str:
+        """Destination address exposed by the mark."""
+        ...
 
 
 @dataclass(frozen=True)

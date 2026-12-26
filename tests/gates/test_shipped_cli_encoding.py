@@ -11,6 +11,7 @@ Silent corruption is the failure mode this file exists to stop. A crash would
 have been visible.
 """
 
+import ast
 import re
 import tempfile
 import unittest
@@ -24,6 +25,8 @@ ROOT = ROOT
 # The modules -- `repo.py`, `code_names.py` -- write nothing and are
 # excluded by that test rather than by a hand-kept list that would go stale.
 ENTRY = re.compile(r'^if __name__ == "__main__":', re.M)
+
+
 # !! TWO SHAPES, ONE GUARD, since 2026-08-22. The shipped scripts share ONE
 # definition -- `constants.utf8_console` -- because ten byte-identical copies
 # drifted into three rationales with five carrying none. Roy: *"the guard lives
@@ -35,9 +38,62 @@ ENTRY = re.compile(r'^if __name__ == "__main__":', re.M)
 # from inside the plugin -- `constants.py` SHIPS and they do not. A program that
 # prints is a program that prints, wherever it lives, and it guards its output
 # with whichever of the two it can reach.
-GUARD = re.compile(
-    r"reconfigure\(encoding=\"utf-8\", errors=\"replace\"\)|utf8_console\(\)"
-)
+def _has_utf8_replace_kwargs(call: ast.Call) -> bool:
+    """True when `call` passes `encoding='utf-8'` and `errors='replace'`."""
+    values: dict[str, object] = {}
+    for kw in call.keywords:
+        if kw.arg in ("encoding", "errors") and isinstance(kw.value, ast.Constant):
+            values[kw.arg] = kw.value.value
+    return values.get("encoding") == "utf-8" and values.get("errors") == "replace"
+
+
+def has_utf8_console_guard(source: str) -> bool:
+    """Return True when `source` calls `utf8_console()` or `reconfigure(...)` in AST.
+
+    Accepts:
+    - `utf8_console()` or `<mod>.utf8_console()`
+    - `<stream>.reconfigure(encoding="utf-8", errors="replace")`
+    - `<name>(encoding="utf-8", errors="replace")` where `<name>` is bound from
+      `getattr(<stream>, "reconfigure", ...)`
+    """
+    tree = ast.parse(source)
+    bound_reconfigure: set[str] = set()
+    candidate_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id == "utf8_console":
+                return True
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "utf8_console"
+            ):
+                return True
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "reconfigure"
+                and _has_utf8_replace_kwargs(node)
+            ):
+                return True
+            if isinstance(node.func, ast.Name) and _has_utf8_replace_kwargs(node):
+                candidate_names.add(node.func.id)
+            continue
+        target = None
+        value = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        if (
+            isinstance(target, ast.Name)
+            and isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "getattr"
+            and len(value.args) >= 2
+            and isinstance(value.args[1], ast.Constant)
+            and value.args[1].value == "reconfigure"
+        ):
+            bound_reconfigure.add(target.id)
+    return bool(candidate_names & bound_reconfigure)
 
 
 def shipped_clis(pkg: Path = PKG):
@@ -105,12 +161,52 @@ class TestEveryShippedCliGuardsItsOutput(unittest.TestCase):
     def test_each_one_reconfigures_stdout(self):
         for path in shipped_clis():
             with self.subTest(script=path.name):
-                self.assertRegex(
-                    path.read_text(encoding="utf-8"),
-                    GUARD,
+                self.assertTrue(
+                    has_utf8_console_guard(path.read_text(encoding="utf-8")),
                     f"{path.name} writes to stdout without the UTF-8 guard;"
                     " a console whose encoding lacks an em dash will corrupt it",
                 )
+
+
+class TestTheEncodingCheckItselfFires(unittest.TestCase):
+    def test_comment_only_utf8_console_fails(self):
+        self.assertFalse(has_utf8_console_guard("# utf8_console()\nprint('hi')\n"))
+
+    def test_string_literal_only_utf8_console_fails(self):
+        self.assertFalse(has_utf8_console_guard('DOC = "utf8_console()"\n'))
+
+    def test_def_without_call_fails(self):
+        self.assertFalse(has_utf8_console_guard("def utf8_console():\n    pass\n"))
+
+    def test_unbound_reconfigure_call_fails(self):
+        self.assertFalse(
+            has_utf8_console_guard('reconfigure(encoding="utf-8", errors="replace")\n')
+        )
+
+    def test_wrong_encoding_kwarg_fails(self):
+        source = (
+            'import sys\nsys.stdout.reconfigure(encoding="latin-1", errors="replace")\n'
+        )
+        self.assertFalse(has_utf8_console_guard(source))
+
+    def test_direct_utf8_console_call_passes(self):
+        self.assertTrue(has_utf8_console_guard("utf8_console()\n"))
+        self.assertTrue(has_utf8_console_guard("constants.utf8_console()\n"))
+
+    def test_direct_reconfigure_call_passes(self):
+        self.assertTrue(
+            has_utf8_console_guard(
+                'sys.stdout.reconfigure(encoding="utf-8", errors="replace")\n'
+            )
+        )
+
+    def test_getattr_bound_reconfigure_call_passes(self):
+        source = (
+            'reconfigure = getattr(sys.stdout, "reconfigure", None)\n'
+            "if callable(reconfigure):\n"
+            '    reconfigure(encoding="utf-8", errors="replace")\n'
+        )
+        self.assertTrue(has_utf8_console_guard(source))
 
 
 class TestWhatShipsIsAscii(unittest.TestCase):

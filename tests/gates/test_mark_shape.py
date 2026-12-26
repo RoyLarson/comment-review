@@ -17,14 +17,24 @@ be satisfied by editing the code alone.
 """
 
 import dataclasses
+import gc
 import re
+import unittest
+from collections.abc import Callable
 from typing import ClassVar, get_origin, get_type_hints
 
 import pytest
 from conftest import ROOT
 
 from comment_review.desk.marks.table import INSTRUCTIONS, Row
-from comment_review.desk.proof.mark import Instruction, Mark, mark_type
+from comment_review.desk.proof.mark import (
+    AddMark,
+    CleanMark,
+    Instruction,
+    Mark,
+    MoveMark,
+    mark_type,
+)
 
 SPEC = (ROOT / "docs" / "the-mark.md").read_text(encoding="utf-8")
 
@@ -213,6 +223,67 @@ TYPE_FACTS = {
     if get_origin(hint) is ClassVar and name != "instruction"
 }
 
+#: Wire claim keys whose Python attribute name differs from the wire key.
+WIRE_FIELD_FOR = {
+    "from": "from_",
+    "anchor": "named_anchor",
+}
+
+
+def mark_subclasses(base: type[Mark] = Mark) -> list[type[Mark]]:
+    """Every direct and indirect subclass of `base` (including `Amendment`'s)."""
+    found: list[type[Mark]] = []
+    for sub in base.__subclasses__():
+        found.append(sub)
+        found.extend(mark_subclasses(sub))
+    return found
+
+
+def allowed_instance_fields(cls: type[Mark]) -> set[str]:
+    """Instance fields permitted on `cls`: base `Mark` fields, `change`, and claims."""
+    allowed = {f.name for f in dataclasses.fields(Mark)}
+    if cls.owes_change:
+        allowed.add("change")
+    allowed.update(WIRE_FIELD_FOR.get(key, key) for key in cls.claim_all)
+    return allowed
+
+
+def subclass_classvar_errors(
+    cls: type[Mark], allowed_facts: set[str], allowed_str_names: set[str]
+) -> list[str]:
+    """Report undeclared `ClassVar`s and prose `ClassVar[str]` attributes on `cls`."""
+    errors: list[str] = []
+    for name, hint in get_type_hints(cls).items():
+        if get_origin(hint) is not ClassVar or name == "instruction":
+            continue
+        if name not in allowed_facts:
+            errors.append(f"{cls.__name__}.{name}: undeclared ClassVar")
+        if hint == ClassVar[str] and name not in allowed_str_names:
+            errors.append(f"{cls.__name__}.{name}: prose ClassVar[str]")
+    return errors
+
+
+def subclass_instance_field_errors(cls: type[Mark]) -> list[str]:
+    """Report instance fields on `cls` not permitted by `Mark.FIELDS` or `claim_all`."""
+    if not dataclasses.is_dataclass(cls):
+        return []
+    allowed = allowed_instance_fields(cls)
+    return [
+        f"{cls.__name__}.{f.name}: undeclared instance field"
+        for f in dataclasses.fields(cls)
+        if f.name not in allowed
+    ]
+
+
+def mark_hierarchy_errors(
+    cls: type[Mark], allowed_facts: set[str], allowed_str_names: set[str]
+) -> list[str]:
+    """All `ClassVar` and instance-field violations on `cls`."""
+    return [
+        *subclass_classvar_errors(cls, allowed_facts, allowed_str_names),
+        *subclass_instance_field_errors(cls),
+    ]
+
 
 def test_the_row_and_the_type_carry_only_what_the_spec_allows():
     """Every classifier the spec states has exactly one home -- a field of
@@ -241,18 +312,95 @@ def _named_by_the_shape(shape: str) -> set[str]:
     return {FIELD_FOR[name] for name, stated in rows if stated.strip() == shape}
 
 
+#: Classifiers whose spec shape permits a string naming a claim key.
+_ALLOWED_STR_NAMES = _named_by_the_shape("a name, or none")
+
+
 def test_no_field_carries_prose():
     """A row states facts. A sentence for a human is not a fact about the row.
 
     The one string a row may hold is a claim key's name, and the spec says
-    which classifiers are one: those whose shape reads "a name, or none"."""
-    names = _named_by_the_shape("a name, or none")
-    assert names, "no classifier in the spec reads 'a name, or none'"
+    which classifiers are one: those whose shape reads "a name, or none".
+    Mark and all its subclasses are audited once in `TestMarkSubclassesAudit`."""
+    assert _ALLOWED_STR_NAMES, "no classifier in the spec reads 'a name, or none'"
     for f in dataclasses.fields(Row):
-        assert f.type is not str or f.name in names, f.name
-    hints = get_type_hints(Mark)
-    for name in TYPE_FACTS:
-        assert hints[name] != ClassVar[str] or name in names, name
+        assert f.type is not str or f.name in _ALLOWED_STR_NAMES, f.name
+
+
+class TestMarkSubclassesAudit(unittest.TestCase):
+    def test_every_instruction_type_is_audited(self):
+        audited = set(mark_subclasses())
+        expected = {mark_type(instruction) for instruction in Instruction}
+        self.assertTrue(expected <= audited, expected - audited)
+
+    def test_no_mark_subclass_carries_undeclared_or_prose_fields(self):
+        self.assertTrue(_ALLOWED_STR_NAMES)
+        for cls in (Mark, *mark_subclasses()):
+            with self.subTest(cls=cls.__name__):
+                self.assertEqual(
+                    mark_hierarchy_errors(cls, TYPE_FACTS, _ALLOWED_STR_NAMES), []
+                )
+
+
+class TestTheMarkShapeCheckItselfFires(unittest.TestCase):
+    def _errors_for_rogue(self, factory: Callable[[], type[Mark]]) -> list[str]:
+        cls = factory()
+        try:
+            return mark_hierarchy_errors(cls, TYPE_FACTS, _ALLOWED_STR_NAMES)
+        finally:
+            del cls
+            gc.collect()
+            self.assertFalse(
+                any(sub.__name__.startswith("Rogue") for sub in mark_subclasses())
+            )
+
+    def test_classvar_str_on_move_mark_subclass_fails(self):
+        def _build() -> type[Mark]:
+            @dataclasses.dataclass(frozen=True)
+            class RogueMoveMark(MoveMark):
+                prose_note: ClassVar[str] = "secret prose"
+
+            return RogueMoveMark
+
+        errors = self._errors_for_rogue(_build)
+        self.assertTrue(any("prose_note" in e and "ClassVar[str]" in e for e in errors))
+
+    def test_undeclared_classvar_bool_on_add_mark_subclass_fails(self):
+        def _build() -> type[Mark]:
+            @dataclasses.dataclass(frozen=True)
+            class RogueAddMark(AddMark):
+                secret_flag: ClassVar[bool] = True
+
+            return RogueAddMark
+
+        errors = self._errors_for_rogue(_build)
+        self.assertTrue(any("secret_flag" in e for e in errors))
+
+    def test_undeclared_str_field_on_move_mark_subclass_fails(self):
+        def _build() -> type[Mark]:
+            @dataclasses.dataclass(frozen=True)
+            class RogueMoveFieldMark(MoveMark):
+                extra_note: str = ""
+
+            return RogueMoveFieldMark
+
+        errors = self._errors_for_rogue(_build)
+        self.assertTrue(
+            any("extra_note" in e and "undeclared instance field" in e for e in errors)
+        )
+
+    def test_undeclared_non_str_field_on_clean_mark_subclass_fails(self):
+        def _build() -> type[Mark]:
+            @dataclasses.dataclass(frozen=True)
+            class RogueCleanFieldMark(CleanMark):
+                score: int = 0
+
+            return RogueCleanFieldMark
+
+        errors = self._errors_for_rogue(_build)
+        self.assertTrue(
+            any("score" in e and "undeclared instance field" in e for e in errors)
+        )
 
 
 # === Per-instruction agreement: the spec's own table against `INSTRUCTIONS`.

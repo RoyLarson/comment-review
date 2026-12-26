@@ -274,9 +274,7 @@ class MasterProof:
                     f"{where}: role_place {i} at {place.address}: baseline place"
                     " must not carry a disposition"
                 )
-        role_moves, why = _moves_in(
-            where, data.get("role_moves", []), label="role_move"
-        )
+        role_moves, why = _moves_in(where, data.get("role_moves", []), key="role_moves")
         problems += why
         for i, move in enumerate(role_moves, 1):
             if move.disposition is not None:
@@ -465,11 +463,12 @@ def _moves_in(
     where: str,
     raw: object,
     *,
-    label: str = "move",
+    key: str = "moves",
 ) -> "tuple[tuple[Move, ...], list[str]]":
     """A proof's `moves` or `role_moves`, each read, one message per bad entry."""
     if not isinstance(raw, list):
-        return (), [f"{where}: master_proof's `{label}s` must be a list"]
+        return (), [f"{where}: master_proof's `{key}` must be a list"]
+    label = key.removesuffix("s")
     moves: list[Move] = []
     problems: list[str] = []
     for i, entry in enumerate(raw, 1):

@@ -503,6 +503,7 @@ def test_repeated_empty_sheets_require_consistent_metadata(tmp_path):
     sheet = wire["edit_copies"][0]["sheets"][0]
     sheet["marks"] = []
     wire["places"] = []
+    wire["role_places"] = []
     wire["edit_copies"][0]["sheets"].append({**sheet})
     back, why = MasterProof.deserialize("proof", wire)
     assert back is not None and why == []
