@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 4 of 44 tasks closed
+Progress: 14 of 44 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -43,7 +43,8 @@ mismatches:
 - [ ] T2 | Exclude turn-level withdrawals from second-party place approval
         > 2026-12-25 Check: lone remaining side after turn withdrawal routes to chief
         > 2026-12-25 2026-12-25 broken review Ruling 5 (#445), P30
-- [ ] T3 | Refuse cross-type wire fields on Disposition rulings
+- [x] T3 | Refused cross-type wire and CLI fields on Disposition rulings | 9aab17f6 | Refuse
+      cross-type wire fields on Disposition rulings
         > 2026-12-25 Check: recast refuses to-keys plus non-chief side attribution
         > 2026-12-25 2026-12-25 broken review P3: Disposition wire keys
 - [-] T4 | Reissued as T10 without ruling-triggering keyword | f3185f7b | Encode
@@ -64,11 +65,14 @@ mismatches:
 - [ ] T10 | Encode prompt kind on human.toml entries without string sniffing
         > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
         > 2026-12-25 2026-12-25 broken review P4; Ruling 11 (#449)
-- [ ] T11 | Refuse unowed --change plus --raw-text flags in flows/fill.py
+- [x] T11 | Refused unowed --change, --raw-text, and stray claim flags in Mark and fill | 9aab17f6 | Refuse
+      unowed --change plus --raw-text flags in flows/fill.py
         > 2026-12-25 Check: mark --instruction `clean` --change x exits 1 (P3)
-- [ ] T12 | Refuse unowed --change flags in flows/diff_mark.py
+- [x] T12 | Refused unowed --change, --to, and stray claim keys in Answer and diff_mark | 9aab17f6 | Refuse
+      unowed --change flags in flows/diff_mark.py
         > 2026-12-25 Check: diff_mark --instruction hold --change x exits 1 (P3, C9)
-- [ ] T13 | Move AgreeAnswer escalation-side claim logic into ANSWERS table
+- [x] T13 | Moved AgreeAnswer escalation claim_keys and slot_problems onto ANSWERS | 9aab17f6 | Move
+      AgreeAnswer escalation-side claim logic into ANSWERS table
         > 2026-12-25 Check: flows/diff_mark.py has no AgreeAnswer branch (P3)
 - [ ] T14 | Bind multi-role asking claims on code_concern human.toml entries
         > 2026-12-25 Check: sibling --human keeps answer on partial withdrawal (P4)
@@ -86,17 +90,23 @@ mismatches:
 - [-] T20 | Reissued as T42 without ruling-triggering keyword | 19c952ee | Name
       --ruling in Disposition validation diagnostics
         > 2026-12-25 Check: invalid disposition ruling message names --ruling (P28)
-- [ ] T21 | Narrow f-series marks to move, `clean`, query instructions
+- [x] T21 | Restricted f-series marks to `clean`, query, and ownership-context move | 9aab17f6 | Narrow
+      f-series marks to move, `clean`, query instructions
         > 2026-12-25 Check: in-place f patch, drop, correct, recast exit 1 (P6, #451)
-- [ ] T22 | Exclude COVERS places from downstream_readers auto-settlement
+- [x] T22 | Excluded Series.COVERS places and moves from downstream_readers settlement | 9aab17f6 | Exclude
+      COVERS places from downstream_readers auto-settlement
         > 2026-12-25 Check: 4a f-series move never auto-settles via 4c (P6, C7)
-- [ ] T23 | Enforce Stage.series on unseeded mark placements
+- [x] T23 | Enforced Stage.series across EditCopy, verify.py, and fill.py | 9aab17f6 | Enforce
+      Stage.series on unseeded mark placements
         > 2026-12-25 Check: mark on undealt series exits 1 in fill plus admit (P7)
-- [ ] T24 | Enforce Stage.cap on unseeded mark placements
+- [x] T24 | Enforced Stage.cap across EditCopy, verify.py, and fill.py | 9aab17f6 | Enforce
+      Stage.cap on unseeded mark placements
         > 2026-12-25 Check: Stage 6 mark on under-cap place exits 1 (P7)
-- [ ] T25 | Enforce Stage.admits on Stage 5 turn answers
+- [x] T25 | Enforced Stage.admits on MasterProof, Slot, answers_of, and diff_mark | 9aab17f6 | Enforce
+      Stage.admits on Stage 5 turn answers
         > 2026-12-25 Check: turn answer outside stage.admits exits 1 (P7, #446)
-- [ ] T26 | Support compact stage actor across topology, copies, proofs
+- [x] T26 | Added compact actor on StageActor and CopyActor across topology and copies | 9aab17f6 | Support
+      compact stage actor across topology, copies, proofs
         > 2026-12-25 Check: --stage 6=compact stamps role compact on copies (P8, #41)
 - [ ] T27 | Render diff3 conflict views on COMPOSITION turn slots
         > 2026-12-25 Check: composition slot carries base plus per-role diff3 (#445)
