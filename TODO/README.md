@@ -269,7 +269,7 @@ that changed a published name or rule:
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 3/14 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [gate-blind-spots-and-sweeps](gate-blind-spots-and-sweeps.md) | systems | -- | 15/16 | Close gate blind spots across shipped syntax, frontmatter, and sweeps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
-| [copy-chief-subagent-and-skill-alignment](copy-chief-subagent-and-skill-alignment.md) | agents | -- | 3/18 | Separate copy-chief subagent and align skill prompts with 0.2.4 CLI |
+| [copy-chief-subagent-and-skill-alignment](copy-chief-subagent-and-skill-alignment.md) | agents | -- | 7/18 | Separate copy-chief subagent and align skill prompts with 0.2.4 CLI |
 
 ### in-progress  (8)
 

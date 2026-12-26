@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 18 tasks closed
+Progress: 7 of 18 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -42,13 +42,17 @@ attribution):
 - [x] T2 | Scoped SKILL.md strictly to managing-editor routing paperwork and enforced TASK_AGENT_FORBIDDEN across TASK_AGENT_FILES | da3f4dcb | Scope
       SKILL.md task-agent role strictly to routing paperwork
         > 2026-12-25 Check: SKILL.md dispatches copy-chief for Stage 5 rulings (#41)
-- [ ] T3 | Rename ORIGINAL ROOT packet key to MANUSCRIPT ROOT in plugin
+- [x] T3 | Renamed ORIGINAL ROOT to MANUSCRIPT ROOT across plugin and banned in gate | 7927850e | Rename
+      ORIGINAL ROOT packet key to MANUSCRIPT ROOT in plugin
         > 2026-12-25 Check: git grep ORIGINAL ROOT -- src/plugin/ returns none (P29)
-- [ ] T4 | Separate SCRATCH DIR from FREEFORM DIR/files in stage packets
+- [x] T4 | Separated SCRATCH DIR from FREEFORM DIR/files and repointed bundle pages/views | 7927850e | Separate
+      SCRATCH DIR from FREEFORM DIR/files in stage packets
         > 2026-12-25 Check: packets hand <bundle>/pages plus SCRATCH DIR (P13, P14)
-- [ ] T5 | Add --turns invocation flag to SKILL.md turn cap rules
+- [x] T5 | Added --turns invocation flag and turn cap rules in SKILL.md | 7927850e | Add
+      --turns invocation flag to SKILL.md turn cap rules
         > 2026-12-25 Check: SKILL.md defaults to 1-2 turns unless --turns set (#446)
-- [ ] T6 | Pass Stage 1 comment wrap width to stage open --wrap-width
+- [x] T6 | Forwarded Stage 1 effective comment wrap width to stage open --wrap-width | 7927850e | Pass
+      Stage 1 comment wrap width to stage open --wrap-width
         > 2026-12-25 Check: SKILL.md forwards measured wrap width to stage open (P21)
 - [ ] T7 | Update Stage 5 prose for HumanLedger, f-moves, style sweep
         > 2026-12-25 Check: SKILL.md matches 3-table human.toml plus full sweep (P4)
