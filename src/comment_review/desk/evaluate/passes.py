@@ -25,7 +25,7 @@ from comment_review.desk.evaluate.move import (
     placement_pass,
 )
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import Question
+from comment_review.desk.proof.answer import Answer, Question
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL
 from comment_review.desk.proof.mark import Touch, filled
 from comment_review.desk.proof.move import Move
@@ -213,6 +213,71 @@ def _deferring(place: Place | None) -> set[str]:
     return {role for role, filed in _by_role(place).items() if _defers(filed)}
 
 
+def _authored_sides(
+    place: Place,
+    through_turn: int,
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> dict[str, str]:
+    """Role -> side authored by marks or non-accepting answers through `through_turn`.
+
+    `SideEffect.ACCEPTS` adopts composed text rather than authoring a proposal,
+    so it is ignored here.
+    """
+    proposals, why = sides_of(place, wrap_width=wrap_width)
+    if why:
+        return {}
+    authored = {
+        role: text if text is not None else place.base
+        for role, text in proposals.items()
+    }
+    for at in sorted(t for t in place.answers if t <= through_turn):
+        prior = dict(authored)
+        for role, answer in place.answers[at].items():
+            row = ANSWERS.get((answer.question, answer.name))
+            if not isinstance(row, SideAnswerRow):
+                continue
+            effect = row.effect(answer)
+            if effect in (SideEffect.REMOVES, SideEffect.DEFERS):
+                authored.pop(role, None)
+            elif effect is SideEffect.REPLACES:
+                change = replacement_text(answer)
+                if change is not None:
+                    authored[role] = change
+            elif effect is SideEffect.ADOPTS:
+                side = adopted_side(answer)
+                if side in prior:
+                    authored[role] = prior[side]
+    return authored
+
+
+def _turn_stances(place: Place, turn: int) -> tuple[set[str], set[str]]:
+    """The roles deferring or withdrawn at this place through `turn`."""
+    deferring = _deferring(place)
+    withdrawn: set[str] = set()
+    for at in sorted(t for t in place.answers if t <= turn):
+        for role, answer in place.answers[at].items():
+            row = ANSWERS.get((answer.question, answer.name))
+            if not isinstance(row, SideAnswerRow):
+                continue
+            effect = row.effect(answer)
+            if effect is SideEffect.DEFERS:
+                deferring.add(role)
+                withdrawn.discard(role)
+            elif effect is SideEffect.REMOVES:
+                withdrawn.add(role)
+                deferring.discard(role)
+            elif effect in (
+                SideEffect.KEEPS,
+                SideEffect.REPLACES,
+                SideEffect.ACCEPTS,
+                SideEffect.ADOPTS,
+            ):
+                deferring.discard(role)
+                withdrawn.discard(role)
+    return deferring, withdrawn
+
+
 def owed_a_say(
     place: Place,
     text: str,
@@ -222,14 +287,7 @@ def owed_a_say(
     """The roles that have not accepted `text`, whose say it still owes.
 
     A place is decided on a text only when every role that read it has proposed
-    that text or answered `clean` to it. A role is owed a say unless one of
-    three things is true of it:
-
-        it filed only a query   it defers, either shape
-        its side is this text   it proposed it, or its answer replaced or
-                                accepted its way to it
-        it answered and holds   it was asked, and withdrew or abstained; it
-        no side                 has had its say and holds no position now
+    that text, accepted it, deferred, or withdrawn through `turn`.
 
     Args:
         place: the place being decided, carrying its readers, what was filed
@@ -237,44 +295,39 @@ def owed_a_say(
         text: the one text the sides have come to.
         sides: role -> the text that role proposes, as the pass holds them.
         turn: the turn being decided. Only answers up to it count: the marks
-            pass decides the place as it stood before any turn, and a role
-            whose answer has not been applied yet has not had its say.
+            pass decides the place as it stood before any turn.
 
     Returns:
         The roles owed a say, sorted, so two runs name them in one order.
         Empty where the text may be decided.
     """
     filed_by = _by_role(place)
-    answered = {
-        role for at, by_role in place.answers.items() if at <= turn for role in by_role
-    }
-    deferring = _deferring(place)
+    deferring, withdrawn = _turn_stances(place, turn)
     target_key: tuple[object, ...] | None = None
     out = []
     for role in set(place.readers) | set(filed_by):
-        if role in deferring:
+        if role in deferring or role in withdrawn:
             continue
         if role in sides:
             if sides[role] == text:
                 continue
             if target_key is None:
                 target_key = wrap_key(place.address, place.anchor, text)
-            if wrap_key(place.address, place.anchor, sides[role]) == target_key:
+            if _same_text(place, sides[role], text, target_key=target_key):
                 continue
-        if role not in sides and role in answered:
-            continue
         out.append(role)
     return tuple(sorted(out))
 
 
-def _heard_by_another(place: Place, sides: dict[str, str]) -> bool:
-    """Whether a role other than the ones holding `sides` read this place.
+def _heard_by_another(place: Place, sides: dict[str, str], turn: int = 0) -> bool:
+    """Whether a role other than the ones holding `sides` holds a view here.
 
-    A role that read it or filed at it counts, whatever it said, unless every
-    mark it filed here defers: it holds no view, so it was not a second party.
+    A role that read it or filed at it counts unless it defers or withdrew
+    through `turn`.
     """
     readers = set(place.readers) | set(_by_role(place))
-    return bool(readers - set(sides) - _deferring(place))
+    deferring, withdrawn = _turn_stances(place, turn)
+    return bool(readers - set(sides) - deferring - withdrawn)
 
 
 def _anchor_reasons(place: Place) -> list[str]:
@@ -391,7 +444,11 @@ def answers_pass(
     if not turn_answers and not place.owed:
         return place
     prior_sides = dict(place.sides)
+    prior_text = place.text
+    was_escalation = place.question is Question.ESCALATION
+    was_composition = place.question is Question.COMPOSITION
     sides = dict(place.sides)
+    resolved: list[tuple[str, Answer, SideEffect]] = []
     for role, answer in turn_answers.items():
         row = ANSWERS.get((answer.question, answer.name))
         if row is None:
@@ -407,10 +464,36 @@ def answers_pass(
         effect = row.effect(answer)
         if not isinstance(effect, SideEffect):
             return _set(place, State.REFUSED, reasons=(f"{role}: invalid side effect",))
+        resolved.append((role, answer, effect))
+    authored_prior = (
+        _authored_sides(place, turn - 1, wrap_width=wrap_width)
+        if was_composition
+        else prior_sides
+    )
+    proposer_dropped = was_composition and any(
+        role in authored_prior and effect in (SideEffect.REMOVES, SideEffect.DEFERS)
+        for role, _answer, effect in resolved
+    )
+    bystander_accepts: set[str] = set()
+    if proposer_dropped:
+        sides = dict(authored_prior)
+        prior_bystanders = set(prior_sides) - set(authored_prior)
+        bystander_accepts.update(prior_bystanders - set(turn_answers))
+    for role, answer, effect in resolved:
         match effect:
             case SideEffect.KEEPS:
                 pass
-            case SideEffect.REMOVES | SideEffect.DEFERS:
+            case SideEffect.REMOVES:
+                if role not in authored_prior:
+                    return _set(
+                        place,
+                        State.REFUSED,
+                        reasons=(
+                            f"{role}: only a role holding a side here can withdraw it",
+                        ),
+                    )
+                sides.pop(role, None)
+            case SideEffect.DEFERS:
                 sides.pop(role, None)
             case SideEffect.REPLACES:
                 change = replacement_text(answer)
@@ -422,13 +505,19 @@ def answers_pass(
                     )
                 sides[role] = change
             case SideEffect.ACCEPTS:
-                if place.text is None:
+                if prior_text is None:
                     return _set(
                         place,
                         State.REFUSED,
                         reasons=(f"{role}: acceptance requires composed text",),
                     )
-                sides[role] = place.text
+                if proposer_dropped:
+                    if role in authored_prior:
+                        sides[role] = authored_prior[role]
+                    else:
+                        bystander_accepts.add(role)
+                else:
+                    sides[role] = prior_text
             case SideEffect.ADOPTS:
                 side = adopted_side(answer)
                 if not filled(side):
@@ -455,7 +544,11 @@ def answers_pass(
                 )
             case _:
                 assert_never(effect)
-    if not sides and any(text != place.base for text in prior_sides.values()):
+    if (
+        not sides
+        and was_escalation
+        and any(text != place.base for text in prior_sides.values())
+    ):
         return _set(
             place,
             State.CONTESTED,
@@ -469,6 +562,7 @@ def answers_pass(
         turn,
         downstream_readers=downstream_readers,
         wrap_width=wrap_width,
+        bystander_accepts=frozenset(bystander_accepts),
     )
 
 
@@ -575,6 +669,41 @@ def decide(
     return places
 
 
+def _same_text(
+    place: Place,
+    first: str,
+    second: str,
+    *,
+    target_key: tuple[object, ...] | None = None,
+) -> bool:
+    """Whether two texts match directly or share the same wrap key."""
+    if first == second:
+        return True
+    key = (
+        wrap_key(place.address, place.anchor, second)
+        if target_key is None
+        else target_key
+    )
+    return wrap_key(place.address, place.anchor, first) == key
+
+
+def _reconcile_bystanders(
+    place: Place,
+    target: str,
+    sides: dict[str, str],
+    bystander_accepts: frozenset[str],
+    prior_text: str | None,
+) -> None:
+    """Record bystander acceptances only when `target` matches `prior_text`."""
+    if (
+        bystander_accepts
+        and prior_text is not None
+        and _same_text(place, target, prior_text)
+    ):
+        for role in bystander_accepts:
+            sides[role] = target
+
+
 def _settled_single_side(
     place: Place,
     text: str,
@@ -582,8 +711,11 @@ def _settled_single_side(
     turn: int,
     *,
     downstream_readers: bool = False,
+    from_escalation: bool = False,
 ) -> Place:
     """Place state when every proposing role holds the same text `text`."""
+    if from_escalation and len(sides) >= 2:
+        return _set(place, State.AGREED, text=text, sides=sides)
     owed = owed_a_say(place, text, sides, turn)
     if owed:
         return _set(
@@ -594,7 +726,11 @@ def _settled_single_side(
             question=Question.COMPOSITION,
             owed=owed,
         )
-    if len(sides) == 1 and text != place.base and not _heard_by_another(place, sides):
+    if (
+        len(sides) == 1
+        and text != place.base
+        and not _heard_by_another(place, sides, turn)
+    ):
         whole_drop = text == "" and not any(
             INSTRUCTIONS[one.mark.instruction].is_move and one.touch is Touch.ORIGIN
             for one in proposing(place.filed)
@@ -624,6 +760,7 @@ def _from_sides(
     *,
     downstream_readers: bool = False,
     wrap_width: int = DEFAULT_WRAP_WIDTH,
+    bystander_accepts: frozenset[str] = frozenset(),
 ) -> Place:
     """The place's state from the one text its sides hold, or from their disagreement.
 
@@ -635,17 +772,22 @@ def _from_sides(
     first fold and after a turn, so both reach it here rather than each keeping
     a rule of its own.
     """
+    from_escalation = place.question is Question.ESCALATION
+    prior_text = place.text
     if not sides:
         return _set(place, State.STANDS)
     sides = unify_wraps(place.address, place.anchor, sides, wrap_width=wrap_width)
     distinct = set(sides.values())
     if len(distinct) == 1:
+        text = next(iter(distinct))
+        _reconcile_bystanders(place, text, sides, bystander_accepts, prior_text)
         return _settled_single_side(
             place,
-            next(iter(distinct)),
+            text,
             sides,
             turn,
             downstream_readers=downstream_readers,
+            from_escalation=from_escalation,
         )
     try:
         composed = compose_comment(
@@ -666,6 +808,7 @@ def _from_sides(
             # none of them are owed their say once one text is left.
             owed=tuple(sorted(sides)),
         )
+    _reconcile_bystanders(place, composed, sides, bystander_accepts, prior_text)
     return _set(
         place,
         State.COMPOSED,

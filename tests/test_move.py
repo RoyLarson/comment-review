@@ -402,3 +402,18 @@ def test_an_answer_at_a_turn_that_is_not_a_number_is_named():
     assert problems == [
         "move 1 at m.py@b1 -> m.py@b5: answers at turn 'first' -- a turn is a number"
     ]
+
+
+def test_is_undecided_replaces_is_open():
+    from comment_review.desk.proof import move as move_mod
+
+    assert not hasattr(move_mod, "is_open")
+    for placement, expected in (
+        (Placement.OPEN, True),
+        (Placement.CONTESTED, True),
+        (Placement.AGREED, False),
+        (Placement.WITHDRAWN, False),
+        (Placement.REFUSED, False),
+    ):
+        m = Move(ORIGIN, DESTINATION, placement=placement)
+        assert move_mod.is_undecided(m) is expected

@@ -721,17 +721,21 @@ def test_side_reducer_refuses_replacement_without_a_rewrite(monkeypatch):
     place = _contested()
     place.answers[1] = {"a": _answer("hold")}
     got = answers_pass(place, 1)
-    assert got.state is State.REFUSED and "Rewrite" in got.reasons[0]
+    assert (
+        got.state is State.REFUSED
+        and "replacement requires a rewrite" in got.reasons[0]
+    )
 
 
 @pytest.mark.parametrize(
     "question,name,state,owed",
     (
         (Question.ESCALATION, "hold", State.CONTESTED, ("a", "b")),
-        (Question.ESCALATION, "withdraw", State.STANDS, ()),
+        (Question.ESCALATION, "withdraw", State.COMPOSED, ()),
         (Question.ESCALATION, "correct", State.AGREED, ()),
         (Question.ESCALATION, "patch", State.AGREED, ()),
         (Question.COMPOSITION, "clean", State.COMPOSED, ("b", "c")),
+        (Question.COMPOSITION, "withdraw", State.COMPOSED, ("c",)),
         (Question.COMPOSITION, "query", State.COMPOSED, ("c",)),
         (Question.COMPOSITION, "correct", State.COMPOSED, ("c",)),
         (Question.COMPOSITION, "patch", State.COMPOSED, ("c",)),
@@ -768,11 +772,16 @@ def test_every_side_answer_row_changes_the_place_as_its_contract_requires(
     assert got.state is state and got.owed == owed
 
 
-def test_a_withdrawal_leaves_the_other_side_standing():
+def test_two_role_hold_and_withdraw_routes_sole_survivor_to_copy_chief():
     place = _contested()
+    a_text = place.sides["a"]
     place.answers[1] = {"a": _answer("hold"), "b": _answer("withdraw")}
     got = answers_pass(place, 1)
-    assert got.state is State.STANDS and got.text == "# one\n# 2\n# three\n"
+    assert got.state is State.COMPOSED
+    assert got.question is Question.COMPOSITION
+    assert got.owed == ()
+    assert got.text == a_text
+    assert got.sides == {"a": a_text}
 
 
 def test_two_holds_keep_the_place_contested():
@@ -822,7 +831,73 @@ def test_escalation_agree_adopts_named_side_and_settles_agreed():
     assert got.answers[1]["a"] == adoption
 
 
-def test_escalation_agree_with_unseen_reader_composes_for_that_reader():
+def test_hold_and_agree_beside_clean_bystanders_closes_agreed():
+    place = _place(
+        Filed("a", _a_correct(), Touch.OWN),
+        Filed("b", _a_correct("# one\n# II\n# three\n", true="II"), Touch.OWN),
+        Filed("c", _mark(Instruction.CLEAN), Touch.OWN),
+        Filed("d", _mark(Instruction.CLEAN), Touch.OWN),
+    )
+    place.readers = ("a", "b", "c", "d")
+    contested = marks_pass(place)
+    b_text = contested.sides["b"]
+    contested.answers[1] = {"a": _agree("b"), "b": _answer("hold")}
+    got = answers_pass(contested, 1)
+    assert got.state is State.AGREED
+    assert got.text == b_text
+    assert got.sides == {"a": b_text, "b": b_text}
+    assert got.owed == ()
+
+
+def test_escalation_wrap_equivalent_rewrites_beside_clean_bystander_close_agreed():
+    base = "# Keep the retry queue ordered across worker restarts and failures.\n"
+    a_mark = _a_correct(
+        "# Keep the retry queue ordered across worker restarts and errors.\n",
+        false="failures",
+        true="errors",
+    )
+    b_mark = _a_correct(
+        "# Keep the retry queue ordered across worker restarts and timeouts.\n",
+        false="failures",
+        true="timeouts",
+    )
+    place = _place(
+        Filed("a", a_mark, Touch.OWN),
+        Filed("b", b_mark, Touch.OWN),
+        Filed("c", _mark(Instruction.CLEAN), Touch.OWN),
+        base=base,
+    )
+    place.readers = ("a", "b", "c")
+    contested = marks_pass(place)
+    assert contested.state is State.CONTESTED
+    one_line = "# Hold the retry queue ordered across worker restarts and timeouts.\n"
+    wrapped = "# Hold the retry queue ordered across\n# worker restarts and timeouts.\n"
+    contested.answers[1] = {
+        "a": _answer("correct", one_line),
+        "b": _answer("patch", wrapped),
+    }
+    got = answers_pass(contested, 1, wrap_width=72)
+    assert got.state is State.AGREED
+    assert got.owed == ()
+
+
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_escalation_agree_and_named_withdraw_routes_to_copy_chief_without_bystanders(
+    order,
+):
+    place = _contested()
+    b_text = place.sides["b"]
+    pair = {"a": _agree("b"), "b": _answer("withdraw")}
+    place.answers[1] = {role: pair[role] for role in order}
+    got = answers_pass(place, 1)
+    assert got.state is State.COMPOSED
+    assert got.question is Question.COMPOSITION
+    assert got.owed == ()
+    assert got.text == b_text
+    assert got.sides == {"a": b_text}
+
+
+def test_escalation_agree_and_named_withdraw_asks_clean_bystander():
     place = _place(
         Filed("a", _a_correct(), Touch.OWN),
         Filed("b", _a_correct("# one\n# II\n# three\n", true="II"), Touch.OWN),
@@ -831,23 +906,195 @@ def test_escalation_agree_with_unseen_reader_composes_for_that_reader():
     place.readers = ("a", "b", "c")
     contested = marks_pass(place)
     b_text = contested.sides["b"]
-    contested.answers[1] = {"a": _agree("b"), "b": _answer("hold")}
+    contested.answers[1] = {"a": _agree("b"), "b": _answer("withdraw")}
     got = answers_pass(contested, 1)
     assert got.state is State.COMPOSED
+    assert got.question is Question.COMPOSITION
     assert got.text == b_text
+    assert got.sides == {"a": b_text}
     assert got.owed == ("c",)
 
 
-@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
-def test_escalation_agree_preserves_side_when_named_role_withdraws(order):
-    place = _contested()
+def test_turn_deferral_excludes_role_from_second_party_approval():
+    place = _place(
+        Filed("a", _a_correct(), Touch.OWN),
+        Filed("b", _mark(Instruction.CLEAN), Touch.OWN),
+    )
+    place.readers = ("a", "b")
+    composed = marks_pass(place)
+    composed.answers[1] = {
+        "b": _answer(
+            "query",
+            claim={"shape": str(Shape.OUTSIDE_MY_ROLE)},
+            question=Question.COMPOSITION,
+        )
+    }
+    got = answers_pass(composed, 1)
+    assert got.state is State.COMPOSED
+    assert got.question is Question.COMPOSITION
+    assert got.owed == ()
+    assert got.text == "# one\n# 2\n# three\n"
+
+
+def test_turn_withdrawal_excludes_role_from_second_party_approval():
+    place = _place(
+        Filed("a", _a_correct(), Touch.OWN),
+        Filed("b", _a_correct("# one\n# II\n# three\n", true="II"), Touch.OWN),
+    )
+    place.readers = ("a", "b")
+    contested = marks_pass(place)
+    contested.answers[1] = {"a": _answer("hold"), "b": _answer("withdraw")}
+    got = answers_pass(contested, 1)
+    assert got.state is State.COMPOSED
+    assert got.question is Question.COMPOSITION
+    assert got.owed == ()
+    assert got.text == "# one\n# 2\n# three\n"
+
+
+def test_composition_bystander_withdraw_is_refused():
+    place = _place(
+        Filed("a", _a_correct(), Touch.OWN),
+        Filed("b", _mark(Instruction.CLEAN), Touch.OWN),
+    )
+    place.readers = ("a", "b")
+    composed = marks_pass(place)
+    composed.answers[1] = {"b": _answer("withdraw", question=Question.COMPOSITION)}
+    got = answers_pass(composed, 1)
+    assert got.state is State.REFUSED
+    assert got.reasons == ("b: only a role holding a side here can withdraw it",)
+
+
+@pytest.mark.parametrize("drop_kind", ("withdraw", "defer"))
+@pytest.mark.parametrize("order", [("a", "b", "c"), ("b", "c", "a")])
+def test_composition_proposer_drop_invalidates_precomposed_text_and_reasks_bystander(
+    drop_kind, order
+):
+    place = marks_pass(_compatible_proposals())
     b_text = place.sides["b"]
-    pair = {"a": _agree("b"), "b": _answer("withdraw")}
-    place.answers[1] = {role: pair[role] for role in order}
+    drop_answer = (
+        _answer("withdraw", question=Question.COMPOSITION)
+        if drop_kind == "withdraw"
+        else _answer(
+            "query",
+            claim={"shape": str(Shape.OUTSIDE_MY_ROLE)},
+            question=Question.COMPOSITION,
+        )
+    )
+    answers = {
+        "a": drop_answer,
+        "b": _answer("clean", question=Question.COMPOSITION),
+        "c": _answer("clean", question=Question.COMPOSITION),
+    }
+    place.answers[1] = {role: answers[role] for role in order}
+    got = answers_pass(place, 1)
+    assert got.state is State.COMPOSED
+    assert got.text == b_text
+    assert got.sides == {"b": b_text}
+    assert got.owed == ("c",)
+
+
+def test_composition_all_proposers_withdraw_stands_on_base():
+    place = marks_pass(_compatible_proposals())
+    place.answers[1] = {
+        "a": _answer("withdraw", question=Question.COMPOSITION),
+        "b": _answer("withdraw", question=Question.COMPOSITION),
+        "c": _answer("clean", question=Question.COMPOSITION),
+    }
     got = answers_pass(place, 1)
     assert got.state is State.STANDS
-    assert got.text == b_text
-    assert got.sides == {"a": b_text}
+    assert got.text is None
+    assert got.sides == {}
+    assert got.owed == ()
+
+
+def test_composition_drop_with_unchanged_recomposed_text_keeps_bystander_clean():
+    a_mark = _a_correct("# one\n# 2\n# three\n", false="two", true="2")
+    b_mark = _a_correct("# one\n# 2\n# three\n", false="two", true="2")
+    place = _place(
+        Filed("a", a_mark, Touch.OWN),
+        Filed("b", b_mark, Touch.OWN),
+        Filed("c", _mark(Instruction.CLEAN), Touch.OWN),
+    )
+    place.readers = ("a", "b", "c")
+    composed = marks_pass(place)
+    composed.answers[1] = {
+        "a": _answer("withdraw", question=Question.COMPOSITION),
+        "b": _answer("clean", question=Question.COMPOSITION),
+        "c": _answer("clean", question=Question.COMPOSITION),
+    }
+    got = answers_pass(composed, 1)
+    assert got.state is State.AGREED
+    assert got.text == "# one\n# 2\n# three\n"
+    assert got.sides == {"b": "# one\n# 2\n# three\n", "c": "# one\n# 2\n# three\n"}
+    assert got.owed == ()
+
+
+def test_multiturn_composition_withdrawal_strips_prior_bystander_clean():
+    a_mark = _a_correct("# 1\n# two\n# three\n", false="one", true="1")
+    place = _place(
+        Filed("a", a_mark, Touch.OWN),
+        Filed("b", _mark(Instruction.CLEAN), Touch.OWN),
+        Filed("c", _mark(Instruction.CLEAN), Touch.OWN),
+    )
+    place.readers = ("a", "b", "c")
+    turn0 = marks_pass(place)
+    assert turn0.state is State.COMPOSED and turn0.owed == ("b", "c")
+
+    turn0.answers[1] = {
+        "b": _answer("clean", question=Question.COMPOSITION),
+        "c": _answer("patch", "# one\n# two\n# 3\n", question=Question.COMPOSITION),
+    }
+    turn1 = answers_pass(turn0, 1)
+    assert turn1.state is State.COMPOSED
+    assert turn1.text == "# 1\n# two\n# 3\n"
+    assert "b" in turn1.sides
+
+    turn1.answers[2] = {
+        "a": _answer("withdraw", question=Question.COMPOSITION),
+        "b": _answer("clean", question=Question.COMPOSITION),
+        "c": _answer("clean", question=Question.COMPOSITION),
+    }
+    turn2 = answers_pass(turn1, 2)
+    assert turn2.state is State.COMPOSED
+    assert turn2.text == "# one\n# two\n# 3\n"
+    assert turn2.sides == {"c": "# one\n# two\n# 3\n"}
+    assert turn2.owed == ("b",)
+
+    turn1_copy = marks_pass(
+        _place(
+            Filed("a", a_mark, Touch.OWN),
+            Filed("b", _mark(Instruction.CLEAN), Touch.OWN),
+            Filed("c", _mark(Instruction.CLEAN), Touch.OWN),
+        )
+    )
+    turn1_copy.readers = ("a", "b", "c")
+    turn1_copy = marks_pass(turn1_copy)
+    turn1_copy.answers[1] = dict(turn0.answers[1])
+    turn1_copy = answers_pass(turn1_copy, 1)
+    turn1_copy.answers[2] = {"b": _answer("withdraw", question=Question.COMPOSITION)}
+    refused = answers_pass(turn1_copy, 2)
+    assert refused.state is State.REFUSED
+    assert refused.reasons == ("b: only a role holding a side here can withdraw it",)
+
+
+def test_invalidated_bystander_stays_owed_across_later_empty_turn():
+    place = marks_pass(_compatible_proposals())
+    b_text = place.sides["b"]
+    place.answers[1] = {
+        "a": _answer("withdraw", question=Question.COMPOSITION),
+        "b": _answer("clean", question=Question.COMPOSITION),
+        "c": _answer("clean", question=Question.COMPOSITION),
+    }
+    turn1 = answers_pass(place, 1)
+    assert turn1.state is State.COMPOSED
+    assert turn1.text == b_text
+    assert turn1.owed == ("c",)
+
+    turn1.answers[2] = {}
+    turn2 = answers_pass(turn1, 2)
+    assert turn2.state is State.COMPOSED
+    assert turn2.text == b_text
+    assert turn2.owed == ("c",)
 
 
 def test_crossed_mutual_agree_stays_contested():
@@ -889,7 +1136,7 @@ def test_side_reducer_refuses_adopt_without_agree_answer_or_side(monkeypatch):
     place.answers[1] = {"a": _answer("hold")}
     got = answers_pass(place, 1)
     assert got.state is State.REFUSED
-    assert "AgreeAnswer with side" in got.reasons[0]
+    assert "adoption requires a side to adopt" in got.reasons[0]
 
 
 @pytest.mark.parametrize("side", ["a", "b", ORIGINAL])

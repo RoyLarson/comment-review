@@ -238,15 +238,149 @@ class TestSourceProblems:
         assert problems
         assert "cannot be read" in problems[0]
 
-    def test_a_verbatim_outside_the_window_is_refused(self):
-        bad = a_mark(
-            sources=(
-                {"cite": f"{CITED_FILE}:{CITED_LINE}", "verbatim": "not in this file"},
-            )
+    def test_a_verbatim_not_starting_on_the_cited_line_is_refused(self, tmp_path):
+        p = tmp_path / "sample.py"
+        p.write_text("a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n", encoding="utf-8")
+        for cite, verbatim in (
+            ("sample.py:2", "a = 1"),
+            ("sample.py:2", "c = 3"),
+            ("sample.py:2", "d = 4"),
+            ("sample.py:1", "not in this file"),
+        ):
+            mark = a_mark(sources=({"cite": cite, "verbatim": verbatim},))
+            problems = source_problems("here", mark, tmp_path, {})
+            assert problems, (cite, verbatim)
+            assert f"does not start on {cite}" in problems[0]
+
+    def test_a_multiline_verbatim_matches_starting_line_only(self, tmp_path):
+        p = tmp_path / "multi.py"
+        p.write_text(
+            "x = 0\r\nhead = 1; a = 1\r\nb = 2\r\nc = 3; tail = 4\r\n",
+            encoding="utf-8",
+            newline="",
         )
-        problems = source_problems("here", bad, ROOT, {})
-        assert problems
-        assert f"within {3} lines" in problems[0]
+        ok = a_mark(
+            sources=({"cite": "multi.py:2", "verbatim": "a = 1\nb = 2\nc = 3"},)
+        )
+        assert source_problems("here", ok, tmp_path, {}) == []
+        crlf_ok = a_mark(
+            sources=({"cite": "multi.py:2", "verbatim": "a = 1\r\nb = 2\r\nc = 3"},)
+        )
+        assert source_problems("here", crlf_ok, tmp_path, {}) == []
+        wrong_start = a_mark(
+            sources=({"cite": "multi.py:1", "verbatim": "a = 1\nb = 2\nc = 3"},)
+        )
+        assert source_problems("here", wrong_start, tmp_path, {})
+        past_end = a_mark(
+            sources=({"cite": "multi.py:3", "verbatim": "b = 2\nc = 3\nz = 9"},)
+        )
+        assert source_problems("here", past_end, tmp_path, {})
+        leading_nl = a_mark(sources=({"cite": "multi.py:2", "verbatim": "\nb = 2"},))
+        assert source_problems("here", leading_nl, tmp_path, {})
+
+    def test_cite_at_requires_ascii_digits_and_rejects_colon_after_at(self):
+        from comment_review.desk.collator import cite_at
+
+        assert cite_at("pkg/mod.py:12") == ("pkg/mod.py", 12)
+        assert cite_at("C:/pkg/mod.py:12") == ("C:/pkg/mod.py", 12)
+        for bad in (
+            " m.py:12",
+            "m.py :12",
+            "m.py: 12",
+            "m.py:12 ",
+            "m.py:\u0662",
+            "m.py:\u00b2",
+            "m.py:0",
+            "m.py@b1:2",
+            "m.py@d0:2",
+            "pkg:m.py@b1",
+        ):
+            assert cite_at(bad) is None, bad
+
+    def test_cite_address_and_path_at_cue_citations(self, tmp_path):
+        from comment_review.desk.collator import (
+            ResolvedCue,
+            cite_address,
+            cited_problems,
+        )
+        from comment_review.flows.on_the_page import cue_lookup
+
+        assert cite_address("pkg:mod.py@b1") == ("pkg:mod.py", "b1")
+        for bad in ("m.py:1", "@b1", "m.py@", "m.py@b1:2", " m.py@b1", "m.py@b1 "):
+            assert cite_address(bad) is None, bad
+
+        (tmp_path / "m.py").write_bytes(b"v0 = 0\r\n# first\r\n# second\r\nx = 1\r\n")
+        pages: dict = {}
+        lookup = cue_lookup(["m.py"], tmp_path, pages)
+
+        assert (
+            cited_problems(
+                "here",
+                [{"cite": "m.py@b1", "verbatim": "# first\n# second"}],
+                tmp_path,
+                {},
+                cue_lookup=lookup,
+            )
+            == []
+        )
+        assert (
+            cited_problems(
+                "here",
+                [{"cite": "m.py@b1", "verbatim": "x = 1"}],
+                tmp_path,
+                {},
+                cue_lookup=lookup,
+            )
+            == []
+        )
+        assert cited_problems(
+            "here",
+            [{"cite": "m.py@b1", "verbatim": "missing"}],
+            tmp_path,
+            {},
+            cue_lookup=lookup,
+        ) == ["here: source 1: `verbatim` is not at m.py@b1"]
+        assert cited_problems(
+            "here",
+            [{"cite": "m.py@f0", "verbatim": "<module>"}],
+            tmp_path,
+            {},
+            cue_lookup=lookup,
+        ) == ["here: source 1: `verbatim` is not at m.py@f0"]
+        assert (
+            cited_problems(
+                "here",
+                [{"cite": "m.py@b1", "verbatim": "x = 1"}],
+                tmp_path,
+                {},
+            )
+            != []
+        )
+        escape_pages: dict = {}
+
+        def forbidden_lookup(cite: str) -> tuple[ResolvedCue | None, str]:
+            escape_pages[cite] = True
+            return ResolvedCue("x", ""), ""
+
+        escape_problems = cited_problems(
+            "here",
+            [{"cite": "..:outside:secret.py@b1", "verbatim": "x"}],
+            tmp_path,
+            {},
+            cue_lookup=forbidden_lookup,
+        )
+        assert escape_problems and "outside the checkout" in escape_problems[0]
+        assert escape_pages == {}
+        assert (
+            cited_problems(
+                "here",
+                [{"cite": "m.py@b1:2", "verbatim": "x = 1"}],
+                tmp_path,
+                {},
+                cue_lookup=lookup,
+            )
+            != []
+        )
 
     def test_an_ABSOLUTE_cite_cannot_reach_outside_the_checkout(self, tmp_path):
         """`root / path` DISCARDS `root` when `path` is absolute, so a role's
@@ -315,8 +449,8 @@ class TestSourceProblems:
 #: seven are the vertical tab, the three ASCII separators, NEL, and Unicode's
 #: line and paragraph separators.
 PAGE_BREAK = "\x0c"
-#: Four page breaks above the cited comment, so the skew is 4 -- one past
-#: `WITHIN`, which is what turns a truthful citation into a refusal.
+#: Four page breaks above the cited comment, so the skew is 4 -- off the
+#: cited line, which is what turns a truthful citation into a refusal.
 PAGED = (
     "import os\n"
     f"{PAGE_BREAK}\n"
@@ -356,9 +490,7 @@ class TestACitedFileIsNumberedTheWAYTHEBINDERNUMBERSIT:
         return p
 
     def test_a_truthful_citation_at_the_real_line_resolves(self, tmp_path):
-        """The failure that costs the most: a role quotes a real sentence,
-        numbers it as the page numbered it, and is told the evidence is not
-        within reach -- so a true finding is discarded as fabricated."""
+        """A role quotes a real sentence and cites the line it starts on."""
         self._write(tmp_path)
         lines = re.split(r"\r\n|\r|\n", PAGED)
         at = lines.index("# the cited comment") + 1

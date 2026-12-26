@@ -17,7 +17,7 @@ from comment_review.desk import report as events
 from comment_review.desk.evaluate.move import moves_in
 from comment_review.desk.evaluate.passes import decide
 from comment_review.desk.proof.disposition import CHIEF
-from comment_review.desk.proof.move import Move, Placement, is_open
+from comment_review.desk.proof.move import Move, Placement, is_undecided
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, State
 from comment_review.differences import DEFAULT_WRAP_WIDTH
@@ -105,7 +105,7 @@ class Fold:
                 # reasons were reported at that end.
                 for role, reasons in _by_role(move.reasons).items():
                     refusals.append(events.Refused(role, key, reasons))
-            elif is_open(move):
+            elif is_undecided(move):
                 on_commit.append(
                     events.PlacementCarried(
                         move.origin, move.destination, move.placement, put_to(move.owed)
@@ -142,7 +142,7 @@ def asked(place: Place) -> tuple[str, ...]:
 
 
 def put_to(owed: tuple[str, ...]) -> tuple[str, ...]:
-    """Who a carried place or open move is put to, as a report names them.
+    """Who a carried place or undecided move is put to, as a report names them.
 
     `owed` is the roles a turn is sent to; where it is empty the chief rules
     with no turn run, so the chief is named instead.

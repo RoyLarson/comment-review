@@ -71,7 +71,13 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from comment_review import constants
-from comment_review.desk.collator import cite_at
+from comment_review.desk.collator import (
+    Cache,
+    CueLookup,
+    address_path_escapes,
+    cite_address,
+    cite_at,
+)
 from comment_review.desk.marks.rules import derived_change
 from comment_review.desk.marks.table import INSTRUCTIONS, Row
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -88,12 +94,18 @@ from comment_review.desk.proof.mark import (
 from comment_review.desk.proof.source import entry_problems
 from comment_review.desk.stages import not_dealt
 from comment_review.exceptions import READ_ERRORS
+from comment_review.flows.on_the_page import PageCache
+from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
 from comment_review.flows.verify import admit, matter_mark_problem
 from comment_review.machine.repo import can_escape, read_raw
-from comment_review.reading.addresser import cue_of, holds_carriage_return, unflatten
+from comment_review.reading.addresser import (
+    cue_of,
+    holds_carriage_return,
+    unflatten,
+)
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -296,19 +308,25 @@ def place_on_the_page(
     return marks, slot, why
 
 
-def quoted_sources(root: Path | None, sources: object) -> tuple[list | None, list[str]]:
-    """Every source with its `verbatim` filled from the cited line.
+def quoted_sources(
+    root: Path | None,
+    sources: object,
+    *,
+    cache: Cache | None = None,
+    cue_lookup: CueLookup | None = None,
+) -> tuple[list | None, list[str]]:
+    """Every source with its `verbatim` filled from the cited line or cue.
 
-    A source already carrying `verbatim` is kept as given. One carrying only a
-    `cite` has the line read out of the checkout and stripped -- the collator
-    asks whether the text sits within three lines of the cite, and a stripped
-    line does. ! The refusals are the collator's own, asked before the send: a
-    cite that is not `path:line`, a path that escapes the root, a file that
-    cannot be read, a line past the end.
+    A source already carrying `verbatim` is kept as given. For `path:line`,
+    `verbatim` is read from that exact starting line and stripped. For
+    `path@cue`, `verbatim` is taken from the place's text, or from its
+    non-sentinel anchor when the place holds no text.
     """
     if not isinstance(sources, list):
         return None, ["`sources` must be a list of `{cite, verbatim}` objects"]
     out: list = []
+    line_cache: Cache = {} if cache is None else cache
+    active_lookup: CueLookup | None = cue_lookup
     for i, source in enumerate(sources, 1):
         shape = entry_problems(f"source {i}", source, completing=True)
         if shape:
@@ -320,33 +338,70 @@ def quoted_sources(root: Path | None, sources: object) -> tuple[list | None, lis
             out.append(dict(source))
             continue
         parsed = cite_at(cite)
-        if parsed is None:
-            return None, [f"source {i}: `cite` {cite!r} is not `path:line`"]
-        path, lineno = parsed
-        if can_escape(path):
+        if parsed is not None:
+            path, lineno = parsed
+            if can_escape(path):
+                return None, [
+                    f"source {i}: `cite` {cite!r} names a path outside the checkout"
+                ]
+            if root is None:
+                return None, [
+                    f"source {i}: `cite` {cite!r} carries no `verbatim` and there is"
+                    " no checkout to read the line from"
+                ]
+            if path not in line_cache:
+                try:
+                    line_cache[path] = tuple(
+                        constants.text_lines(read_raw(root / path))
+                    )
+                except READ_ERRORS:
+                    line_cache[path] = None
+            lines = line_cache[path]
+            if lines is None:
+                return None, [
+                    f"source {i}: `cite` {cite!r} does not resolve -- the file "
+                    "cannot be read"
+                ]
+            if lineno > len(lines):
+                return None, [
+                    f"source {i}: `cite` {cite!r} names a line past the end of the file"
+                ]
+            verbatim = lines[lineno - 1].strip()
+            if not verbatim:
+                return None, [
+                    f"source {i}: the line {cite!r} names is blank; give `verbatim`"
+                ]
+            out.append({**source, "verbatim": verbatim})
+            continue
+        addr = cite_address(cite)
+        if addr is None:
+            return None, [
+                f"source {i}: `cite` {cite!r} is not `path:line` or `path@cue`"
+            ]
+        addr_path, _cue = addr
+        if address_path_escapes(addr_path):
             return None, [
                 f"source {i}: `cite` {cite!r} names a path outside the checkout"
             ]
         if root is None:
             return None, [
                 f"source {i}: `cite` {cite!r} carries no `verbatim` and there is no "
-                "checkout to read the line from"
+                "checkout to resolve the cue from"
             ]
-        try:
-            lines = constants.text_lines(read_raw(root / path))
-        except READ_ERRORS:
-            return None, [
-                f"source {i}: `cite` {cite!r} does not resolve -- the file "
-                "cannot be read"
-            ]
-        if lineno > len(lines):
-            return None, [
-                f"source {i}: `cite` {cite!r} names a line past the end of the file"
-            ]
-        verbatim = lines[lineno - 1].strip()
+        if active_lookup is None:
+            active_lookup = make_cue_lookup([], root, {})
+        resolved, why = active_lookup(cite)
+        if resolved is None:
+            return None, [f"source {i}: `cite` {cite!r} does not resolve -- {why}"]
+        if filled(resolved.text):
+            verbatim = resolved.text.strip()
+        elif resolved.has_real_anchor:
+            verbatim = resolved.anchor.strip()
+        else:
+            verbatim = ""
         if not verbatim:
             return None, [
-                f"source {i}: the line {cite!r} names is blank; give `verbatim`"
+                f"source {i}: the place {cite!r} holds no text; give `verbatim`"
             ]
         out.append({**source, "verbatim": verbatim})
     for i, source in enumerate(out, 1):
@@ -578,8 +633,14 @@ def fill(
         return None, why
     mark["raw_text"] = composed
 
+    pages: PageCache = {}
     if "sources" in mark:
-        quoted, why = quoted_sources(root, mark["sources"])
+        lookup = (
+            make_cue_lookup(list(imprints), root, pages, imprints=imprints)
+            if root is not None
+            else None
+        )
+        quoted, why = quoted_sources(root, mark["sources"], cue_lookup=lookup)
         if why:
             return None, why
         mark["sources"] = quoted
@@ -613,7 +674,7 @@ def fill(
     # already held elsewhere is not this ruling's doing, and refusing it here
     # would leave the role no call that lands.
     touched = frozenset(where for where, _ in row.places(parsed))
-    admission = admit([placed], root, only=touched, imprints=imprints)
+    admission = admit([placed], root, only=touched, imprints=imprints, pages=pages)
     if admission.unadmitted or admission.problems:
         return None, [
             f"{one.address or address}: {one.message}"

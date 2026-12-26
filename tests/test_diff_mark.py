@@ -136,7 +136,9 @@ class TestShowMode:
         assert ">>>>>>> end" in lines
         assert "sides: block-context, function-context" in out
 
-    def test_show_renders_composition_raw_text(self, tmp_path, monkeypatch, capsys):
+    def test_show_renders_composition_raw_text_and_diff3(
+        self, tmp_path, monkeypatch, capsys
+    ):
         _, _, batch_path = _write_composition(tmp_path)
         code, out = run_command(
             monkeypatch,
@@ -153,7 +155,14 @@ class TestShowMode:
         assert code == report.OK, out
         assert "question: composition" in out
         assert "raw_text:" in out
-        assert "diff3:" not in out
+        assert "diff3:" in out
+        assert out.index("raw_text:") < out.index("diff3:")
+        lines = out.splitlines()
+        assert "<<<<<<< conflict" in lines
+        assert "||||||| base" in lines
+        assert "======= block-context" in lines
+        assert "======= function-context" in lines
+        assert ">>>>>>> end" in lines
 
     def test_show_renders_placement_move_details(self, tmp_path, monkeypatch, capsys):
         _, _, batch_path = _write_placement(tmp_path)
@@ -301,7 +310,7 @@ class TestFilingMode:
         )
         assert code == report.OK, out
 
-    def test_escalation_agree_and_withdraw(self, tmp_path, monkeypatch, capsys):
+    def test_escalation_agree_and_hold_exits_ok(self, tmp_path, monkeypatch, capsys):
         _, proof_path, batch_path = _write_escalation(tmp_path)
         block_ans = tmp_path / "block.json"
         func_ans = tmp_path / "func.json"
@@ -363,9 +372,9 @@ class TestFilingMode:
             "--address",
             "m.py@b1",
             "--instruction",
-            "withdraw",
+            "hold",
             "--reason",
-            "stepping back",
+            "keeps mine",
         )
         assert code == report.OK, out
 
@@ -384,7 +393,155 @@ class TestFilingMode:
         )
         assert code == report.OK, out
 
-    def test_composition_clean_and_query_pass_check(
+    def test_escalation_agree_and_withdraw_routes_to_chief(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        _, proof_path, batch_path = _write_escalation(tmp_path)
+        block_ans = tmp_path / "block.json"
+        func_ans = tmp_path / "func.json"
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(block_ans),
+            "--role",
+            "block-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "agree",
+            "--side",
+            "function-context",
+            "--reason",
+            "adopts theirs",
+        )
+        assert code == report.OK, out
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(func_ans),
+            "--role",
+            "function-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "withdraw",
+            "--reason",
+            "stepping back",
+        )
+        assert code == report.OK, out
+
+        proof_out = tmp_path / "proof1.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            turn_command,
+            "--proof",
+            str(proof_path),
+            "--answers",
+            f"block-context={block_ans}",
+            "--answers",
+            f"function-context={func_ans}",
+            "--proof-out",
+            str(proof_out),
+        )
+        assert code == report.REREADS, out
+        assert "copy-chief" in out
+
+    def test_composition_withdraw_files_and_passes_check(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        root, proof_path, batch_path = _write_composition(tmp_path)
+        block_ans = tmp_path / "block.json"
+        func_ans = tmp_path / "func.json"
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(block_ans),
+            "--role",
+            "block-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "withdraw",
+            "--reason",
+            "retracting line 1 edit",
+        )
+        assert code == report.OK, out
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            diff_mark_command,
+            "--sent",
+            str(batch_path),
+            "--answers",
+            str(func_ans),
+            "--role",
+            "function-context",
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "clean",
+            "--reason",
+            "keeping my line 3 edit",
+            "--cite",
+            "m.py:1",
+        )
+        assert code == report.OK, out
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            check_command,
+            "--answers",
+            str(block_ans),
+            "--sent",
+            str(batch_path),
+            "--role",
+            "block-context",
+            "--repo",
+            str(root),
+        )
+        assert code == report.OK, out
+
+        proof_out = tmp_path / "proof1.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            turn_command,
+            "--proof",
+            str(proof_path),
+            "--answers",
+            f"block-context={block_ans}",
+            "--answers",
+            f"function-context={func_ans}",
+            "--proof-out",
+            str(proof_out),
+        )
+        assert code == report.REREADS, out
+        saved = json.loads(proof_out.read_text(encoding="utf-8"))
+        place = next(p for p in saved["places"] if p["address"] == "m.py@b1")
+        assert place["text"] == "# teh count\n# of the items\n# and the sum"
+        assert place["sides"] == {
+            "function-context": "# teh count\n# of the items\n# and the sum"
+        }
+
+    def test_composition_clean_and_query_pass_check_and_route_to_chief(
         self, tmp_path, monkeypatch, capsys
     ):
         root, proof_path, batch_path = _write_composition(tmp_path)
@@ -469,7 +626,8 @@ class TestFilingMode:
             "--proof-out",
             str(tmp_path / "proof1.json"),
         )
-        assert code == report.OK, out
+        assert code == report.REREADS, out
+        assert "copy-chief" in out
 
     def test_placement_agree_and_stet_and_reject_stray_side(
         self, tmp_path, monkeypatch, capsys

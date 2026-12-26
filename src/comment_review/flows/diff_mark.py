@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from comment_review.desk.answers.table import ANSWERS
+from comment_review.desk.collator import Cache
 from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.mark import filled
 from comment_review.desk.proof.move import key_of
@@ -26,6 +27,8 @@ from comment_review.flows.answers import (
     slot_key,
 )
 from comment_review.flows.fill import quoted_sources
+from comment_review.flows.on_the_page import PageCache
+from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.proof_io import load_value, repo_root_of, save_json
 from comment_review.reading.addresser import is_matter
 
@@ -73,15 +76,19 @@ def format_slot(slot: dict) -> str:
             raw = str(mover.get("raw_text") or "")
             lines.append(f"    raw_text: {raw!r}")
         return "\n".join(lines)
+    question = str(slot.get("question") or "")
     sides = slot.get("sides")
     if isinstance(sides, dict) and sides:
         lines.append(f"sides: {', '.join(sorted(sides))}")
     rendered = slot.get("diff3")
-    if isinstance(rendered, str) and rendered:
-        body = rendered if rendered.endswith("\n") else f"{rendered}\n"
-        return "\n".join(lines) + "\ndiff3:\n" + body.rstrip("\n")
-    raw_text = str(slot.get("raw_text") or "")
-    return "\n".join(lines) + "\nraw_text:\n" + raw_text
+    diff3_text = rendered if isinstance(rendered, str) and rendered else ""
+    if question == str(Question.COMPOSITION) or not diff3_text:
+        lines.append("raw_text:")
+        lines.append(str(slot.get("raw_text") or ""))
+    if diff3_text:
+        lines.append("diff3:")
+        lines.append(diff3_text.rstrip("\n"))
+    return "\n".join(lines)
 
 
 def _build_entry(
@@ -240,8 +247,13 @@ def file_answer(
     if entry is None:
         return None, why, []
     root = repo_root_of(repo, (slot.get("read_from"),)) or Path(".")
+    cache: Cache = {}
+    pages: PageCache = {}
+    lookup = make_cue_lookup([], root, pages)
     if "sources" in entry:
-        quoted, why = quoted_sources(root, entry["sources"])
+        quoted, why = quoted_sources(
+            root, entry["sources"], cache=cache, cue_lookup=lookup
+        )
         if why:
             return None, why, []
         entry["sources"] = quoted
@@ -249,7 +261,13 @@ def file_answer(
     others = [e for e in existing if slot_key(e) != target_key]
     candidate_for_slot = [*same_slot, entry] if append else [entry]
     _ans, problems = answers_of(
-        role, {target_key: slot}, candidate_for_slot, _never_sent, root
+        role,
+        {target_key: slot},
+        candidate_for_slot,
+        _never_sent,
+        root,
+        cache,
+        lookup,
     )
     if problems:
         return (

@@ -29,7 +29,7 @@ from comment_review.desk.answers.table import (
     merge_rewrites,
     replacement_text,
 )
-from comment_review.desk.collator import Cache, Problem, cited_problems
+from comment_review.desk.collator import Cache, CueLookup, Problem, cited_problems
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.answer import (
     Answer,
@@ -45,6 +45,12 @@ from comment_review.differences import (
     CannotCompose,
     compose_comment,
     wrap_width_problem,
+)
+from comment_review.flows.on_the_page import (
+    PageCache,
+)
+from comment_review.flows.on_the_page import (
+    cue_lookup as make_cue_lookup,
 )
 from comment_review.reading.addresser import cue_of, flatten, is_matter
 
@@ -249,6 +255,7 @@ def answers_of(
     unsent: Callable[[str], str],
     root: Path,
     cache: Cache | None = None,
+    cue_lookup: CueLookup | None = None,
 ) -> tuple[dict[str, Answer], list[Problem]]:
     """One role's answers, paired to the slots it was sent, or the problems.
 
@@ -277,6 +284,7 @@ def answers_of(
             answer's evidence is verified as a mark's is, by the same checks.
         cache: path -> lines, shared across the roles of one turn so a file
             several answers cite is read once. Omit for a single-role check.
+        cue_lookup: optional resolver for canonical `path@cue` citations.
 
     Returns:
         `(slot key -> Answer, the problems)`, the problems in slot order after
@@ -309,6 +317,10 @@ def answers_of(
         answered.setdefault(address, []).append((i, entry))
 
     active_cache: Cache = {} if cache is None else cache
+    page_cache: PageCache = {}
+    active_cue_lookup = (
+        cue_lookup if cue_lookup is not None else make_cue_lookup([], root, page_cache)
+    )
     out: dict[str, Answer] = {}
     for address, sent_slot in sent.items():
         slot = sent_slot.answer_context() if isinstance(sent_slot, Slot) else sent_slot
@@ -323,7 +335,9 @@ def answers_of(
         read: list[tuple[int, Answer]] = []
         refused: list[Problem] = []
         for i, entry in entries:
-            answer, why = _read_one(address, slot, entry, root, active_cache)
+            answer, why = _read_one(
+                address, slot, entry, root, active_cache, active_cue_lookup
+            )
             if answer is None:
                 refused += [Problem(role, address, one) for one in why]
             else:
@@ -376,6 +390,7 @@ def _read_one(
     entry: dict,
     root: Path,
     cache: Cache,
+    cue_lookup: CueLookup | None = None,
 ) -> tuple[Answer | None, list[str]]:
     """One entry read against its slot and its sources verified, or the reasons.
 
@@ -392,7 +407,9 @@ def _read_one(
         },
     )
     if answer is not None:
-        why = list(cited_problems(address, answer.sources, root, cache))
+        why = list(
+            cited_problems(address, answer.sources, root, cache, cue_lookup=cue_lookup)
+        )
         why += slot_admits_problem(address, slot, answer.name)
         row = ANSWERS.get((answer.question, answer.name))
         if row is not None:

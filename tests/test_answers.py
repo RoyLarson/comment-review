@@ -37,6 +37,7 @@ EXPECTED_EFFECTS = {
     (Question.ESCALATION, "correct"): SideEffect.REPLACES,
     (Question.ESCALATION, "patch"): SideEffect.REPLACES,
     (Question.COMPOSITION, "clean"): SideEffect.ACCEPTS,
+    (Question.COMPOSITION, "withdraw"): SideEffect.REMOVES,
     (Question.COMPOSITION, "query"): SideEffect.DEFERS,
     (Question.COMPOSITION, "correct"): SideEffect.REPLACES,
     (Question.COMPOSITION, "patch"): SideEffect.REPLACES,
@@ -175,6 +176,7 @@ def test_the_escalation_answers():
 def test_the_composition_answers():
     c = Question.COMPOSITION
     assert ANSWERS[(c, "clean")].effect(_answer(c, "clean")) is SideEffect.ACCEPTS
+    assert ANSWERS[(c, "withdraw")].effect(_answer(c, "withdraw")) is SideEffect.REMOVES
     deferring = _answer(c, "query", claim={"shape": "outside-my-role"})
     human = _answer(c, "query", claim={"shape": "human-review-necessary"})
     assert ANSWERS[(c, "query")].effect(deferring) is SideEffect.DEFERS
@@ -183,6 +185,16 @@ def test_the_composition_answers():
         ANSWERS[(c, "correct")].effect(_answer(c, "correct", change="# x"))
         is SideEffect.REPLACES
     )
+    got, why = read_answer(
+        "m.py@b1",
+        {
+            "address": "m.py@b1",
+            "question": "composition",
+            "instruction": "withdraw",
+            "reason": "stepping back",
+        },
+    )
+    assert why == [] and got is not None and got.name == "withdraw"
 
 
 def test_the_placement_answers():

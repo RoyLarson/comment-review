@@ -161,10 +161,10 @@ class Move:
         )
 
 
-def is_open(move: Move) -> bool:
+def is_undecided(move: Move) -> bool:
     """Whether a move's placement is still to be decided.
 
-    An open move is put to the roles owed a say on it, carried forward by
+    An undecided move is put to the roles owed a say on it, carried forward by
     the fold, waits on the chief's placement ruling at the end of the turns,
     and keeps a proof from closing.
     """

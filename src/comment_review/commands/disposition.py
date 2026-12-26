@@ -42,6 +42,7 @@ from comment_review.flows.bus import (
     unclosed,
 )
 from comment_review.flows.fill import quoted_sources
+from comment_review.flows.on_the_page import proof_cue_lookup
 from comment_review.flows.proof_io import (
     load_proof,
     repo_root_of,
@@ -81,8 +82,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--cite",
         dest="sources",
         action=SourceAction,
-        metavar="PATH:LINE",
-        help="one source for a recast",
+        metavar="PATH:LINE|PATH@CUE",
+        help="one source for a recast (exact starting line or canonical path@cue)",
     )
     ap.add_argument(
         "--verbatim",
@@ -142,7 +143,7 @@ def _validate_args(ap: argparse.ArgumentParser, args: argparse.Namespace) -> Non
 
 
 def _ruling_entry(
-    args: argparse.Namespace, root: Path | None
+    args: argparse.Namespace, root: Path | None, proof=None
 ) -> tuple[dict | None, int]:
     entry: dict = {
         "address": args.address,
@@ -155,7 +156,8 @@ def _ruling_entry(
         return entry, OK
     entry["prose"] = args.prose
     if args.sources:
-        quoted, why = quoted_sources(root, args.sources)
+        lookup = proof_cue_lookup(proof, root) if proof is not None else None
+        quoted, why = quoted_sources(root, args.sources, cue_lookup=lookup)
         if why or quoted is None:
             for line in why:
                 print(line)
@@ -193,7 +195,7 @@ def main() -> int:
             save_proof(Path(args.proof_out), proof)
         return OK
 
-    entry, status = _ruling_entry(args, root)
+    entry, status = _ruling_entry(args, root, proof)
     if entry is None:
         return status
 

@@ -57,7 +57,7 @@ from comment_review.desk.proof.disposition import (
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import without_location
 from comment_review.desk.proof.master_proof import MasterProof
-from comment_review.desk.proof.move import Move, is_open, key_of
+from comment_review.desk.proof.move import Move, is_undecided, key_of
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, DECIDED, State
 from comment_review.desk.stages import Stage
@@ -72,6 +72,8 @@ from comment_review.flows.human import (
     corrections_in_rulings,
     queries_in_answers,
 )
+from comment_review.flows.on_the_page import PageCache
+from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.reading_context import admit_proof
 from comment_review.flows.verify import admit
 
@@ -301,7 +303,7 @@ RULING_NAMES: tuple[str, ...] = tuple(DISPOSITIONS)
 
 
 def unclosed(proof: MasterProof) -> list[str]:
-    """One reason per place still undecided and per move still open; [] when closed."""
+    """One reason per undecided place and per undecided move; [] when closed."""
     places = [
         f"{CHIEF} {place.address}: {place.state} -- this proof is not closed,"
         " so nothing on it is decided"
@@ -312,7 +314,7 @@ def unclosed(proof: MasterProof) -> list[str]:
         f"{CHIEF} {move.key}: the placement of this move is {move.placement} and"
         " not ruled on, so this proof is not closed"
         for move in proof.moves
-        if is_open(move)
+        if is_undecided(move)
     ]
     return places + moves
 
@@ -344,17 +346,17 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
     move (`flows.answers.slot_key`); the answer is written onto the move, not
     onto either end.
     """
-    _, why = admit_proof(message.proof)
+    imprints, why = admit_proof(message.proof)
     if why:
         return _rolled_back([], unreadable=[Problem("", "", one.text) for one in why])
     places = _places_on(message.proof)
     moves = moves_in(places, _moves_on(message.proof))
     problems: list[Problem] = []
     carried = [place for place in places.values() if place.state in CARRIED]
-    open_moves = [move for move in moves.values() if is_open(move)]
+    undecided_moves = [move for move in moves.values() if is_undecided(move)]
     slots = _turn_slots(
         carried,
-        open_moves,
+        undecided_moves,
         places,
         wrap_width=message.proof.wrap_width,
         admits=message.proof.admits,
@@ -365,6 +367,8 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
     # whole stage: the roles answer at the same places and cite the same
     # evidence, so a per-role cache reads one file once per answering role.
     cache: Cache = {}
+    pages: PageCache = {}
+    lookup = make_cue_lookup(list(imprints), message.root, pages, imprints=imprints)
     for role in sorted(slots.keys() | message.answers.keys()):
         sent = {slot.key: slot for slot in slots.get(role, [])}
         raw_returned = message.answers.get(role, [])
@@ -381,7 +385,13 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
             problems.append(Problem(role, "", "no slots were sent to this role"))
             continue
         answers, why = answers_of(
-            role, sent, returned, _unsent(places, moves, role), message.root, cache
+            role,
+            sent,
+            returned,
+            _unsent(places, moves, role),
+            message.root,
+            cache,
+            lookup,
         )
         problems += why
         given[role] = answers
@@ -415,8 +425,8 @@ def _unsent(
     def why(address: str) -> str:
         move = moves.get(address)
         if move is not None:
-            if not is_open(move):
-                return "not an open move"
+            if not is_undecided(move):
+                return "not an undecided move"
             return (
                 f"not put to {role} -- this move is put to"
                 f" {', '.join(put_to(move.owed))}"
@@ -437,11 +447,11 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
 
     Pre-existing rulings already saved on `message.proof` are preserved. When
     `message.dispositions` is non-empty, valid rulings commit incrementally and
-    any remaining carried-forward places or open moves are emitted as put to
+    any remaining carried-forward places or undecided moves are emitted as put to
     `copy-chief`. When `message.dispositions` is empty and carried-forward
     items remain, each unruled item is refused by name.
     """
-    _, why = admit_proof(message.proof)
+    imprints, why = admit_proof(message.proof)
     if why:
         return _rolled_back(
             [], unreadable=[Problem(CHIEF, "", one.text) for one in why]
@@ -453,11 +463,17 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     ruled: set[str] = set()
     applied: list[Disposition] = []
     cache: Cache = {}
+    pages: PageCache = {}
     root_text = message.proof.read_from.get("root")
     effective_root = (
         message.root
         if message.root is not None
         else (Path(root_text) if isinstance(root_text, str) and root_text else None)
+    )
+    lookup = (
+        make_cue_lookup(list(imprints), effective_root, pages, imprints=imprints)
+        if effective_root is not None
+        else None
     )
     for i, entry in enumerate(message.dispositions, 1):
         named = str(entry.get("address") or "") if isinstance(entry, dict) else ""
@@ -484,8 +500,8 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
         if disposition.to:
             key = slot
             move = moves.get(key)
-            if move is None or not is_open(move):
-                problems.append(Problem(CHIEF, key, "not an open move"))
+            if move is None or not is_undecided(move):
+                problems.append(Problem(CHIEF, key, "not an undecided move"))
                 continue
             move.disposition = disposition
             continue
@@ -534,7 +550,11 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                     )
                     continue
                 cited = cited_problems(
-                    disposition.address, sources, effective_root, cache
+                    disposition.address,
+                    sources,
+                    effective_root,
+                    cache,
+                    cue_lookup=lookup,
                 )
                 if cited:
                     problems += [
@@ -561,7 +581,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     if not message.dispositions:
         for key in sorted(moves):
             move = moves[key]
-            if is_open(move) and move.disposition is None:
+            if is_undecided(move) and move.disposition is None:
                 problems.append(
                     Problem(
                         CHIEF,
@@ -672,13 +692,13 @@ def _commit(proof: MasterProof, fold: Fold) -> tuple[list, Result | None]:
 def _undecided(fold: Fold) -> list[Move]:
     """The moves this fold carries forward, in key order.
 
-    Only an open move is carried (`desk.proof.move.is_open`), as the fold
-    reports a `PlacementCarried` for an open move alone.
+    Only an undecided move is carried (`desk.proof.move.is_undecided`), as the
+    fold reports a `PlacementCarried` for an undecided move alone.
     """
     return [
         fold.decided_moves[key]
         for key in sorted(fold.decided_moves)
-        if is_open(fold.decided_moves[key])
+        if is_undecided(fold.decided_moves[key])
     ]
 
 
@@ -768,7 +788,8 @@ def _turn_slots(
     for place in carried:
         rendered_diff3 = (
             "".join(diff3(place.base, place.sides))
-            if place.question == Question.ESCALATION and place.sides
+            if place.question in (Question.ESCALATION, Question.COMPOSITION)
+            and place.sides
             else ""
         )
         slot = Slot(

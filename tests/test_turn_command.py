@@ -39,8 +39,8 @@ from comment_review.commands import turn as turn_command
 
 ROLES = HAND_ROLES
 
-#: The source a `correct` answer owes (#288): the fixture page's first line.
-CITED = [{"cite": "m.py:1", "verbatim": "# one"}]
+#: The source a `correct` answer owes: the fixture page's first comment line.
+CITED = [{"cite": "m.py:2", "verbatim": "# one"}]
 
 
 @pytest.mark.parametrize("fault", ["missing", "contradictory", "installed"])

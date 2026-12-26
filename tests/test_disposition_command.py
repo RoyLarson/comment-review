@@ -565,7 +565,7 @@ class TestTheChiefRecastsAnAdd:
                     "instruction": "correct",
                     "change": ADDED.replace("wants", "needs"),
                     "reason": "the fixture says needs",
-                    "sources": [{"cite": "m.py:1", "verbatim": "# one"}],
+                    "sources": [{"cite": "m.py:2", "verbatim": "# one"}],
                 },
                 id="a-correct-first",
             ),
@@ -574,7 +574,7 @@ class TestTheChiefRecastsAnAdd:
                     "instruction": "patch",
                     "change": ADDED.replace("wants", "needs"),
                     "reason": "the fixture says needs",
-                    "sources": [{"cite": "m.py:1", "verbatim": "# one"}],
+                    "sources": [{"cite": "m.py:2", "verbatim": "# one"}],
                 },
                 id="a-patch-first",
             ),
@@ -894,3 +894,40 @@ def test_the_help_names_the_answer_the_parse_accepts():
     import comment_review.commands.disposition as disposition
 
     assert "taken-in" not in (disposition.__doc__ or "")
+
+
+def test_recast_with_bare_path_at_cue_cite_completes_verbatim_and_succeeds(
+    tmp_path, monkeypatch, capsys
+):
+    from conftest import run_command
+
+    from comment_review.commands import disposition as disposition_command
+
+    held_open(tmp_path, monkeypatch, capsys)
+    proof_out = tmp_path / "final.json"
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        disposition_command,
+        "--proof",
+        str(tmp_path / "proof1.json"),
+        "--proof-out",
+        str(proof_out),
+        "--out",
+        str(tmp_path / "final_chief.json"),
+        "--address",
+        "m.py@b1",
+        "--ruling",
+        "recast",
+        "--prose",
+        RECAST,
+        "--reason",
+        "combining both readings",
+        "--cite",
+        "m.py@b1",
+    )
+    assert code == report.OK, out
+    closed, why = load_proof(proof_out)
+    assert closed is not None and not why
+    ruling = place_on(closed, "m.py@b1")["disposition"]
+    assert ruling["sources"] == [{"cite": "m.py@b1", "verbatim": BASE.rstrip("\n")}]

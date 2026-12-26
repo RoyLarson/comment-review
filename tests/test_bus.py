@@ -307,9 +307,7 @@ def test_two_moves_keep_both_origins_and_one_arrival_after_proof_reload(
 
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("shape", ("outside-my-role", "unable-to-determine"))
-def test_two_moves_and_a_composition_deferral_write_the_expected_page(
-    tmp_path, reverse, shape
-):
+def test_two_moves_and_composition_deferral_reasks_bystander(tmp_path, reverse, shape):
     root = tmp_path / "repo"
     paragraphs = {
         "m.py@b1": "# one\n# first",
@@ -383,12 +381,15 @@ def test_two_moves_and_a_composition_deferral_write_the_expected_page(
     reloaded, why = load_proof(path)
     assert reloaded is not None, why
     deferred = next(place for place in reloaded.places if place.address == "m.py@b4")
-    assert "block-context" not in deferred.sides and deferred.owed == ()
+    assert deferred.sides == {"function-context": "# one\n# two\n# THREE"}
+    assert deferred.text == "# one\n# two\n# THREE"
+    assert deferred.owed == ("module-context",)
     assert deferred.answers[1]["block-context"].serialize()["claim"]["shape"] == shape
     assert {slot["address"] for slots in placed.batch.values() for slot in slots} == {
         "m.py@b1",
         "m.py@b2",
         "m.py@b3",
+        "m.py@b4",
     }
     clean_answers = {
         role: [_answer(slot["address"], "clean", "accept") for slot in slots]
@@ -408,7 +409,7 @@ def test_two_moves_and_a_composition_deferral_write_the_expected_page(
     expected = (
         b"v0 = 0\n# one\nv1 = 1\n# two\nv2 = 2\n"
         b"# first\n# second\n# destination\nv3 = 3\n"
-        b"# ONE\n# two\n# THREE\nv4 = 4\n"
+        b"# one\n# two\n# THREE\nv4 = 4\n"
     )
     assert (pulled.root / "m.py").read_bytes() == expected
     assert (root / "m.py").read_bytes() == original_bytes
@@ -928,22 +929,44 @@ def test_a_hold_and_a_withdraw_leave_one_side_and_it_goes_to_the_role_that_clean
     assert result.batch["module-context"][0]["raw_text"] == CORRECTED
 
 
-def test_a_hold_and_a_withdraw_settle_the_place_where_nobody_else_read_it(tmp_path):
+def test_two_role_hold_and_withdraw_routes_to_chief(tmp_path):
     collated = _collated(tmp_path, JUST_THE_TWO)
     out, result = handle(
         AnswersReturned(collated.proof, _held_and_withdrawn(), tmp_path / "repo")
     )
     assert result is not None, out
-    assert events.Decided(PLACE, None, ("block-context",)) in out
-    assert _state_at(result.proof, PLACE) == "stands"
+    assert (
+        events.CarriedForward(
+            PLACE, State.COMPOSED, Question.COMPOSITION, ("copy-chief",)
+        )
+        in out
+    )
+    assert _state_at(result.proof, PLACE) == "composed"
+    assert next(p.text for p in result.proof.places if p.address == PLACE) == CORRECTED
+    assert result.batch == {}
+
+
+def test_hold_and_agree_beside_clean_bystander_closes_agreed(tmp_path):
+    collated = _collated(tmp_path, TWO_SIDES)
+    answers = {
+        "block-context": [_answer(PLACE, "hold", "mine reads correctly")],
+        "function-context": [
+            _answer(
+                PLACE,
+                "agree",
+                "adopts theirs",
+                claim={"side": "block-context"},
+            )
+        ],
+    }
+    out, result = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
+    assert result is not None, out
+    assert _state_at(result.proof, PLACE) == "agreed"
     assert next(p.text for p in result.proof.places if p.address == PLACE) == CORRECTED
     assert result.batch is None
 
 
-def test_two_patches_at_one_slot_compose_onto_the_proof(tmp_path):
-    """`decision-log.md Process: #308`: block-context mends two sentences of
-    its own side in two answers; function-context withdraws, and the place
-    settles on block-context's side carrying both mends."""
+def test_two_patches_at_one_slot_compose_and_route_to_chief_on_other_withdraw(tmp_path):
     collated = _collated(tmp_path, JUST_THE_TWO)
     answers = {
         "block-context": [
@@ -954,12 +977,18 @@ def test_two_patches_at_one_slot_compose_onto_the_proof(tmp_path):
     }
     out, result = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
     assert result is not None, out
-    assert events.Decided(PLACE, None, ("block-context",)) in out
+    assert (
+        events.CarriedForward(
+            PLACE, State.COMPOSED, Question.COMPOSITION, ("copy-chief",)
+        )
+        in out
+    )
     assert (
         next(p.text for p in result.proof.places if p.address == PLACE)
         == "# ONE\n# TWO\n# THREE"
     )
-    assert _state_at(result.proof, PLACE) == "stands"
+    assert _state_at(result.proof, PLACE) == "composed"
+    assert result.batch == {}
 
 
 def test_a_recast_at_a_still_contested_place_puts_the_chiefs_prose_on_its_copy(
@@ -987,7 +1016,7 @@ def test_a_recast_at_a_still_contested_place_puts_the_chiefs_prose_on_its_copy(
     assert _state_at(closed.proof, PLACE) == "stands"
 
 
-def test_contested_turn_batch_slot_embeds_diff3_with_base_and_sides(tmp_path):
+def test_escalation_and_composition_turn_batch_slots_embed_diff3(tmp_path):
     collated = _collated(tmp_path, TWO_SIDES)
     assert collated.batch is not None
     slot = collated.batch["block-context"][0]
@@ -1001,7 +1030,13 @@ def test_contested_turn_batch_slot_embeds_diff3_with_base_and_sides(tmp_path):
     assert ">>>>>>> end\n" in rendered
     composition = _collated(tmp_path, TWO_ROLES)
     assert composition.batch is not None
-    assert "diff3" not in composition.batch["function-context"][0]
+    comp_slot = composition.batch["function-context"][0]
+    assert comp_slot["question"] == "composition"
+    assert comp_slot["raw_text"] == CORRECTED
+    assert "diff3" in comp_slot
+    assert "<<<<<<< conflict\n||||||| base\n" in comp_slot["diff3"]
+    assert "======= block-context\n" in comp_slot["diff3"]
+    assert ">>>>>>> end\n" in comp_slot["diff3"]
 
 
 def test_unterminated_paragraph_diff3_keeps_every_marker_on_its_own_line(tmp_path):
@@ -1246,7 +1281,7 @@ def _turn(result, root, answer_for):
 
 
 @pytest.mark.parametrize("shape", ("outside-my-role", "unable-to-determine"))
-def test_composition_deferral_survives_disk_reload_without_repeat_dispatch(
+def test_composition_deferral_invalidates_precomposed_text_and_survives_reload(
     tmp_path, shape
 ):
     by_role = dict(COMPOSE_ROLES)
@@ -1274,19 +1309,69 @@ def test_composition_deferral_survives_disk_reload_without_repeat_dispatch(
             tmp_path / "repo",
         )
     )
-    assert turned is not None, out
+    assert turned is not None and turned.batch is not None, out
     path = tmp_path / "proof.json"
     save_proof(path, turned.proof)
     reloaded, why = load_proof(path)
     assert reloaded is not None, why
     place = next(p for p in reloaded.places if p.address == PLACE)
-    assert "block-context" not in place.sides
+    assert place.sides == {"function-context": "# one\n# two\n# THREE"}
     assert place.answers[1]["block-context"].name == "query"
-    assert place.owed == ()
+    assert place.owed == ("module-context",)
+    assert sorted(turned.batch) == ["module-context"]
+    out, settled = handle(
+        AnswersReturned(
+            reloaded,
+            {"module-context": [_answer(PLACE, "clean", "accept")]},
+            tmp_path / "repo",
+        )
+    )
+    assert settled is not None, out
+    assert settled.batch is None
+    assert _state_at(settled.proof, PLACE) == "agreed"
+    assert (
+        next(p.text for p in settled.proof.places if p.address == PLACE)
+        == "# one\n# two\n# THREE"
+    )
+
+
+def test_composition_all_proposers_withdraw_stands_on_base(tmp_path):
+    by_role = dict(COMPOSE_ROLES)
+    by_role["module-context"] = {PLACE: a_clean(PLACE), "m.py@b2": a_clean("m.py@b2")}
+    collated = _collated(tmp_path, by_role)
+    out, turned = handle(
+        AnswersReturned(
+            collated.proof,
+            {
+                "block-context": [_answer(PLACE, "withdraw", "dropping")],
+                "function-context": [_answer(PLACE, "withdraw", "dropping")],
+                "module-context": [_answer(PLACE, "clean", "accept")],
+            },
+            tmp_path / "repo",
+        )
+    )
+    assert turned is not None, out
+    assert _state_at(turned.proof, PLACE) == "stands"
+    place = next(p for p in turned.proof.places if p.address == PLACE)
+    assert place.text is None
+    assert place.sides == {}
     assert turned.batch is None
-    out, refolded = handle(AnswersReturned(reloaded, {}, tmp_path / "repo"))
-    assert refolded is not None, out
-    assert refolded.batch is None
+
+
+def test_composition_bystander_withdraw_rolls_back(tmp_path):
+    collated = _collated(tmp_path, TWO_ROLES)
+    out, result = handle(
+        AnswersReturned(
+            collated.proof,
+            {"function-context": [_answer(PLACE, "withdraw", "cannot withdraw")]},
+            tmp_path / "repo",
+        )
+    )
+    assert result is None
+    assert any(
+        role == "function-context" and address == PLACE and "holding a side" in why
+        for role, address, why in _refusals(out)
+    )
 
 
 @pytest.mark.parametrize("human_question", ("composition", "placement"))
@@ -1633,7 +1718,36 @@ def test_a_role_this_turn_asked_nothing_of_is_refused_by_name(tmp_path):
     assert ("module-context", "", "no slots were sent to this role") in _refusals(out)
 
 
-def test_a_second_turn_reads_the_first_turns_answers_and_its_own(tmp_path):
+def test_a_second_turn_reads_both_turns_and_agrees_or_routes_to_chief(tmp_path):
+    collated = _collated(tmp_path, JUST_THE_TWO)
+    _out, held = handle(
+        AnswersReturned(collated.proof, _both_hold(), tmp_path / "repo")
+    )
+    assert held is not None
+    out, result = handle(
+        AnswersReturned(
+            held.proof,
+            {
+                "block-context": [
+                    _answer(
+                        PLACE,
+                        "agree",
+                        "theirs reads better",
+                        claim={"side": "function-context"},
+                    )
+                ],
+                "function-context": [_answer(PLACE, "hold", "mine stands")],
+            },
+            tmp_path / "repo",
+        )
+    )
+    assert result is not None, out
+    assert _state_at(result.proof, PLACE) == "agreed"
+    assert next(p.text for p in result.proof.places if p.address == PLACE) == DOS
+    assert sorted(_answers_at(result.proof, PLACE)) == ["1", "2"]
+
+
+def test_a_second_turn_withdraw_routes_to_chief_and_records_both_turns(tmp_path):
     collated = _collated(tmp_path, JUST_THE_TWO)
     _out, held = handle(
         AnswersReturned(collated.proof, _both_hold(), tmp_path / "repo")
@@ -1650,20 +1764,17 @@ def test_a_second_turn_reads_the_first_turns_answers_and_its_own(tmp_path):
         )
     )
     assert result is not None, out
-    assert events.Decided(PLACE, None, ("function-context",)) in out
+    assert _state_at(result.proof, PLACE) == "composed"
     assert next(p.text for p in result.proof.places if p.address == PLACE) == DOS
     assert sorted(_answers_at(result.proof, PLACE)) == ["1", "2"]
+    assert result.batch == {}
 
 
 def test_a_disposition_at_a_place_the_answers_settled_is_refused(tmp_path):
-    collated = _collated(tmp_path, JUST_THE_TWO)
-    _out, settled = handle(
-        AnswersReturned(collated.proof, _held_and_withdrawn(), tmp_path / "repo")
-    )
-    assert settled is not None
+    settled = _settled(tmp_path)
     out, result = handle(
         DispositionsWritten(
-            settled.proof,
+            settled,
             [
                 {
                     "address": PLACE,
@@ -1689,11 +1800,81 @@ STYLE = "the style sheet: one sentence per line"
 def _settled(tmp_path):
     collated = _collated(tmp_path, JUST_THE_TWO)
     _out, settled = handle(
-        AnswersReturned(collated.proof, _held_and_withdrawn(), tmp_path / "repo")
+        AnswersReturned(
+            collated.proof,
+            {
+                "block-context": [_answer(PLACE, "hold", "mine stands")],
+                "function-context": [
+                    _answer(
+                        PLACE,
+                        "agree",
+                        "adopts theirs",
+                        claim={"side": "block-context"},
+                    )
+                ],
+            },
+            tmp_path / "repo",
+        )
     )
     assert settled is not None
-    assert _state_at(settled.proof, PLACE) == "stands"
+    assert _state_at(settled.proof, PLACE) == "agreed"
     return settled.proof
+
+
+def test_answer_and_recast_accept_path_at_cue_citations(tmp_path):
+    collated = _collated(tmp_path, JUST_THE_TWO)
+    answers = {
+        "block-context": [
+            _answer(
+                PLACE,
+                "correct",
+                "evidence by cue",
+                change=CORRECTED,
+                sources=[{"cite": "m.py@b1", "verbatim": "# one"}],
+            )
+        ],
+        "function-context": [_answer(PLACE, "hold", "mine stands")],
+    }
+    out, bad = handle(
+        AnswersReturned(
+            collated.proof,
+            {
+                **answers,
+                "block-context": [
+                    _answer(
+                        PLACE,
+                        "correct",
+                        "bad evidence",
+                        change=CORRECTED,
+                        sources=[{"cite": "m.py@b1", "verbatim": "absent"}],
+                    )
+                ],
+            },
+            tmp_path / "repo",
+        )
+    )
+    assert bad is None and any(
+        "is not at m.py@b1" in why for _, _, why in _refusals(out)
+    )
+
+    out, held = handle(AnswersReturned(collated.proof, answers, tmp_path / "repo"))
+    assert held is not None, out
+    out, closed = handle(
+        DispositionsWritten(
+            held.proof,
+            [
+                {
+                    "address": PLACE,
+                    "answer": "recast",
+                    "prose": RECAST,
+                    "reason": STYLE,
+                    "sources": [{"cite": "m.py@b1", "verbatim": "# one"}],
+                }
+            ],
+            root=tmp_path / "repo",
+        )
+    )
+    assert closed is not None, out
 
 
 def test_a_recast_at_a_place_the_answers_settled_sets_the_chiefs_prose(tmp_path):

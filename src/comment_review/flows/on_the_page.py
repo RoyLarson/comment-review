@@ -13,15 +13,23 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review.binder.page import Page
+from comment_review.desk.collator import (
+    CueLookup,
+    ResolvedCue,
+    address_path_escapes,
+)
+from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.flows.page_for import page_of
-from comment_review.flows.reading_context import context_for
+from comment_review.flows.reading_context import admit_proof, context_for
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import Source, can_escape
 from comment_review.reading.addresser import (
     SEPARATOR,
+    address_for,
     cue_of,
     flatten,
     folded,
+    holds_carriage_return,
     unflatten,
 )
 from comment_review.reading.context import Imprint
@@ -223,6 +231,66 @@ def held_at(
     if isinstance(page, ReadFailure):
         return page
     return Held(cache[_real].text_at(addr.cue), page.cues.anchor_of(addr.cue))
+
+
+def cue_lookup(
+    paths: list[str],
+    root: Path,
+    cache: PageCache,
+    *,
+    imprints: Mapping[str, Imprint] | None = None,
+    names: dict[str, str] | None = None,
+    cues_by_path: dict[str, dict[str, str]] | None = None,
+) -> CueLookup:
+    """Return a resolver for canonical `path@cue` addresses backed by `cache`."""
+    name_cache = {} if names is None else names
+    cue_cache = {} if cues_by_path is None else cues_by_path
+
+    def lookup(cite: str, /) -> tuple[ResolvedCue | None, str]:
+        if holds_carriage_return(cite):
+            return None, "it holds a carriage return"
+        addr = cue_of(cite)
+        if not addr.path or not addr.cue or ":" in addr.cue:
+            return None, "it is not a `path@cue` address"
+        if address_path_escapes(addr.path):
+            return None, "it names a path outside the checkout"
+        name = name_cache.get(addr.path)
+        if name is None:
+            name = printed_name(addr.path, paths, root) or addr.path
+            name_cache[addr.path] = name
+        real, page = page_named(name, paths, root, cache, imprints=imprints)
+        if isinstance(page, ReadFailure):
+            return None, no_page(real) + ": " + "; ".join(
+                d.message for d in page.diagnostics
+            )
+        folded_cues = cue_cache.get(real)
+        if folded_cues is None:
+            folded_cues = {}
+            for cue in page.cues.places:
+                folded_cues.setdefault(folded(cue), cue)
+            cue_cache[real] = folded_cues
+        cue = folded_cues.get(folded(addr.cue), "")
+        if not cue:
+            return None, f"{real} carries no place {addr.cue!r}"
+        printed = address_for(name, cue)
+        if cite != printed:
+            return (
+                None,
+                f"it is spelled otherwise than the page prints it, {printed!r}",
+            )
+        return ResolvedCue(cache[real].text_at(cue), page.cues.anchor_of(cue)), ""
+
+    return lookup
+
+
+def proof_cue_lookup(proof: MasterProof, root: Path | None) -> CueLookup | None:
+    """Return a `CueLookup` backed by `proof`'s admitted page imprints, if valid."""
+    if root is None:
+        return None
+    imprints, why = admit_proof(proof)
+    if why:
+        return None
+    return cue_lookup(list(imprints), root, {}, imprints=imprints)
 
 
 def no_page(real: str) -> str:

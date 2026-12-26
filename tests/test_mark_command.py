@@ -429,14 +429,38 @@ class TestARulingIsPlaced:
             {"cite": "m.py:1", "verbatim": "x = 1", "ran": "rg -n x m.py"},
         ]
 
-    def test_a_verbatim_given_overrides_the_read(self, run):
-        """A given `verbatim` is kept, and verified: one within three lines of
-        the cite is placed as given."""
-        code, out = run(*CORRECT, "--verbatim", "# three")
+    def test_a_verbatim_starting_on_the_cited_line_overrides_the_read(self, run):
+        code, out = run(*CORRECT, "--verbatim", "= 2")
         assert code == command.OK, out
         assert run.copy()["sheets"][0]["marks"][0]["sources"] == [
-            {"cite": "m.py:5", "verbatim": "# three"}
+            {"cite": "m.py:5", "verbatim": "= 2"}
         ]
+
+    def test_a_verbatim_off_by_two_lines_is_refused(self, run):
+        before = run.copy()
+        code, out = run(*CORRECT, "--verbatim", "# three")
+        assert code == command.BROKEN, out
+        assert "does not start on m.py:5" in out
+        assert run.copy() == before
+
+    def test_a_path_at_cue_cite_completes_and_verifies(self, run):
+        code, out = run(
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "correct",
+            "--false",
+            "two",
+            "--true",
+            "2",
+            "--reason",
+            "citing cue directly",
+            "--cite",
+            "m.py@b1",
+        )
+        assert code == command.OK, out
+        sources = run.copy()["sheets"][0]["marks"][0]["sources"]
+        assert sources == [{"cite": "m.py@b1", "verbatim": "# one\n# two\n# three"}]
 
     def test_a_verbatim_the_cite_does_not_hold_is_refused(self, run):
         before = run.copy()

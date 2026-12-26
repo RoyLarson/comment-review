@@ -262,7 +262,11 @@ class WithdrawAnswer(Answer):
     """`withdraw`: the role takes back its side, or the move it filed."""
 
     name: ClassVar[str] = "withdraw"
-    asked: ClassVar[tuple[Question, ...]] = (Question.ESCALATION, Question.PLACEMENT)
+    asked: ClassVar[tuple[Question, ...]] = (
+        Question.ESCALATION,
+        Question.COMPOSITION,
+        Question.PLACEMENT,
+    )
 
 
 @dataclass(frozen=True)

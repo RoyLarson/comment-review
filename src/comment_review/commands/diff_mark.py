@@ -94,8 +94,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--cite",
         dest="sources",
         action=SourceAction,
-        metavar="PATH:LINE",
-        help="one source",
+        metavar="PATH:LINE|PATH@CUE",
+        help="one source (exact starting line or canonical path@cue)",
     )
     ap.add_argument(
         "--verbatim",

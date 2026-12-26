@@ -71,6 +71,8 @@ def test_source_presence_is_the_carrying_types_requirement():
     assert "at least one" in read_answer("m.py@b1", wire)[1][0]
     for name, question in (("patch", "escalation"), ("clean", "composition")):
         bare = {**wire, "instruction": name, "question": question}
+        if name == "clean":
+            bare.pop("change", None)
         assert "at least one" in read_answer("m.py@b1", bare)[1][0]
 
 
@@ -106,6 +108,16 @@ def test_cite_only_completion_and_explicit_bad_quote_have_distinct_intakes(tmp_p
         tmp_path, [{"cite": "missing.py:1", "verbatim": ""}]
     )
     assert quoted is None and "needs `verbatim`" in problems[0]
+
+
+def test_quoted_sources_completes_path_at_cue_and_refuses_sentinel_only(tmp_path):
+    (tmp_path / "m.py").write_text("v0 = 0\n# header\nx = 1\ny = 2\n", encoding="utf-8")
+    quoted, problems = quoted_sources(tmp_path, [{"cite": "m.py@b1"}])
+    assert quoted == [{"cite": "m.py@b1", "verbatim": "# header"}] and not problems
+    quoted_empty, problems = quoted_sources(tmp_path, [{"cite": "m.py@b2"}])
+    assert quoted_empty == [{"cite": "m.py@b2", "verbatim": "y = 2"}] and not problems
+    quoted_sentinel, problems = quoted_sources(tmp_path, [{"cite": "m.py@f0"}])
+    assert quoted_sentinel is None and problems and "holds no text" in problems[0]
 
 
 def test_mark_roundtrip_keeps_sources_without_resolving_the_checkout():

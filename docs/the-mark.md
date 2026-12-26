@@ -360,8 +360,9 @@ Edits clash only where their changed words overlap, whoever filed them (`Process
   the file unparseable. ! **These produced the "array of lines" form, which is SUPERSEDED** by the
   raw-text ruling above -- see it for why raw text makes both failures louder rather than
   re-opening them.
-- **`sources` ARE `{cite, verbatim}` PAIRS**, so a checker can confirm each verbatim string sits
-  within three lines of its cited line. Strings are not checkable the same way.
+- **`sources` ARE `{cite, verbatim}` PAIRS**, so a checker can confirm each verbatim string
+  starts on its cited `path:line` line or appears at its cited `path@cue` place. Strings are
+  not checkable the same way.
 - **`ran` -- A CLAIM SETTLED BY RUNNING SOMETHING MUST CARRY THE COMMAND.** One role's first pass
   ran on ambient Python 3.14 instead of the pinned 3.11 floor and produced a false negative caught
   only by re-running. `sources` records WHAT was seen; `ran` records HOW.

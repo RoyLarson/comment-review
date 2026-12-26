@@ -1,4 +1,4 @@
-"""Thirteen answer rows, with separate effects for a side and a placement.
+"""Fourteen answer rows, with separate effects for a side and a placement.
 
 Escalation and composition answers act on the answering role's side at a
 place. Placement answers act on its vote about a move.
@@ -139,6 +139,7 @@ ANSWERS: dict[tuple[Question, str], SideAnswerRow | PlacementAnswerRow] = {
         merge_priority=1,
     ),
     (Question.COMPOSITION, "clean"): SideAnswerRow(_always(SideEffect.ACCEPTS)),
+    (Question.COMPOSITION, "withdraw"): SideAnswerRow(_always(SideEffect.REMOVES)),
     (Question.COMPOSITION, "query"): SideAnswerRow(
         _side_query_effect, claim_keys=("shape", "attempted", "settles")
     ),
@@ -219,9 +220,5 @@ def asks_human(answer: Answer) -> bool:
         return False
     effect = row.effect(answer)
     if isinstance(row, SideAnswerRow):
-        if not isinstance(effect, SideEffect):
-            raise ValueError("a side row requires a side effect")
         return effect is SideEffect.HUMAN_QUERY
-    if not isinstance(effect, PlacementEffect):
-        raise ValueError("a placement row requires a placement effect")
     return effect is PlacementEffect.HUMAN_QUERY

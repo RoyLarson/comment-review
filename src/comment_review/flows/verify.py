@@ -34,7 +34,7 @@ from typing import NamedTuple
 from comment_review.binder.addresses import handed
 from comment_review.binder.binder import Binder
 from comment_review.desk import report as events
-from comment_review.desk.collator import Cache, Problem, verify_report
+from comment_review.desk.collator import Cache, CueLookup, Problem, verify_report
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
 from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -52,8 +52,8 @@ from comment_review.flows.human import (
 from comment_review.flows.mark_errors import mark_errors
 from comment_review.flows.on_the_page import (
     PageCache,
+    cue_lookup,
     held_at,
-    no_page,
     page_named,
     printed_name,
 )
@@ -63,10 +63,7 @@ from comment_review.flows.reading_context import admit_pages
 from comment_review.flows.source import source_of
 from comment_review.machine.repo import can_escape
 from comment_review.reading.addresser import (
-    address_for,
     cue_of,
-    folded,
-    holds_carriage_return,
     is_matter,
 )
 from comment_review.reading.context import Imprint
@@ -112,6 +109,7 @@ def admit(
     imprints: Mapping[str, Imprint] | None = None,
     downstream_readers: bool = False,
     wrap_width: int | None = None,
+    pages: PageCache | None = None,
 ) -> Admission:
     """Every rule the inputs allow, then the trial fold over the copies.
 
@@ -139,6 +137,7 @@ def admit(
             the stage's result.
         wrap_width: optional run wrap width checked against every copy; when
             omitted, copies must agree among themselves.
+        pages: optional shared `PageCache` for reading pages once across calls.
 
     Returns:
         The `Admission`.
@@ -158,13 +157,18 @@ def admit(
     # the same evidence and mark the same pages, so a per-copy cache reads one
     # file once per citing role.
     cache: Cache = {}
-    pages: PageCache = {}
+    pages = {} if pages is None else pages
+    lookup = cue_lookup(paths, root, pages, imprints=table)
     for copy in copies:
         problems += [
             *verify_report(
-                copy, _texts_at(copy, paths, root, pages, table), root, cache
+                copy,
+                _texts_at(copy, paths, root, pages, table),
+                root,
+                cache,
+                cue_lookup=lookup,
             ),
-            *_resolution_problems(copy, paths, root, pages, table),
+            *_resolution_problems(copy, paths, root, pages, table, lookup=lookup),
         ]
     required = [frozenset[str]()] * len(copies)
     if received is not None:
@@ -387,6 +391,8 @@ def _resolution_problems(
     root: Path,
     cache: PageCache,
     imprints: Mapping[str, Imprint],
+    *,
+    lookup: CueLookup | None = None,
 ) -> list[Problem]:
     """One `Problem` per ruled mark whose address resolves against no page.
 
@@ -413,6 +419,7 @@ def _resolution_problems(
         root: the checkout every page is read from.
         cache: shared across the stage's copies, keyed by real path.
         imprints: the identity table admitted for this load.
+        lookup: optional shared `CueLookup` resolver across checks.
 
     Returns:
         One `Problem` per mark whose path no page can be read at, or whose
@@ -423,14 +430,15 @@ def _resolution_problems(
         it out, and `clean` is the one row that may carry none.
     """
     out: list[Problem] = []
-    names: dict[str, str] = {}
-    cues_by_path: dict[str, dict[str, str]] = {}
+    resolver = (
+        cue_lookup(paths, root, cache, imprints=imprints) if lookup is None else lookup
+    )
     for sheet in copy.sheets:
         for mark in sheet.marks:
             row = INSTRUCTIONS[mark.instruction]
             for where, touch in row.places(mark):
                 why = _unresolved(
-                    where, paths, root, cache, imprints, names, cues_by_path
+                    where, paths, root, cache, imprints, None, None, resolver
                 )
                 if not why:
                     continue
@@ -458,49 +466,23 @@ def _unresolved(
     imprints: Mapping[str, Imprint],
     names: dict[str, str] | None = None,
     cues_by_path: dict[str, dict[str, str]] | None = None,
+    lookup: CueLookup | None = None,
 ) -> str:
-    """Why `address` resolves against no page, or "" where it resolves.
-
-    The page and the place are found under `reading.addresser.folded`, so a
-    misspelling is named with the address it misspells rather than as a
-    missing page or cue.
-
-    Args:
-        address: a mark's own address, or the destination its row names.
-        paths: the binder's own page paths, for `flows.on_the_page.real_path`.
-        root: the checkout every page is read from.
-        cache: shared across the stage's copies, keyed by real path.
-        imprints: the identity table admitted for this load.
-        names: optional cache of `addr.path -> printed_name` lookups.
-        cues_by_path: optional cache of `real -> {folded(cue): cue}` maps.
-    """
-    if holds_carriage_return(address):
-        return "it holds a carriage return"
-    addr = cue_of(address)
-    if not addr.path or not addr.cue:
-        return "it is not a `path@cue` address"
-    name = names.get(addr.path) if names is not None else None
-    if name is None:
-        name = printed_name(addr.path, paths, root) or addr.path
-        if names is not None:
-            names[addr.path] = name
-    real, page = page_named(name, paths, root, cache, imprints=imprints)
-    if isinstance(page, ReadFailure):
-        return no_page(real) + ": " + "; ".join(d.message for d in page.diagnostics)
-    folded_cues = cues_by_path.get(real) if cues_by_path is not None else None
-    if folded_cues is None:
-        folded_cues = {}
-        for c in page.cues.places:
-            folded_cues.setdefault(folded(c), c)
-        if cues_by_path is not None:
-            cues_by_path[real] = folded_cues
-    cue = folded_cues.get(folded(addr.cue), "")
-    if not cue:
-        return f"{real} carries no place {addr.cue!r}"
-    printed = address_for(name, cue)
-    if address != printed:
-        return f"it is spelled otherwise than the page prints it, {printed!r}"
-    return ""
+    """Why `address` resolves against no page, or "" where it resolves."""
+    resolver = (
+        cue_lookup(
+            paths,
+            root,
+            cache,
+            imprints=imprints,
+            names=names,
+            cues_by_path=cues_by_path,
+        )
+        if lookup is None
+        else lookup
+    )
+    resolved, why = resolver(address)
+    return "" if resolved is not None else why
 
 
 def _texts_at(

@@ -69,7 +69,7 @@ from comment_review.desk.proof.mark import (
     mark_type,
 )
 from comment_review.desk.proof.master_proof import MasterProof
-from comment_review.desk.proof.move import is_open
+from comment_review.desk.proof.move import is_undecided
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.state import CARRIED
 from comment_review.docket.docket import Alteration, Docket, Schedule
@@ -1539,7 +1539,7 @@ def taken_in_as_filed(
             "reason": "as filed",
         }
         for move in held.moves
-        if is_open(move)
+        if is_undecided(move)
     ] + [
         {
             "address": place.address,
