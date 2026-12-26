@@ -8237,7 +8237,8 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   **What it settles.** Retires in-place `drop`, `correct`, `patch`, and `recast` on `f` places and
   excludes `COVERS` (`f`) from `downstream_readers`: `f` places admit only `move` (gated by human
   `[[matter_approval]]`), `` `clean` ``, and `query`, so Stage `4a` rescues misclassified `f` prose
-  to its owning `a` or `b` place where Stage `4c` binds and reviews it.
+  to its owning `a` or `b` place where Stage `4c` binds and reviews it. *(Clarified 2026-12-26 by
+  `Process: #458`.)*
 
 - **#452.** **`lost` checks sentence survival at the mark's own cue and agreed `move` destinations
   without `git_ls_files` filtering, and Stage 7a/7b offers to append dropped history to Stage 1's
@@ -8330,3 +8331,21 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   addressed unit without line-number drift), and `path:line` citations (for non-reader files or
   multi-line code spans) check exact `verbatim` starting on the cited line with `desk/collator.py`'s
   `WITHIN = 3` fuzz window deleted.
+
+- **#458.** **Only `ownership-context` (`notes editor`) may `move` misclassified `f` prose; all
+  `f`-place `recast`s and turn rewrites are barred, retiring `--recast-prose`** (Roy, 2026-12-26,
+  settling the builder-check boundary on `Process: #451` vs `desk-turn-and-stage-contracts.md` T17):
+
+  *"1A - if the notes editor (ownership context) didn't move it it is frontmatter or backmatter and
+  should not be touched"*
+
+  **What it settles.** Clarifies `Process: #451`:
+  1. Only `ownership-context` (`notes editor`) is permitted to file a `move` touching an `f`
+     (`COVERS`) place; whatever `ownership-context` does not move out of `f0` or `f1` is genuine
+     frontmatter or backmatter and is left untouched.
+  2. `RecastRuling` and turn `Rewrite` are refused on all `f` places without exception (including
+     `move` endpoints, where `copy-chief` rules via `taken_in --side <mover>|original`), so
+     unreachable `commands/human.py --recast-prose`, `ChiefRecastSource`,
+     `corrections_in_rulings`, and `corrections_in_answers` are deleted (superseding
+     `desk-turn-and-stage-contracts.md` T17 while keeping `disposition --ruling recast --prose ""`
+     for `a`/`b`/`c` deletions).
