@@ -60,7 +60,7 @@ The commands write this JSON shape:
 | `instruction` | what you did to the comment, below |
 | `at` | `path:line` in the file you copied: the comment's first line, or for an `add` the line of code it belongs to |
 | `reason` | what you derived |
-| `sources` | `{ "cite": "file:line", "verbatim": "the text at it", "ran": "the command" }`, one per place you examined |
+| `sources` | `{ "cite": "path:line or path@cue", "verbatim": "the text at it", "ran": "the command" }`, one per place you examined |
 | `moved_to` | optional destination locator (`REL`, `REL:LINE`, or `path@cue`) on a relocation |
 
 | instruction | use it when |

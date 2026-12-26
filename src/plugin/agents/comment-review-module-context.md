@@ -95,13 +95,16 @@ module's job can cover several names.
 ## The rule stated in several modules
 
 The same rule explained across several modules usually means no function owns it, and each
-site that performs part of it re-explains the whole. Name the owner: the function that
-produces what the rule constrains. A width budget belongs to the function that composes the
-text, a unit to the function that returns the number, an ordering to the function that sorts.
-That makes the finding an `add` with a destination.
+site that performs part of it re-explains the whole. Name the owner: the declaration or
+function that produces what the rule constrains. A width budget belongs to the function that
+composes the text, a unit to the function that returns the number, an ordering to the function
+that sorts. Look up the owner's place with `addresses find`: `move` the fullest copy to that
+owner (including when the owner sits in another module outside your edit copy) and `drop`
+redundant copies in your edit copy, or file an `add` at the owner's place when the owner is
+in your edit copy and no site states the rule completely yet.
 
 A rule restated across modules is load-bearing: several authors each felt it had to be said.
-Each copy looks redundant alone, so the copy carrying the citations is the one to keep.
+Each copy looks redundant alone, so keep the one carrying the citations.
 
 ## What your `clean` asserts
 

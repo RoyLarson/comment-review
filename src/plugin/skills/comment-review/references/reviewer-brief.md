@@ -161,10 +161,10 @@ as they are, and sets the five fields that are yours:
 | field | what it carries |
 | --- | --- |
 | `instruction` | one of the seven; `null` until you rule |
-| `claim` | an object whose keys your instruction sets -- the table below. The key naming the existing sentence is checked against `raw_text` |
+| `claim` | an object whose keys your instruction sets -- the table below. The key naming the existing sentence is checked against the page's text at that address |
 | `reason` | what you derived from the sources, and why the claim is wrong -- one sentence |
-| `sources` | one `{ "cite": "file:line", "verbatim": "the text at it", "ran": "the command" }` per place you examined |
-| `change` | the paragraph as it reads with this one ruling applied, as raw text, with its indentation and comment markers as they sit on disk |
+| `sources` | one `{ "cite": "path@cue or path:line", "verbatim": "the text at it", "ran": "the command" }` per place you examined (`ran` optional) |
+| `change` | for `drop`, `correct` and `patch`, the paragraph as raw text with this one ruling applied (indentation and comment markers as on disk); for `add`, the text that arrives; for `move`, the snippet leaving the origin |
 
 ### Filing a ruling
 
@@ -181,13 +181,19 @@ One invocation per ruling:
 - **The claim's keys are flags by name**: `--false --true` for `correct`, `--from --to` for
   `patch` and `move`, `--drop` for `drop`, `--missing --anchor` for `add`, `--shape --attempted
   --settles` for `query`. `mark` names any flag the instruction lacks or does not take.
-- **`change` is built for you** for `correct`, `patch` and `drop`, by substituting the clause
-  you quote inside `raw_text`. Quote a clause that appears in the paragraph exactly once.
-- **`add` and `move` take `--change`**, the text that arrives, and `--raw-text`, the paragraph
-  as it will read with that text in, keeping every word already there. For an `add` at an empty
-  place the two are the same text, and `--raw-text` may be left off; a `move` always takes it.
-- **A source is `--cite path:line`**, repeatable. `--verbatim` and `--ran` bind to the `--cite`
-  before them. Without `--verbatim`, the cited line is read from the file for you.
+- **`change` is built for you** for `correct`, `patch` and `drop` by substituting or removing
+  the clause you quote inside `raw_text`; quote a clause that appears in the paragraph exactly
+  once. All three also accept an explicit `--change` override (for example, when a rewrite
+  adjusts surrounding words or wrapping beyond the quoted clause); `clean` and `query` take no
+  `--change`.
+- **`add` and `move` require `--change`**; `--raw-text` (the destination paragraph keeping every
+  word already there and every word of `--change`) is required on every `move` and on an `add`
+  at a place already holding prose, omitted or equal on an `add` at an empty place, and
+  forbidden on every other instruction.
+- **A source is `--cite path@cue` or `--cite path:line`**, repeatable. `--verbatim` and
+  `--ran` bind to the `--cite` before them. Without `--verbatim`, `mark` fills it from the
+  place's text or anchor (other than `'<module>'` or `'<eof>'`) for `path@cue`, or from that
+  exact non-blank 1-based line for `path:line`.
 - **A value that spans lines is a file**: write it under `SCRATCH DIR` with your file-write tool
   and pass `'@path'`, quoted so PowerShell does not read the `@`. A value opening with `@` is
   always read as a path, so a literal one goes in a file too, as does one holding a `'`.
@@ -207,14 +213,17 @@ requires a ruling; file its replacement before returning the copy.
 
 ### What makes a mark stand
 
-- **`claim` and `change` state the same edit twice**, and must agree:
-  the difference between `raw_text` and `change` is exactly the sentence your `claim` names.
+- **`claim` and `change` state the same edit twice**: for `correct`, `patch` and `drop`, they
+  state the edit against the page's base paragraph (for `add` and `move`, `--raw-text` holds
+  every word of the destination base plus every word of `--change`).
 - **One mark makes one edit.** Three edits to one paragraph are three marks, each showing the
   paragraph with its own edit alone. Each reads unfinished on its own, and the copy chief
   composes them.
-- **Each source carries a line, and its `verbatim` is checked**: the text must appear within
-  three lines of the cited line. Cite every site you opened -- a claim often needs the
-  definition and its callers.
+- **Every source `verbatim` is verified**: a `path@cue` cite must be spelled as printed, with
+  `verbatim` in its text or anchor (other than `'<module>'` or `'<eof>'`); a `path:line` cite
+  must start `verbatim` on that exact 1-based line (matching consecutive lines when
+  multi-line). Cite every site you opened -- a claim often needs the definition and its
+  callers.
 - **`ran` carries the command** whenever a grep, a test or a run settled that source.
 - **A source may cite any place in the library** -- every file in the project under review.
   Where two places disagree, mark the one that is wrong and cite the other as the evidence.
@@ -283,9 +292,11 @@ is a `patch` to the general rule.
 ### `add`
 
 An `add` cites the empty place the prose belongs in, and its finding is a constraint the code
-holds that no prose states. Ask `addresses find` for that place by the line of code it belongs to
--- an anchor is a line of code, `def f():` -- and file the mark at that address. Pass the
-anchor claim with `--anchor`, naming that line of code in backticks.
+holds that no prose states. Ask `addresses find --line` with the 1-based line number (or
+`'<module>'` / `'<eof>'`) and file the mark at the returned address. A seeded slot's `anchor`
+field is the line of code at that line (such as `def compute_rates(plan, period):`), whereas
+`add`'s `--anchor` flag (`claim.anchor`) takes the owning declaration's symbol identifier in
+backticks -- e.g. "`compute_rates`", or "`<module>`" for module-level prose.
 
 ### `move`
 
@@ -426,7 +437,7 @@ inspect and answer every slot solely with `diff_mark`:
      --role <your role> --address <address> [--to <destination>] --instruction <instruction> \
      [--side <other role>] [--change '@<SCRATCH DIR>/answer.txt'] \
      [--shape <shape> --attempted '<what you tried>' --settles '<what settles it>'] \
-     --reason '<why>' [--cite path:line [--ran '<command>']] [--repo "<PROOF ROOT>"] [--append]
+     --reason '<why>' [--cite <path@cue|path:line> [--ran '<command>']] [--repo "<PROOF ROOT>"] [--append]
    ```
 
    By default `diff_mark` writes or replaces your answer at that slot in the batch's slot order.
@@ -481,7 +492,7 @@ Check your copy from the repo root:
 ```
 
 It names every slot still `null`, every mark that will not read, every `claim` quoting a
-sentence outside its paragraph, and every cite whose line does not match. Fix the copy and run
+sentence outside its paragraph, and every cite that does not resolve or match. Fix the copy and run
 it again until it exits 0 or 5. Exit 2 from `check` or `mark` means an input will not read, and
 no mark corrects it: hand the copy back to the task agent with the lines printed, and mark
 nothing more.

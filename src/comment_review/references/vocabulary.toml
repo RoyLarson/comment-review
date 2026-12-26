@@ -34,7 +34,7 @@ annotation = "A type annotation in code -- `x: int` -- which is part of the line
 
 # --- what a reviewer emits ---------------------------------------------------
 instruction = "One of the seven rulings a reviewer may emit: clean, query, drop, correct, patch, add, move."
-mark = "One role's ruling on one paragraph, filed in its edit copy with `mark`: the INSTRUCTION with its payload, the reason, the sources, and the CHANGE -- the paragraph as it would read with the ruling applied. The slot arrives holding the ADDRESS, the ANCHOR and the paragraph's text; the role fills the rest."
+mark = "One role's ruling on one paragraph, filed in its edit copy with `mark`: the INSTRUCTION with its payload, the reason, the sources, and the CHANGE -- the updated paragraph on `drop`, `correct`, and `patch`; the arriving text on `add`; or the leaving snippet on `move`, with `raw_text` carrying the destination paragraph on `add` and `move`. The slot arrives holding the ADDRESS, the ANCHOR and the paragraph's text; the role fills the rest."
 clean = "Nothing to report FROM YOUR ROLE, on a paragraph your role READ. Not a pass, and not a claim the paragraph is correct. A paragraph outside what your role reads is `query`."
 query = "You could not settle the claim -- as against one you did not try to settle. Three shapes reach it, keyed on WHO resolves it: outside-my-role, unable-to-determine, human-review-necessary."
 drop = "The sentence should not exist at all."
