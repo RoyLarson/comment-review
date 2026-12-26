@@ -1,8 +1,8 @@
 # Unify comment delimiter scanning, prose wrap folding, and wrap-aware merging
 
 ```
-Status:   open
-Progress: 2 of 6 tasks closed
+Status:   closed
+Progress: 6 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -42,11 +42,15 @@ and mixed-EOL inputs in `differences.diff3` (`Process: #456`).
 - [x] T2 | One-pass fold_sections backs fragment_paragraphs, wrap_key, lost; passes.py deduplicated | d225816d | Consolidate
       structural wrap folding in reading/prose.py
         > 2026-12-25 Check: wrap_key plus lost share fold_sections plus quotes (P19)
-- [ ] T3 | Handle mixed line breaks plus final lines in differences.diff3
+- [x] T3 | differences.diff3 normalizes line breaks plus terminates final lines; _terminated deleted | cc108fb4 | Handle
+      mixed line breaks plus final lines in differences.diff3
         > 2026-12-25 Check: unterminated raw_text separates diff3 markers (P20)
-- [ ] T4 | Build CommentProjection for wrap-aware 3-way comment merging
+- [x] T4 | CommentProjection, rep_key, unify_wraps, compose_comment implemented; 552 focused pass | cc108fb4 | Build
+      CommentProjection for wrap-aware 3-way comment merging
         > 2026-12-25 Check: mixed word edit plus soft-wrap shift composes (P22, C1)
-- [ ] T5 | Thread run wrap_width across stage open, proofs, turn batches
+- [x] T5 | Validated wrap_width threaded across Jacket, stage CLI, EditCopy, MasterProof, Slot | cc108fb4 | Thread
+      run wrap_width across stage open, proofs, turn batches
         > 2026-12-25 Check: stage open --wrap-width 79 picks 79-col wrap donor (P21)
-- [ ] T6 | Wire unify_wraps plus compose_comment across all merge sites
+- [x] T6 | All merge sites wired to unify_wraps plus compose_comment; legacy helpers deleted | cc108fb4 | Wire
+      unify_wraps plus compose_comment across all merge sites
         > 2026-12-25 Check: composed_side, _from_sides, _one_answer share merge (P22)
