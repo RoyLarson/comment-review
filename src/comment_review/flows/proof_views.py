@@ -21,7 +21,11 @@ from comment_review.desk.evaluate.passes import proposing
 from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Docket
-from comment_review.flows.human import HumanQuery
+from comment_review.flows.human import (
+    CodeConcernPrompt,
+    HumanPrompt,
+    RoleQuestion,
+)
 from comment_review.flows.on_the_page import real_path
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
@@ -56,9 +60,17 @@ def _order_key(address: str, order: Mapping[str, int]) -> tuple[int, str]:
     return (cue_order_key(address.split(" -> ", 1)[0], order)[0], address)
 
 
-def _render_pending(query: HumanQuery) -> str:
-    """One pending human review entry for `<rel>.diff`."""
-    return _terminate(f"--- {query.at} (pending human review)\n{query.question}")
+def _render_pending(prompt: HumanPrompt) -> str:
+    """One pending human review or matter approval entry for `<rel>.diff`."""
+    if isinstance(prompt, RoleQuestion):
+        return _terminate(f"--- {prompt.at} (pending human review)\n{prompt.question}")
+    if isinstance(prompt, CodeConcernPrompt):
+        body = "\n".join(f"{claim.role}: {claim.question}" for claim in prompt.asked)
+        return _terminate(f"--- {prompt.at} (pending code concern)\n{body}")
+    return _terminate(
+        f"--- {prompt.at} (pending matter approval)\n"
+        f"{prompt.action} [{prompt.digest}]: {prompt.reason}"
+    )
 
 
 def _render_diff3(address: str, base: str, sides: dict[str, str], composed: str) -> str:

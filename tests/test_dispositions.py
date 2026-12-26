@@ -121,7 +121,11 @@ def test_a_disposition_is_read_by_name():
     got, why = read_disposition(
         "m.py@b1", {"address": "m.py@b1", "answer": "correct", "reason": "r"}
     )
-    assert got is None and "a role's answer" in why[0]
+    assert got is None and "a role's answer" in why[0] and "--ruling" in why[0]
+    got, why = read_disposition(
+        "m.py@b1", {"address": "m.py@b1", "answer": "bogus", "reason": "r"}
+    )
+    assert got is None and "--ruling" in why[0]
 
 
 def test_a_recast_with_no_side_takes_the_rows_own():

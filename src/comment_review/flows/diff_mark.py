@@ -22,14 +22,14 @@ from comment_review.desk.proof.mark import filled
 from comment_review.desk.proof.move import key_of
 from comment_review.flows.answers import (
     answers_of,
-    returned_slots_of,
+    load_turn_answer_shards,
     slot_admits_problem,
     slot_key,
 )
 from comment_review.flows.fill import quoted_sources
 from comment_review.flows.on_the_page import PageCache
 from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
-from comment_review.flows.proof_io import load_value, repo_root_of, save_json
+from comment_review.flows.proof_io import repo_root_of, save_json
 from comment_review.reading.addresser import is_matter
 
 #: Every known answer instruction name, sorted for argparse choices.
@@ -152,13 +152,12 @@ def _load_existing(
     """Load existing entries strictly; return `(entries, broken, unreadable)`."""
     if not answers_path.exists():
         return [], [], []
-    loaded, why = load_value(answers_path)
-    if why:
-        return None, [], why
-    existing, err = returned_slots_of(loaded, role)
-    if existing is None:
-        return None, [f"{answers_path}: {err}"], []
-    return existing, [], []
+    by_role, unreadable, broken = load_turn_answer_shards([(role, answers_path)])
+    if unreadable:
+        return None, [], unreadable
+    if broken:
+        return None, [one.message for one in broken], []
+    return by_role.get(role, []), [], []
 
 
 def _ordered_entries(entries: list, slots: list) -> list[dict]:

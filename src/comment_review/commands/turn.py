@@ -18,15 +18,15 @@ caller cannot replay a turn under a number the places already record.
 The exit codes and the report are `commands.report`'s, shared with `collate`, so
 a caller branching on a code branches once; the proof and each answers file are
 read through `flows.proof_io`, and the `--human` file through
-`commands.report.human_answers`, which words its own refusal.
+`commands.report.human_ledger`, which words its own refusal.
 
 Neither the binder nor the batch is read here. The places on the proof carry
 their own base text and say who each was put to, so what a role owes is read
 off the proof rather than off the batch that went out, and no page is opened.
 `--repo` is the checkout an answer's own citations resolve against, which is
 verified before the fold as a mark's is. `--human` is the
-human's answers file: a human question given as an answer rolls the turn
-back until the role replaces it, and the file's answer to it is printed
+human's TOML ledger: a human question given as an answer rolls the turn
+back until the role replaces it, and the ledger's answer to it is printed
 beside it.
 """
 
@@ -38,17 +38,16 @@ from comment_review.commands.report import (
     OK,
     code_for,
     counted,
-    human_answers,
+    human_ledger,
     print_report,
     refused,
     save_next_batch,
     write_chief_copy,
 )
-from comment_review.flows.answers import returned_slots_of, slot_key
+from comment_review.flows.answers import load_turn_answer_shards, parse_role_path_specs
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
-    load_value,
     repo_root_of,
     save_proof,
 )
@@ -105,44 +104,25 @@ def main() -> int:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question"
-        " (Process 198)",
+        help="the human's TOML ledger ([[question]], [[code_concern]],"
+        " [[matter_approval]])",
     )
     args = ap.parse_args()
 
     proof, why = load_proof(Path(args.proof))
     if proof is None:
         return refused(why)
-    answers: dict[str, list] = {}
-    seen_keys: dict[str, dict[str, str]] = {}
-    for spec in args.answers:
-        role, sep, path = spec.partition("=")
-        if not sep or not role or not path:
-            return refused([f"--answers wants ROLE=PATH, got {spec!r}"])
-        value, why = load_value(Path(path))
-        if why:
-            return refused(why)
-        entries, err = returned_slots_of(value, role)
-        if entries is None:
-            print(refusal_line(role, "(the batch)", f"{path}: {err}"))
-            return BROKEN
-        file_keys = {key for entry in entries if (key := slot_key(entry))}
-        prior = seen_keys.setdefault(role, {})
-        overlap = sorted(file_keys & prior.keys())
-        if overlap:
-            for key in overlap:
-                print(
-                    refusal_line(
-                        role,
-                        key,
-                        f"answered in both {prior[key]} and {path}",
-                    )
-                )
-            return BROKEN
-        for key in file_keys:
-            prior[key] = path
-        answers.setdefault(role, []).extend(entries)
-    human, why = human_answers(args.human)
+    shards, spec_why = parse_role_path_specs(args.answers, "--answers")
+    if spec_why:
+        return refused(spec_why)
+    answers, unreadable, broken = load_turn_answer_shards(shards)
+    if unreadable:
+        return refused(unreadable)
+    if broken:
+        for one in broken:
+            print(refusal_line(one.role, one.address, one.message))
+        return BROKEN
+    human, why = human_ledger(args.human)
     if why:
         return refused(why)
 

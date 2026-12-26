@@ -38,7 +38,7 @@ from comment_review.flows.bus import (
     handle,
     turn_of,
 )
-from comment_review.flows.human import HumanAnswer
+from comment_review.flows.human import HumanLedger, QuestionRecord
 from comment_review.flows.page_for import page_of
 from comment_review.flows.proof_io import load_proof, save_proof
 from comment_review.flows.revise import pull
@@ -2743,7 +2743,9 @@ class TestAHumanQuestionIsAskedBeforeTheFold:
     def test_an_answered_query_still_rolls_back_and_carries_the_answer(self, tmp_path):
         binder, root, copies = _with_a_human_query(tmp_path)
         asked = a_query("m.py@b1", Shape.HUMAN_REVIEW_NECESSARY)["reason"]
-        human = (HumanAnswer("block-context", "m.py@b1", asked, "Keep it."),)
+        human = HumanLedger(
+            questions=(QuestionRecord("block-context", "m.py@b1", asked, "Keep it."),)
+        )
         out, result = handle(CopiesReturned("4c", copies, binder, root, None, human))
         assert result is None
         (ask,) = [e for e in out if isinstance(e, events.AsksTheHuman)]
@@ -2757,7 +2759,9 @@ class TestAHumanQuestionIsAskedBeforeTheFold:
             for role in ("block-context", "module-context")
         }
         copies = [returned(wire) for wire in copies_over(binder, by_role)]
-        human = (HumanAnswer("block-context", "m.py@b1", "q", "Keep it."),)
+        human = HumanLedger(
+            questions=(QuestionRecord("block-context", "m.py@b1", "q", "Keep it."),)
+        )
         _out, result = handle(CopiesReturned("4c", copies, binder, root, None, human))
         assert result is not None
 

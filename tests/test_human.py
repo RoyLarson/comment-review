@@ -1,7 +1,4 @@
-"""Human questions: found before a fold, and the human's answers read back.
-
-`decision-log.md Process: #197` and `#198`.
-"""
+"""Three-table `HumanLedger`, typed prompts, matter approvals, and prompt sources."""
 
 import hashlib
 from pathlib import Path
@@ -15,7 +12,6 @@ from helpers import (
     a_query,
     a_real_binder_over,
     a_typed_answer,
-    a_typed_ruling,
     copies_over,
     returned,
 )
@@ -27,7 +23,6 @@ from comment_review.desk import report as events
 from comment_review.desk.collator import Problem
 from comment_review.desk.marks.table import INSTRUCTIONS, Row
 from comment_review.desk.proof.answer import Question
-from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.mark import Instruction, Shape, Touch
 from comment_review.flows import human as human_flow
 from comment_review.flows.bus import (
@@ -36,34 +31,50 @@ from comment_review.flows.bus import (
     handle,
 )
 from comment_review.flows.human import (
-    HumanAnswer,
-    HumanQuery,
-    answered,
-    corrections_in_answers,
-    corrections_in_rulings,
+    AnsweredAsk,
+    CodeConcernPrompt,
+    CodeConcernRecord,
+    ConcernClaim,
+    EditCopiesSource,
+    HumanLedger,
+    MatterApprovalPrompt,
+    MatterDecision,
+    QuestionRecord,
+    RoleQuestion,
+    RoundPrompts,
+    StandaloneProofSource,
+    TurnAnswersSource,
     corrections_to_matter,
-    queries_in_answers,
-    queries_in_copies,
-    read_answers,
+    format_human_ledger,
+    format_prompts,
+    is_affirmative,
+    match_prompt,
+    prompts_from_asks,
+    prompts_in_answers,
+    prompts_in_copies,
+    read_human_ledger,
+    resolve_round_prompts,
+    upsert_ledger,
 )
 from comment_review.flows.page_for import page_of
+from comment_review.flows.report import event_lines
 
 BASE = "# one\n# two\n# three"
 
 
-def _copies(tmp_path, by_role):
+def _copies(tmp_path: Path, by_role: dict):
     binder = a_real_binder_over(tmp_path / "repo", {"m.py@b1": BASE, "m.py@b2": BASE})
     return [returned(wire) for wire in copies_over(binder, by_role)]
 
 
 def _answer(
-    name,
-    shape="",
-    question=Question.COMPOSITION,
-    at="m.py@b1",
-    settles="the author",
-    change="",
-    reason="why",
+    name: str,
+    shape: str = "",
+    question: Question = Question.COMPOSITION,
+    at: str = "m.py@b1",
+    settles: str = "the author",
+    change: str = "",
+    reason: str = "why",
 ):
     claim = (
         {"shape": shape, "attempted": "read it", "settles": settles} if shape else {}
@@ -79,7 +90,39 @@ def _answer(
     )
 
 
-def test_a_human_review_query_in_a_copy_is_found_with_its_role_and_place(tmp_path):
+def _code_concern_query(
+    address: str, reason: str, settles: str = "code concern"
+) -> dict:
+    mark = a_query(address, Shape.HUMAN_REVIEW_NECESSARY)
+    mark["reason"] = reason
+    mark["claim"]["settles"] = settles
+    return mark
+
+
+def test_deleted_legacy_human_symbols_are_absent():
+    for name in (
+        "HumanQuery",
+        "HumanAnswer",
+        "FIELDS",
+        "_MATTER_PREFIX",
+        "_MATTER_CLAUSE",
+        "_is_matter_approval",
+        "_code_concern_answer",
+        "queries_in_copies_and_matter",
+        "queries_in_proof",
+        "corrections_in_answers",
+        "corrections_in_rulings",
+        "read_answers",
+        "format_answers",
+        "upsert_answer",
+        "match_query",
+        "recast_approval",
+        "ChiefRecastSource",
+    ):
+        assert not hasattr(human_flow, name), f"legacy symbol {name} still exists"
+
+
+def test_human_review_query_in_copy_becomes_role_question(tmp_path):
     copies = _copies(
         tmp_path,
         {
@@ -93,13 +136,14 @@ def test_a_human_review_query_in_a_copy_is_found_with_its_role_and_place(tmp_pat
             },
         },
     )
-    got = queries_in_copies(copies)
-    assert [(q.role, q.at) for q in got] == [("block-context", "m.py@b1")]
-    assert got[0].question  # the query's own reason
+    got = prompts_in_copies(copies)
+    assert len(got) == 1
+    assert isinstance(got[0], RoleQuestion)
+    assert (got[0].role, got[0].at) == ("block-context", "m.py@b1")
+    assert got[0].question
 
 
-def test_a_deferring_query_is_not_a_human_question(tmp_path):
-    """Review Focus 5."""
+def test_deferring_query_is_not_a_human_prompt(tmp_path):
     copies = _copies(
         tmp_path,
         {
@@ -109,10 +153,10 @@ def test_a_deferring_query_is_not_a_human_question(tmp_path):
             }
         },
     )
-    assert queries_in_copies(copies) == []
+    assert prompts_in_copies(copies) == []
 
 
-def test_a_human_review_answer_is_found_under_its_slot_key():
+def test_human_review_answer_is_found_under_its_slot_key():
     given = {
         "module-context": {
             "m.py@b1": _answer("clean"),
@@ -122,129 +166,338 @@ def test_a_human_review_answer_is_found_under_its_slot_key():
         },
         "block-context": {"m.py@b2": _answer("query", "outside-my-role", at="m.py@b2")},
     }
-    got = queries_in_answers(given)
-    assert got == [HumanQuery("module-context", "m.py@b1 -> m.py@b5", "why")]
-
-
-def test_an_answers_file_reads_one_section_per_query():
-    text = (
-        '[[answer]]\nrole = "block-context"\nat = "m.py@b1"\n'
-        'question = "Is this still true?"\nanswer = "Yes, keep it."\n'
-    )
-    got, problems = read_answers(text, "human.toml")
-    assert problems == []
-    assert got == [
-        HumanAnswer("block-context", "m.py@b1", "Is this still true?", "Yes, keep it.")
+    assert prompts_in_answers(given) == [
+        RoleQuestion("module-context", "m.py@b1 -> m.py@b5", "why")
     ]
 
 
-def test_a_malformed_answers_file_is_named():
-    """Review Focus 3."""
-    _got, why = read_answers("[[answer\n", "human.toml")
+def test_three_table_ledger_round_trips():
+    ledger = HumanLedger(
+        questions=(
+            QuestionRecord("block-context", "m.py@b1", "Is this true?", "Yes."),
+        ),
+        code_concerns=(
+            CodeConcernRecord(
+                "m.py@b1",
+                (
+                    ConcernClaim("block-context", "helper does two jobs"),
+                    ConcernClaim("function-context", "split helper"),
+                ),
+                "file a TODO",
+            ),
+        ),
+        matter_approvals=(
+            MatterDecision(
+                "ownership-context",
+                "m.py@b1",
+                "move -> m.py@f0",
+                "0123456789ab",
+                True,
+                "yes",
+            ),
+        ),
+    )
+    text, problems = format_human_ledger(ledger, "human.toml")
+    assert problems == [] and text is not None
+    assert "[[question]]" in text
+    assert "[[code_concern]]" in text
+    assert "[[matter_approval]]" in text
+    assert "[[answer]]" not in text
+    parsed, problems = read_human_ledger(text, "human.toml")
+    assert problems == []
+    assert parsed == ledger
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[[answer]]\nrole = "block-context"\nat = "m.py@b1"\n'
+        'question = "q"\nanswer = "a"\n',
+        '[[answers]]\nrole = "block-context"\n',
+    ],
+)
+def test_legacy_answer_tables_are_rejected(text):
+    ledger, why = read_human_ledger(text, "human.toml")
+    assert ledger == HumanLedger()
+    assert why and "legacy" in why[0]
+
+
+def test_malformed_three_table_ledger_is_refused():
+    _, why = read_human_ledger("[[question\n", "human.toml")
     assert why and why[0].startswith("human.toml: not TOML")
-    _got, why = read_answers('answer = "x"\n', "human.toml")
-    assert why == ["human.toml: `answer` must be an array of tables, [[answer]]"]
-    _got, why = read_answers(
-        '[[answer]]\nrole = "block-context"\nat = "m.py@b1"\nquestion = "q"\n',
+
+    _, why = read_human_ledger("", "human.toml")
+    assert why == [
+        "human.toml: holds no [[question]], [[code_concern]], or"
+        " [[matter_approval]] table"
+    ]
+
+    _, why = read_human_ledger('mystery = "x"\n', "human.toml")
+    assert why and "unknown top-level key 'mystery'" in why[0]
+
+    _, why = read_human_ledger('question = "x"\n', "human.toml")
+    assert why == ["human.toml: `question` must be an array of tables, [[question]]"]
+
+    _, why = read_human_ledger(
+        '[[question]]\nrole = "block-context"\nat = "m.py@b1"\nquestion = "q"\n',
         "human.toml",
     )
-    assert why == ["human.toml: answer 1 needs answer"]
+    assert why == ["human.toml: question 1 needs answer"]
+
+    _, why = read_human_ledger(
+        '[[code_concern]]\nat = "m.py@b1"\nanswer = "fix"\nasked = []\n',
+        "human.toml",
+    )
+    assert why and "non-empty" in why[0]
+
+    _, why = read_human_ledger(
+        '[[matter_approval]]\nrole = "ownership-context"\nat = "m.py@f0"\n'
+        'action = "move -> m.py@b1"\ndigest = "BAD"\napproved = true\n',
+        "human.toml",
+    )
+    assert why and "digest" in why[0]
+
+    _, why = read_human_ledger(
+        '[[matter_approval]]\nrole = "ownership-context"\nat = "m.py@f0"\n'
+        'action = "move -> m.py@b1"\ndigest = "0123456789ab"\napproved = "yes"\n',
+        "human.toml",
+    )
+    assert why and "approved" in why[0]
 
 
-@pytest.mark.parametrize("text", ["", '[[answers]]\nrole = "block-context"\n'])
-def test_a_file_with_no_answer_table_is_refused(text):
-    got, why = read_answers(text, "human.toml")
-    assert got == []
-    assert why == ["human.toml: holds no [[answer]] table"]
+def test_duplicate_question_and_duplicate_concern_claim_are_refused():
+    dup_q = (
+        '[[question]]\nrole = "block-context"\nat = "m.py@b1"\n'
+        'question = "q"\nanswer = "yes"\n\n'
+        '[[question]]\nrole = "block-context"\nat = "m.py@b1"\n'
+        'question = "q"\nanswer = "no"\n'
+    )
+    _, why = read_human_ledger(dup_q, "human.toml")
+    assert why and "already answers" in why[0]
+
+    dup_c = (
+        '[[code_concern]]\nat = "m.py@b1"\nanswer = "one"\n'
+        'asked = [{ role = "block-context", question = "q1" }]\n\n'
+        '[[code_concern]]\nat = "m.py@b1"\nanswer = "two"\n'
+        'asked = [{ role = "block-context", question = "q1" }]\n'
+    )
+    _, why = read_human_ledger(dup_c, "human.toml")
+    assert why and "already answered" in why[0]
 
 
-def test_each_query_is_paired_with_its_own_roles_answer():
-    """Review Focus 2: a section for a role that did not ask is not an error."""
-    queries = [
-        HumanQuery("block-context", "m.py@b1", "q1"),
-        HumanQuery("chief", "m.py@b2", "q2"),
+def test_role_question_text_resembling_matter_approval_stays_in_question_table():
+    tricky = RoleQuestion(
+        "block-context",
+        "m.py@b1",
+        "approve this move -> m.py@f0 [deadbeefcafe] to the file's matter: wording?",
+    )
+    ledger = upsert_ledger(HumanLedger(), tricky, "no")
+    assert ledger.matter_approvals == ()
+    assert ledger.code_concerns == ()
+    assert ledger.questions == (
+        QuestionRecord(tricky.role, tricky.at, tricky.question, "no"),
+    )
+    text, why = format_human_ledger(ledger, "human.toml")
+    assert why == [] and text is not None
+    assert "[[question]]" in text
+    assert "[[matter_approval]]" not in text
+
+
+def test_multi_role_code_concern_claim_binding_handles_withdrawal_and_new_role():
+    ledger = upsert_ledger(
+        HumanLedger(),
+        CodeConcernPrompt(
+            "m.py@b1",
+            (
+                ConcernClaim("block-context", "qA"),
+                ConcernClaim("function-context", "qB"),
+            ),
+        ),
+        "intentional",
+    )
+    assert ledger.code_concerns == (
+        CodeConcernRecord(
+            "m.py@b1",
+            (
+                ConcernClaim("block-context", "qA"),
+                ConcernClaim("function-context", "qB"),
+            ),
+            "intentional",
+        ),
+    )
+
+    # Role A withdraws; Role B's claim still matches the recorded entry.
+    solo_b = resolve_round_prompts(
+        TurnAnswersSource(
+            {
+                "function-context": {
+                    "m.py@b1": _answer(
+                        "query",
+                        "human-review-necessary",
+                        at="m.py@b1",
+                        settles="code concern",
+                        reason="qB",
+                    )
+                }
+            }
+        ),
+        ledger,
+    )
+    assert len(solo_b.asks) == 1
+    assert solo_b.asks[0].role == "function-context"
+    assert solo_b.asks[0].answer == "intentional"
+
+    # Role C files a brand-new code concern at the same place: stays pending.
+    with_c = resolve_round_prompts(
+        TurnAnswersSource(
+            {
+                "function-context": {
+                    "m.py@b1": _answer(
+                        "query",
+                        "human-review-necessary",
+                        at="m.py@b1",
+                        settles="code concern",
+                        reason="qB",
+                    )
+                },
+                "module-context": {
+                    "m.py@b1": _answer(
+                        "query",
+                        "human-review-necessary",
+                        at="m.py@b1",
+                        settles="code concern",
+                        reason="qC",
+                    )
+                },
+            }
+        ),
+        ledger,
+    )
+    assert [(a.role, a.answer) for a in with_c.asks] == [
+        ("function-context", "intentional"),
+        ("module-context", ""),
     ]
-    answers = [
-        HumanAnswer("block-context", "m.py@b1", "q1", "a1"),
-        HumanAnswer("module-context", "m.py@b1", "q1", "not this role's"),
-    ]
-    got = answered(queries, answers)
-    assert [(q.at, a.answer if a else None) for q, a in got] == [
-        ("m.py@b1", "a1"),
-        ("m.py@b2", None),
-    ]
 
 
-def test_an_answer_to_another_question_at_the_place_leaves_the_query_open():
-    """An answer settles the query whose role, place and question it names; one
-    recorded for an earlier question there answers nothing new."""
-    queries = [HumanQuery("block-context", "m.py@b1", "the new question")]
-    answers = [HumanAnswer("block-context", "m.py@b1", "the old question", "old")]
-    assert answered(queries, answers) == [(queries[0], None)]
-
-
-def test_answers_to_distinct_questions_at_one_place_each_find_their_query():
-    queries = [
-        HumanQuery("block-context", "m.py@b1", "q1"),
-        HumanQuery("block-context", "m.py@b1", "q2"),
-    ]
-    answers = [
-        HumanAnswer("block-context", "m.py@b1", "q2", "a2"),
-        HumanAnswer("block-context", "m.py@b1", "q1", "a1"),
-    ]
-    got = answered(queries, answers)
-    assert [(q.question, a.answer if a else None) for q, a in got] == [
-        ("q1", "a1"),
-        ("q2", "a2"),
-    ]
-
-
-def _section(question, answer):
-    return (
-        f'[[answer]]\nrole = "block-context"\nat = "m.py@b1"\n'
-        f'question = "{question}"\nanswer = "{answer}"\n'
+def test_role_filtered_code_concern_update_preserves_other_claim():
+    initial = upsert_ledger(
+        HumanLedger(),
+        CodeConcernPrompt(
+            "m.py@b1",
+            (
+                ConcernClaim("block-context", "qA"),
+                ConcernClaim("function-context", "qB"),
+            ),
+        ),
+        "shared",
+    )
+    prompt_a, err = match_prompt(
+        [
+            CodeConcernPrompt(
+                "m.py@b1",
+                (
+                    ConcernClaim("block-context", "qA"),
+                    ConcernClaim("function-context", "qB"),
+                ),
+            )
+        ],
+        at="m.py@b1",
+        role="block-context",
+    )
+    assert err == "" and isinstance(prompt_a, CodeConcernPrompt)
+    updated = upsert_ledger(initial, prompt_a, "block only")
+    text, why = format_human_ledger(updated, "human.toml")
+    assert why == [] and text is not None
+    parsed, why = read_human_ledger(text, "human.toml")
+    assert why == []
+    assert parsed.code_concerns == (
+        CodeConcernRecord(
+            "m.py@b1", (ConcernClaim("function-context", "qB"),), "shared"
+        ),
+        CodeConcernRecord(
+            "m.py@b1", (ConcernClaim("block-context", "qA"),), "block only"
+        ),
     )
 
 
-def test_two_answers_to_one_question_are_refused_by_name():
-    text = _section("q", "yes") + _section("q", "no") + _section("other", "x")
-    got, why = read_answers(text, "human.toml")
-    assert why == [
-        "human.toml: answer 2 answers block-context at m.py@b1 'q',"
-        " which answer 1 already answers"
-    ]
-    assert got == [
-        HumanAnswer("block-context", "m.py@b1", "q", "yes"),
-        HumanAnswer("block-context", "m.py@b1", "other", "x"),
-    ]
+def test_asks_matter_approval_event_omits_send_back_to_role():
+    event = events.AsksMatterApproval(
+        "ownership-context", "m.py@b1", "move -> m.py@f0", "0123456789ab", "licence"
+    )
+    lines = event_lines(event)
+    assert len(lines) == 1
+    assert "send it back to" not in lines[0]
+    assert "ownership-context" in lines[0]
+    assert "m.py@b1" in lines[0]
+    assert "0123456789ab" in lines[0]
+    assert report.code_for(events.rollback([event])) == report.ASKS_THE_HUMAN
 
 
-def test_a_move_into_the_matter_is_put_to_the_human_until_answered():
-    """`decision-log.md Process: #274`, `#289`."""
-    binder = a_binder_over({"m.py@b1": "# one", "m.py@b2": "# two"})
+def test_move_into_and_out_of_matter_use_digest_gated_decisions():
+    licence = "# Licensed under example terms."
+    note = "# Existing note."
+    binder = a_binder_over({"mod.py@f0": licence, "mod.py@b1": note})
+    moved_reads = f"{note}\n{licence}"
     wire = copies_over(
-        binder,
-        {
-            "ownership-context": {
-                "m.py@b1": a_move("m.py@b1", "m.py@f0"),
-                "m.py@b2": a_clean("m.py@b2"),
-            }
-        },
+        binder, {"ownership-context": {"mod.py@b1": a_clean("mod.py@b1")}}
     )[0]
+    wire["sheets"][0]["marks"].append(
+        a_move("mod.py@f0", "mod.py@b1", change=licence, reads=moved_reads)
+    )
     copies = [returned(wire)]
-    approvals, declined = corrections_to_matter(copies, ())
-    assert [q.at for q in approvals] == ["m.py@b1"]
+    approvals, declined = corrections_to_matter(copies, HumanLedger())
     assert declined == []
+    assert len(approvals) == 1
     (asked,) = approvals
-    assert "-> m.py@f0 [" in asked.question
-    other = HumanAnswer("ownership-context", "m.py@b1", "another question", "yes")
-    assert corrections_to_matter(copies, (other,)) == ([asked], [])
-    yes = HumanAnswer("ownership-context", "m.py@b1", asked.question, "yes")
-    assert corrections_to_matter(copies, (yes,)) == ([], [])
+    digest = hashlib.sha256(f"{licence}\0{moved_reads}".encode()).hexdigest()[:12]
+    assert isinstance(asked, MatterApprovalPrompt)
+    assert (asked.role, asked.at, asked.action, asked.digest) == (
+        "ownership-context",
+        "mod.py@f0",
+        "move -> mod.py@b1",
+        digest,
+    )
+
+    approved = HumanLedger(
+        matter_approvals=(
+            MatterDecision(
+                asked.role, asked.at, asked.action, asked.digest, True, "yes"
+            ),
+        )
+    )
+    assert corrections_to_matter(copies, approved) == ([], [])
+    resolved = resolve_round_prompts(EditCopiesSource(tuple(copies)), approved)
+    assert resolved.approvals == ()
+    assert len(resolved.settled_approvals) == 1
+    assert resolved.settled_approvals[0][0] == asked
+
+    wrong_digest = HumanLedger(
+        matter_approvals=(
+            MatterDecision(asked.role, asked.at, asked.action, "0" * 12, True, "yes"),
+        )
+    )
+    assert corrections_to_matter(copies, wrong_digest) == ([asked], [])
+
+    refused = HumanLedger(
+        matter_approvals=(
+            MatterDecision(
+                asked.role, asked.at, asked.action, asked.digest, False, "no"
+            ),
+        )
+    )
+    assert corrections_to_matter(copies, refused) == (
+        [],
+        [
+            Problem(
+                "ownership-context",
+                "mod.py@f0",
+                "the human declined this matter change ('no') -- withdraw it",
+            )
+        ],
+    )
 
 
 def test_corrections_to_matter_asks_row_places(monkeypatch):
-    """`T3`: `corrections_to_matter` asks `Row.places` where a mark writes."""
     assert "MoveMark" not in vars(human_flow)
     binder = a_binder_over({"m.py@b1": "# one"})
     wire = copies_over(
@@ -252,7 +505,7 @@ def test_corrections_to_matter_asks_row_places(monkeypatch):
         {"block-context": {"m.py@b1": a_correct_setting("m.py@b1", "one", "# two")}},
     )[0]
     copies = [returned(wire)]
-    assert corrections_to_matter(copies, ()) == ([], [])
+    assert corrections_to_matter(copies, HumanLedger()) == ([], [])
 
     original = INSTRUCTIONS[Instruction.CORRECT]
     monkeypatch.setitem(
@@ -274,17 +527,15 @@ def test_corrections_to_matter_asks_row_places(monkeypatch):
             ("m.py@f0", Touch.DESTINATION),
         ),
     )
-    approvals, declined = corrections_to_matter(copies, ())
+    approvals, declined = corrections_to_matter(copies, HumanLedger())
     assert declined == []
     assert len(approvals) == 1
-    assert "correct -> m.py@f0 [" in approvals[0].question
+    assert approvals[0].action == "correct -> m.py@f0"
 
 
 def test_changing_matter_move_text_under_same_reason_invalidates_approval():
-    """Editing a move snippet or destination text changes the approval question."""
     binder = a_binder_over({"m.py@b1": "# one"})
-
-    mv_base = [
+    base = [
         returned(
             copies_over(
                 binder,
@@ -301,11 +552,11 @@ def test_changing_matter_move_text_under_same_reason_invalidates_approval():
             )[0]
         )
     ]
-    ([qm], _) = corrections_to_matter(mv_base, ())
-    approved_mv = (HumanAnswer(qm.role, qm.at, qm.question, "yes"),)
-    assert corrections_to_matter(mv_base, approved_mv) == ([], [])
+    ([qm], _) = corrections_to_matter(base, HumanLedger())
+    approved = upsert_ledger(HumanLedger(), qm, "yes")
+    assert corrections_to_matter(base, approved) == ([], [])
 
-    mv_dest_changed = [
+    dest_changed = [
         returned(
             copies_over(
                 binder,
@@ -322,10 +573,10 @@ def test_changing_matter_move_text_under_same_reason_invalidates_approval():
             )[0]
         )
     ]
-    (pending_dest, _) = corrections_to_matter(mv_dest_changed, approved_mv)
-    assert len(pending_dest) == 1
+    pending, _ = corrections_to_matter(dest_changed, approved)
+    assert len(pending) == 1
 
-    mv_snip_changed = [
+    snip_changed = [
         returned(
             copies_over(
                 binder,
@@ -342,136 +593,58 @@ def test_changing_matter_move_text_under_same_reason_invalidates_approval():
             )[0]
         )
     ]
-    (pending_snip, _) = corrections_to_matter(mv_snip_changed, approved_mv)
+    pending_snip, _ = corrections_to_matter(snip_changed, approved)
     assert len(pending_snip) == 1
-
-
-def test_changing_turn_answer_or_recast_matter_text_invalidates_approval():
-    """`T4`: turn rewriting answers and chief recasts bind approval to text."""
-    given_v1 = {
-        "block-context": {
-            "m.py@f0": _answer(
-                "correct", at="m.py@f0", change="# Header v1", reason="stated"
-            )
-        }
-    }
-    ([qa1], declined) = corrections_in_answers(given_v1, ())
-    assert declined == []
-    approved_a1 = (HumanAnswer(qa1.role, qa1.at, qa1.question, "yes"),)
-    assert corrections_in_answers(given_v1, approved_a1) == ([], [])
-
-    given_v2 = {
-        "block-context": {
-            "m.py@f0": _answer(
-                "correct", at="m.py@f0", change="# Header v2", reason="stated"
-            )
-        }
-    }
-    (pending_a2, declined_a2) = corrections_in_answers(given_v2, approved_a1)
-    assert declined_a2 == []
-    assert len(pending_a2) == 1
-    assert pending_a2[0].question != qa1.question
-
-    r1 = [
-        a_typed_ruling(address="m.py@f0", name="recast", prose="# v1", reason="style")
-    ]
-    ([qr1], _) = corrections_in_rulings(r1, ())
-    approved_r1 = (HumanAnswer(CHIEF, "m.py@f0", qr1.question, "yes"),)
-    assert corrections_in_rulings(r1, approved_r1) == ([], [])
-
-    r2 = [
-        a_typed_ruling(address="m.py@f0", name="recast", prose="# v2", reason="style")
-    ]
-    (pending_r2, declined_r2) = corrections_in_rulings(r2, approved_r1)
-    assert declined_r2 == []
-    assert len(pending_r2) == 1
-    assert pending_r2[0].question != qr1.question
 
 
 @pytest.mark.parametrize(
     "word",
-    [
-        "yes",
-        "YES!",
-        "  y. ",
-        "approve",
-        "Approved!",
-        "accept",
-        "accepted.",
-        "OK!",
-    ],
+    ["yes", "YES!", "  y. ", "approve", "Approved!", "accept", "accepted.", "OK!"],
 )
-def test_affirmative_answers_approve_matter_changes(word):
-    """`T5`: affirmative answers clear the approval without reporting a refusal."""
-    ruling = [
-        a_typed_ruling(address="m.py@f0", name="recast", prose="# v1", reason="style")
-    ]
-    ([asked], _) = corrections_in_rulings(ruling, ())
-    ans = HumanAnswer(CHIEF, "m.py@f0", asked.question, word)
-    assert corrections_in_rulings(ruling, (ans,)) == ([], [])
+def test_affirmative_words(word):
+    assert is_affirmative(word) is True
 
 
 @pytest.mark.parametrize("reply", ["no", "No.", "refused", "decline", "yes, change it"])
-def test_non_affirmative_matter_answers_refuse_unwithdrawn_edits(reply):
-    """`T5`: declining a matter edit refuses it instead of approving or re-asking."""
-    binder = a_binder_over({"m.py@b1": "# one"})
-    wire = copies_over(
-        binder,
-        {"ownership-context": {"m.py@b1": a_move("m.py@b1", "m.py@f0")}},
+def test_non_affirmative_words(reply):
+    assert is_affirmative(reply) is False
+
+
+def test_turn_answers_source_does_not_resurface_proof_mark_stage_prompts(tmp_path):
+    root = tmp_path / "repo"
+    cited = "src/comment_review/desk/proof/mark.py"
+    (root / cited).parent.mkdir(parents=True)
+    (root / cited).write_bytes((Path(__file__).parents[1] / cited).read_bytes())
+    licence = "# Licensed under example terms."
+    (root / "m.py").write_text(f"{licence}\n\n# body\nv0 = 0\n", encoding="utf-8")
+    page = page_of(root / "m.py", rel="m.py")
+    assert isinstance(page, Page)
+    binder = bind([page], read_from={"root": str(root)})
+    move_wire = copies_over(
+        binder, {"ownership-context": {"m.py@b0": a_clean("m.py@b0")}}
     )[0]
-    copies = [returned(wire)]
-    ([q_mark], _) = corrections_to_matter(copies, ())
-    declined_mark = HumanAnswer(q_mark.role, q_mark.at, q_mark.question, reply)
-    assert corrections_to_matter(copies, (declined_mark,)) == (
-        [],
-        [
-            Problem(
-                "ownership-context",
-                "m.py@b1",
-                f"the human declined this matter change ({reply!r}) -- withdraw it",
-            )
-        ],
+    move_wire["sheets"][0]["marks"].append(
+        a_move("m.py@f0", "m.py@b0", change=licence, reads=f"# body\n{licence}\n")
     )
+    copies = [returned(move_wire)]
+    ([approval], _) = corrections_to_matter(copies, HumanLedger())
+    ledger = upsert_ledger(HumanLedger(), approval, "yes")
+    out, collated = handle(CopiesReturned("4a", copies, binder, root, None, ledger))
+    assert collated is not None, out
 
-    given = {
-        "block-context": {
-            "m.py@f0": _answer(
-                "correct", at="m.py@f0", change="# Header v1", reason="stated"
-            )
-        }
-    }
-    ([q_ans], _) = corrections_in_answers(given, ())
-    declined_ans = HumanAnswer(q_ans.role, q_ans.at, q_ans.question, reply)
-    assert corrections_in_answers(given, (declined_ans,)) == (
-        [],
-        [
-            Problem(
-                "block-context",
-                "m.py@f0",
-                f"the human declined this matter change ({reply!r}) -- withdraw it",
-            )
-        ],
-    )
+    standalone = resolve_round_prompts(StandaloneProofSource(collated.proof), ledger)
+    assert len(standalone.settled_approvals) == 1
 
-    rulings = [
-        a_typed_ruling(address="m.py@f0", name="recast", prose="# v1", reason="style")
-    ]
-    ([q_rul], _) = corrections_in_rulings(rulings, ())
-    declined_rul = HumanAnswer(q_rul.role, q_rul.at, q_rul.question, reply)
-    assert corrections_in_rulings(rulings, (declined_rul,)) == (
-        [],
-        [
-            Problem(
-                CHIEF,
-                "m.py@f0",
-                f"the human declined this matter change ({reply!r}) -- withdraw it",
-            )
-        ],
+    turn_only = resolve_round_prompts(
+        TurnAnswersSource({}, proof=collated.proof), ledger
     )
+    assert turn_only.prompts == ()
+    assert turn_only.approvals == ()
+    assert turn_only.settled_approvals == ()
+    assert turn_only.asks == ()
 
 
 def test_declined_matter_move_rolls_back_collate_with_broken(tmp_path):
-    """Declining an `ownership-context` `f` move rolls back collate with `BROKEN`."""
     cited = "src/comment_review/desk/proof/mark.py"
     root = tmp_path / "repo"
     (root / cited).parent.mkdir(parents=True)
@@ -490,8 +663,8 @@ def test_declined_matter_move_rolls_back_collate_with_broken(tmp_path):
         a_move("m.py@f0", "m.py@b0", change=licence, reads=f"{note}\n{licence}\n")
     )
     copies = [returned(wire)]
-    ([q_copy], _) = corrections_to_matter(copies, ())
-    no_copy = (HumanAnswer(q_copy.role, q_copy.at, q_copy.question, "no"),)
+    ([q_copy], _) = corrections_to_matter(copies, HumanLedger())
+    no_copy = upsert_ledger(HumanLedger(), q_copy, "no")
     out, res = handle(CopiesReturned("4a", copies, binder, root, None, no_copy))
     assert res is None
     assert report.code_for(out) == report.BROKEN
@@ -501,7 +674,7 @@ def test_declined_matter_move_rolls_back_collate_with_broken(tmp_path):
         for e in out
     )
 
-    yes_copy = (HumanAnswer(q_copy.role, q_copy.at, q_copy.question, "yes"),)
+    yes_copy = upsert_ledger(HumanLedger(), q_copy, "yes")
     out, collated = handle(CopiesReturned("4a", copies, binder, root, None, yes_copy))
     assert collated is not None, out
     recast_out, recast_res = handle(
@@ -521,263 +694,123 @@ def test_declined_matter_move_rolls_back_collate_with_broken(tmp_path):
     assert report.code_for(recast_out) == report.BROKEN
 
 
-def _code_concern_query(
-    address: str, reason: str, settles: str = "code concern"
-) -> dict:
-    mark = a_query(address, Shape.HUMAN_REVIEW_NECESSARY)
-    mark["reason"] = reason
-    mark["claim"]["settles"] = settles
-    return mark
-
-
-def test_code_concern_queries_are_detected_in_copies_and_answers(tmp_path):
-    """`T2`: `settles == 'code concern'` marks `HumanQuery.code_concern`."""
-    copies = _copies(
-        tmp_path,
-        {
-            "block-context": {
-                "m.py@b1": _code_concern_query(
-                    "m.py@b1", "split helper", " Code Concern "
-                ),
-                "m.py@b2": a_query("m.py@b2", Shape.HUMAN_REVIEW_NECESSARY),
-            }
-        },
+def test_match_prompt_disambiguates_by_kind():
+    q = RoleQuestion("block-context", "m.py@b1", "Is this third-party?")
+    c = CodeConcernPrompt(
+        "m.py@b1", (ConcernClaim("function-context", "split helper"),)
     )
-    q1, q2 = queries_in_copies(copies)
-    assert q1.code_concern is True
-    assert q2.code_concern is False
+    m = MatterApprovalPrompt(
+        "ownership-context", "m.py@b1", "move -> m.py@f0", "0123456789ab", "licence"
+    )
+    chosen, err = match_prompt([q, c, m], at="m.py@b1")
+    assert chosen is None and "pass --kind" in err
+    assert match_prompt([q, c, m], at="m.py@b1", kind="question") == (q, "")
+    assert match_prompt([q, c, m], at="m.py@b1", kind="code_concern") == (c, "")
+    assert match_prompt([q, c, m], at="m.py@b1", kind="matter_approval") == (m, "")
 
-    given = {
-        "function-context": {
-            "m.py@b1": _answer(
-                "query",
-                "human-review-necessary",
-                at="m.py@b1",
-                settles="code concern",
+
+def test_format_prompts_distinguishes_declined_and_pending_sibling_matter_approvals():
+    declined_prompt = MatterApprovalPrompt(
+        "ownership-context", "m.py@f0", "move -> m.py@b1", "0123456789ab", "first"
+    )
+    pending_prompt = MatterApprovalPrompt(
+        "ownership-context", "m.py@f0", "move -> m.py@b2", "fedcba987654", "second"
+    )
+    declined_decision = MatterDecision(
+        declined_prompt.role,
+        declined_prompt.at,
+        declined_prompt.action,
+        declined_prompt.digest,
+        False,
+        "no",
+    )
+    resolved = RoundPrompts(
+        prompts=(declined_prompt, pending_prompt),
+        asks=(),
+        approvals=(pending_prompt,),
+        settled_approvals=(),
+        declined=(
+            Problem(
+                declined_prompt.role,
+                declined_prompt.at,
+                "the human declined this matter change ('no') -- withdraw it",
             ),
-            "m.py@b2": _answer(
-                "query",
-                "human-review-necessary",
-                at="m.py@b2",
-                settles="the author",
-            ),
-        }
-    }
-    qa1, qa2 = queries_in_answers(given)
-    assert qa1.code_concern is True
-    assert qa2.code_concern is False
-
-
-def test_one_answer_at_a_place_settles_every_roles_code_concern_there(tmp_path):
-    """`T2`: multiple roles filing a code concern at one place share one answer."""
-    copies = _copies(
-        tmp_path,
-        {
-            "block-context": {
-                "m.py@b1": _code_concern_query("m.py@b1", "helper does two jobs"),
-                "m.py@b2": a_clean("m.py@b2"),
-            },
-            "function-context": {
-                "m.py@b1": _code_concern_query("m.py@b1", "split this function"),
-                "m.py@b2": a_clean("m.py@b2"),
-            },
-            "module-context": {
-                "m.py@b1": _code_concern_query("m.py@b1", "module holds two subjects"),
-                "m.py@b2": _code_concern_query("m.py@b2", "unanswered concern"),
-            },
-        },
+        ),
+        declined_approvals=((declined_prompt, declined_decision),),
     )
-    queries = queries_in_copies(copies)
-    assert len(queries) == 4
-
-    # Answered once under `copy-chief` with composed question:
-    chief_answer = [
-        HumanAnswer("copy-chief", "m.py@b1", "composed code concern", "add a TODO")
-    ]
-    paired = answered(queries, chief_answer)
-    assert [(q.role, q.at, a.answer if a else None) for q, a in paired] == [
-        ("block-context", "m.py@b1", "add a TODO"),
-        ("function-context", "m.py@b1", "add a TODO"),
-        ("module-context", "m.py@b1", "add a TODO"),
-        ("module-context", "m.py@b2", None),
-    ]
-
-    # Answered once under one of the roles' questions:
-    role_answer = [
-        HumanAnswer(
-            "function-context", "m.py@b1", "split this function", "not a concern"
-        )
-    ]
-    paired_by_role = answered(queries, role_answer)
-    assert [(q.role, q.at, a.answer if a else None) for q, a in paired_by_role] == [
-        ("block-context", "m.py@b1", "not a concern"),
-        ("function-context", "m.py@b1", "not a concern"),
-        ("module-context", "m.py@b1", "not a concern"),
-        ("module-context", "m.py@b2", None),
-    ]
+    sections = format_prompts(resolved).split("\n\n")
+    assert len(sections) == 2
+    assert "action: move -> m.py@b1" in sections[0]
+    assert "status: declined" in sections[0]
+    assert "note: no" in sections[0]
+    assert "action: move -> m.py@b2" in sections[1]
+    assert "status: pending" in sections[1]
+    assert "note:" not in sections[1]
 
 
-def test_code_concern_matching_skips_matter_approvals_and_live_regular_queries():
-    """`T2`: neither a matter approval nor a live regular query's answer at the
-    same place falsely answers an unanswered code concern."""
-    concern_at_f0 = HumanQuery(
-        "module-context", "m.py@f0", "header embeds runtime config", code_concern=True
+def test_match_prompt_prefers_exact_question_over_substring_across_prompts():
+    q_exact = RoleQuestion("block-context", "m.py@b1", "check wording")
+    q_longer = RoleQuestion("function-context", "m.py@b1", "check wording again")
+    assert match_prompt(
+        [q_exact, q_longer], at="m.py@b1", question="check wording"
+    ) == (
+        q_exact,
+        "",
     )
-    matter_yes = HumanAnswer(
+    assert match_prompt([q_exact, q_longer], at="m.py@b1", question="again") == (
+        q_longer,
+        "",
+    )
+
+    m_exact = MatterApprovalPrompt(
         "ownership-context",
         "m.py@f0",
-        "approve this add [0123456789ab] to the file's matter: licence",
-        "yes",
+        "move -> m.py@b1",
+        "0123456789ab",
+        "check wording",
     )
-    assert answered([concern_at_f0], [matter_yes]) == [(concern_at_f0, None)]
-
-    regular_q = HumanQuery(
-        "block-context", "m.py@b1", "Is this third-party?", code_concern=False
-    )
-    concern_q = HumanQuery(
-        "function-context", "m.py@b1", "split helper", code_concern=True
-    )
-    regular_a = HumanAnswer(
-        "block-context", "m.py@b1", "Is this third-party?", "Yes, vendored"
-    )
-    assert answered([regular_q, concern_q], [regular_a]) == [
-        (regular_q, regular_a),
-        (concern_q, None),
-    ]
-
-
-def test_code_concern_matching_prefers_copy_chief_over_unmatched_role_answer():
-    """A `copy-chief` composed answer at `at` wins over a historical unmatched
-    role answer appended after it at the same place."""
-    concern = HumanQuery(
-        "function-context", "m.py@b1", "split this function", code_concern=True
-    )
-    chief = HumanAnswer("copy-chief", "m.py@b1", "composed concern", "add a TODO")
-    stale = HumanAnswer(
-        "ownership-context", "m.py@b1", "Is this third-party?", "Yes, vendored"
-    )
-    assert answered([concern], [chief, stale]) == [(concern, chief)]
-
-
-def test_historical_resolved_ordinary_answer_does_not_answer_new_code_concern():
-    """An earlier round's resolved ordinary-query answer at `at` (no longer in
-    `queries`) leaves a new unanswered code concern at `at` open (`None`)."""
-    concern = HumanQuery(
-        "function-context", "m.py@b1", "split this function", code_concern=True
-    )
-    stale = HumanAnswer(
-        "ownership-context", "m.py@b1", "Is this third-party?", "Yes, vendored"
-    )
-    assert answered([concern], [stale]) == [(concern, None)]
-
-
-def test_a_move_out_of_matter_asks_human_with_digest_and_checks_answer():
-    licence = "# Licensed under example terms."
-    note = "# Existing note."
-    binder = a_binder_over({"mod.py@f0": licence, "mod.py@b1": note})
-    moved_reads = f"{note}\n{licence}"
-    mark_entry = a_move("mod.py@f0", "mod.py@b1", change=licence, reads=moved_reads)
-    wire = copies_over(
-        binder,
-        {
-            "ownership-context": {
-                "mod.py@b1": a_clean("mod.py@b1"),
-            }
-        },
-    )[0]
-    wire["sheets"][0]["marks"].append(mark_entry)
-    copies = [returned(wire)]
-    approvals, declined = corrections_to_matter(copies, ())
-    assert declined == []
-    assert len(approvals) == 1
-    (asked,) = approvals
-    assert asked.at == "mod.py@f0"
-    digest = hashlib.sha256(f"{licence}\0{moved_reads}".encode()).hexdigest()[:12]
-    assert f"approve this move -> mod.py@b1 [{digest}] to the file's matter:" in (
-        asked.question
-    )
-
-    yes = HumanAnswer("ownership-context", asked.at, asked.question, "yes")
-    assert corrections_to_matter(copies, (yes,)) == ([], [])
-
-    wrong_digest = HumanAnswer(
+    m_longer = MatterApprovalPrompt(
         "ownership-context",
-        asked.at,
-        asked.question.replace(digest, "0" * 12),
-        "yes",
+        "m.py@f0",
+        "move -> m.py@b2",
+        "fedcba987654",
+        "check wording again",
     )
-    assert corrections_to_matter(copies, (wrong_digest,)) == ([asked], [])
-
-    declined_ans = HumanAnswer("ownership-context", asked.at, asked.question, "no")
-    assert corrections_to_matter(copies, (declined_ans,)) == (
-        [],
-        [
-            Problem(
-                "ownership-context",
-                "mod.py@f0",
-                "the human declined this matter change ('no') -- withdraw it",
-            )
-        ],
+    assert match_prompt(
+        [m_exact, m_longer], at="m.py@f0", question="check wording"
+    ) == (
+        m_exact,
+        "",
     )
 
+    c_pair = CodeConcernPrompt(
+        "m.py@b1",
+        (
+            ConcernClaim("block-context", "check wording"),
+            ConcernClaim("function-context", "check wording again"),
+        ),
+    )
+    assert match_prompt([c_pair], at="m.py@b1", question="check wording") == (
+        CodeConcernPrompt("m.py@b1", (ConcernClaim("block-context", "check wording"),)),
+        "",
+    )
 
-def test_turn_query_answer_code_concern_matches_by_place_across_roles():
-    given = {
-        "block-context": {
-            "m.py@b1": _answer(
-                "query",
-                "human-review-necessary",
-                at="m.py@b1",
-                settles="code concern",
-                reason="helper has two jobs",
-            ),
-        },
-        "function-context": {
-            "m.py@b1": _answer(
-                "query",
-                "human-review-necessary",
-                at="m.py@b1",
-                settles="Code Concern",
-                reason="split this function",
-            ),
-        },
-        "module-context": {
-            "m.py@b2": _answer(
-                "query",
-                "human-review-necessary",
-                at="m.py@b2",
-                settles="code concern",
-                reason="unanswered concern",
-            ),
-        },
-    }
-    queries = queries_in_answers(given)
-    assert [q.code_concern for q in queries] == [True, True, True]
 
-    role_answer = [
-        HumanAnswer(
-            "function-context", "m.py@b1", "split this function", "leave as one"
-        )
-    ]
-    role_paired = [
-        (q.role, q.at, a.answer if a else None)
-        for q, a in answered(queries, role_answer)
-    ]
-    assert role_paired == [
-        ("block-context", "m.py@b1", "leave as one"),
-        ("function-context", "m.py@b1", "leave as one"),
-        ("module-context", "m.py@b2", None),
-    ]
-
-    chief_answer = [
-        HumanAnswer("copy-chief", "m.py@b1", "composed code concern", "file TODO")
-    ]
-    chief_paired = [
-        (q.role, q.at, a.answer if a else None)
-        for q, a in answered(queries, chief_answer)
-    ]
-    assert chief_paired == [
-        ("block-context", "m.py@b1", "file TODO"),
-        ("function-context", "m.py@b1", "file TODO"),
-        ("module-context", "m.py@b2", None),
+def test_prompts_from_asks_groups_unanswered_concerns_and_skips_answered():
+    asks = (
+        AnsweredAsk("block-context", "m.py@b1", "answered q", "yes", False),
+        AnsweredAsk("block-context", "m.py@b1", "open q", "", False),
+        AnsweredAsk("block-context", "m.py@b2", "c1", "", True),
+        AnsweredAsk("function-context", "m.py@b2", "c2", "", True),
+        AnsweredAsk("module-context", "m.py@b2", "c3", "noted", True),
+    )
+    assert prompts_from_asks(asks) == [
+        RoleQuestion("block-context", "m.py@b1", "open q"),
+        CodeConcernPrompt(
+            "m.py@b2",
+            (
+                ConcernClaim("block-context", "c1"),
+                ConcernClaim("function-context", "c2"),
+            ),
+        ),
     ]

@@ -51,7 +51,6 @@ from comment_review.desk.evaluate.move import moves_in
 from comment_review.desk.proof.answer import Answer, Question
 from comment_review.desk.proof.disposition import (
     CHIEF,
-    Disposition,
     read_disposition,
 )
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -65,12 +64,12 @@ from comment_review.desk.work.fold import Fold, asked, put_to
 from comment_review.differences import DEFAULT_WRAP_WIDTH, diff3
 from comment_review.flows.answers import Slot, answers_of
 from comment_review.flows.human import (
-    HumanAnswer,
-    HumanQuery,
-    answered,
-    corrections_in_answers,
-    corrections_in_rulings,
-    queries_in_answers,
+    EMPTY_LEDGER,
+    AnsweredAsk,
+    HumanLedger,
+    MatterApprovalPrompt,
+    TurnAnswersSource,
+    resolve_round_prompts,
 )
 from comment_review.flows.on_the_page import PageCache
 from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
@@ -106,7 +105,7 @@ class CopiesReturned(NamedTuple):
     binder: Binder
     root: Path
     topology: Stage | None = None
-    human: tuple[HumanAnswer, ...] = ()
+    human: HumanLedger = EMPTY_LEDGER
     binders: tuple[Binder, ...] | None = None
     dispatched: tuple[str, ...] = ()
     returned: tuple[str, ...] = ()
@@ -129,14 +128,14 @@ class AnswersReturned(NamedTuple):
             cited file is not a page read: the places are still decided from
             the record alone, and what an answer cites as its evidence is
             held to the check a mark's citation is held to.
-        human: the human's answers file, read -- each answer rides on the
+        human: the human's TOML ledger, read -- each answer rides on the
             `AsksTheHuman` for the query it answers.
     """
 
     proof: MasterProof
     answers: Mapping[str, object]
     root: Path
-    human: tuple[HumanAnswer, ...] = ()
+    human: HumanLedger = EMPTY_LEDGER
 
 
 class DispositionsWritten(NamedTuple):
@@ -149,13 +148,13 @@ class DispositionsWritten(NamedTuple):
             chief wrote them. A place left unruled is refused by name, and a
             ruling at a place nothing carries forward is refused too, except a
             `recast` of a place the roles decided.
-        human: the human's answers file, read -- a `recast` of an `f` place
-            waits on the human's approval as a mark there does.
+        human: the human's TOML ledger, read -- carried for callers passing
+            the stage ledger consistently across handlers.
     """
 
     proof: MasterProof
     dispositions: list
-    human: tuple[HumanAnswer, ...] = ()
+    human: HumanLedger = EMPTY_LEDGER
     root: Path | None = None
 
 
@@ -216,10 +215,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
     )
     if admission.unadmitted:
         return _rolled_back(admission.problems, [], unreadable=admission.unadmitted)
-    asks = [
-        events.AsksTheHuman(q.role, q.at, q.question, a.answer if a else "")
-        for q, a in [*admission.asks, *((one, None) for one in admission.approvals)]
-    ]
+    asks = _ask_events(admission.asks, admission.approvals)
     if admission.problems or asks or admission.fold is None:
         return _rolled_back(admission.problems, asks)
     imprints = admission.imprints
@@ -395,10 +391,9 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
         )
         problems += why
         given[role] = answers
-    asks = _asks(queries_in_answers(given), message.human)
-    approvals, declined = corrections_in_answers(given, message.human)
-    problems += declined
-    asks += _asks(approvals, ())
+    resolved = resolve_round_prompts(TurnAnswersSource(given), message.human)
+    asks = _ask_events(resolved.asks, resolved.approvals)
+    problems += resolved.declined
     if problems or asks:
         return _rolled_back(problems, asks)
     for role, answers in given.items():
@@ -461,7 +456,6 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     problems: list[Problem] = []
     # A place's address and a move's key never coincide, so one set holds both.
     ruled: set[str] = set()
-    applied: list[Disposition] = []
     cache: Cache = {}
     pages: PageCache = {}
     root_text = message.proof.read_from.get("root")
@@ -577,7 +571,6 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                 )
                 continue
         place.disposition = disposition
-        applied.append(disposition)
     if not message.dispositions:
         for key in sorted(moves):
             move = moves[key]
@@ -601,11 +594,8 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                         f"{', '.join(put_to(asked(place)))}",
                     )
                 )
-    approvals, declined = corrections_in_rulings(applied, message.human)
-    problems += declined
-    asks = _asks(approvals, ())
-    if problems or asks:
-        return _rolled_back(problems, asks)
+    if problems:
+        return _rolled_back(problems)
     turn = turn_of(message.proof)
     fold = Fold(
         places,
@@ -625,9 +615,23 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     return out, result
 
 
+def _ask_events(
+    asks: Sequence[AnsweredAsk],
+    approvals: Sequence[MatterApprovalPrompt] = (),
+) -> list[events.AsksTheHuman | events.AsksMatterApproval]:
+    """Build fold events for role-level human asks and pending matter approvals."""
+    return [
+        *(events.AsksTheHuman(a.role, a.at, a.question, a.answer) for a in asks),
+        *(
+            events.AsksMatterApproval(p.role, p.at, p.action, p.digest, p.reason)
+            for p in approvals
+        ),
+    ]
+
+
 def _rolled_back(
     problems: list[Problem],
-    asks: Sequence[events.AsksTheHuman] = (),
+    asks: Sequence[events.AsksTheHuman | events.AsksMatterApproval] = (),
     *,
     unreadable: Sequence[Problem] = (),
 ) -> tuple[list, None]:
@@ -644,16 +648,6 @@ def _rolled_back(
         *(events.Refused(one.role, one.address, (one.message,)) for one in problems),
     ]
     return events.rollback([*refusals, *asks]), None
-
-
-def _asks(
-    queries: list[HumanQuery], human: tuple[HumanAnswer, ...]
-) -> list[events.AsksTheHuman]:
-    """One `AsksTheHuman` per human question, with the human's answer where given."""
-    return [
-        events.AsksTheHuman(q.role, q.at, q.question, a.answer if a else "")
-        for q, a in answered(queries, list(human))
-    ]
 
 
 def _commit(proof: MasterProof, fold: Fold) -> tuple[list, Result | None]:

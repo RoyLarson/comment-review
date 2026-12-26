@@ -5,7 +5,7 @@
     decode_copy(path, raw) -> (EditCopy | None, problems)
     load_proof(path)    -> (MasterProof | None, problems)
     load_topology(path) -> (list[Stage] | None, problems)
-    load_answers(path)  -> (tuple[HumanAnswer, ...], problems)
+    load_human_ledger(path) -> (HumanLedger, problems)
     decode_proof(path, raw) -> (MasterProof | None, problems)
     load_batch(path)    -> (role -> slots, problems)
     load_value(path)    -> (any JSON value, problems)      a role's answers, the rulings
@@ -35,7 +35,7 @@ from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import read as read_topology
-from comment_review.flows.human import HumanAnswer, read_answers
+from comment_review.flows.human import HumanLedger, read_human_ledger
 from comment_review.machine.json_object import object_of
 from comment_review.machine.repo import write_raw
 
@@ -163,17 +163,17 @@ def load_topology(path: Path) -> tuple[list[Stage] | None, list[str]]:
     return stages, []
 
 
-def load_answers(path: Path) -> tuple[tuple[HumanAnswer, ...], list[str]]:
-    """The human's TOML answers file off disk, or every reason it will not read."""
+def load_human_ledger(path: Path) -> tuple[HumanLedger, list[str]]:
+    """The three-table TOML `human.toml` ledger off disk, or read problems."""
     text, err = _read_utf8(path)
     if text is None:
         if isinstance(err, OSError) and err.filename:
-            return (), [str(err)]
-        return (), [f"cannot read {path}: {err}"]
-    answers, problems = read_answers(text, str(path))
+            return HumanLedger(), [str(err)]
+        return HumanLedger(), [f"cannot read {path}: {err}"]
+    ledger, problems = read_human_ledger(text, str(path))
     if problems:
-        return (), problems
-    return tuple(answers), []
+        return HumanLedger(), problems
+    return ledger, []
 
 
 def repo_root_of(repo: str | None, read_froms: Iterable[object] = ()) -> Path | None:

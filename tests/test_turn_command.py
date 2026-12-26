@@ -586,6 +586,138 @@ class TestAHumanQuestion:
         assert f"{human}: not TOML" in out
         assert not (tmp_path / "proof1.json").exists()
 
+    def test_shards_skip_null_template_slots_during_overlap_check(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from comment_review.commands import check as check_command
+        from comment_review.flows.answers import load_turn_answer_shards
+
+        marks = {
+            "block-context": {
+                **patched("m.py@b1")["block-context"],
+                **patched("m.py@b2")["block-context"],
+            },
+            "function-context": {
+                **patched("m.py@b1")["function-context"],
+                **patched("m.py@b2")["function-context"],
+            },
+        }
+        code = deal(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            marks,
+            {"m.py@b1": TYPOS, "m.py@b2": TYPOS},
+        )
+        assert code == report.REREADS
+        batch = json.loads((tmp_path / "batch1.json").read_text(encoding="utf-8"))
+        block_slots = batch["block-context"]
+        func_slots = batch["function-context"]
+        assert len(block_slots) == 2
+
+        s1 = tmp_path / "block_s1.json"
+        s2 = tmp_path / "block_s2.json"
+        first_line = (
+            (tmp_path / "repo" / "m.py").read_text(encoding="utf-8").splitlines()[1]
+        )
+        clean_fields = {
+            "instruction": "clean",
+            "reason": "composed text reads accurately",
+            "sources": [{"cite": "m.py:2", "verbatim": first_line}],
+        }
+        s1.write_text(
+            json.dumps(
+                {
+                    "block-context": [
+                        {**block_slots[0], **clean_fields},
+                        block_slots[1],
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        s2.write_text(
+            json.dumps(
+                {
+                    "block-context": [
+                        block_slots[0],
+                        {**block_slots[1], **clean_fields},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        by_role, unreadable, broken = load_turn_answer_shards(
+            [("block-context", s1), ("block-context", s2)]
+        )
+        assert unreadable == [] and broken == []
+        assert len(by_role["block-context"]) == 4
+
+        # `check --answers` skips untouched sibling-shard template slots.
+        shard1_batch = tmp_path / "batch1_shard1.json"
+        shard1_batch.write_text(
+            json.dumps({"block-context": [block_slots[0]]}), encoding="utf-8"
+        )
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            check_command,
+            "--answers",
+            str(s1),
+            "--sent",
+            str(shard1_batch),
+            "--role",
+            "block-context",
+        )
+        assert code == report.OK, out
+
+        # A filled or data-bearing unsent slot is still refused.
+        bad_s1 = tmp_path / "block_s1_bad.json"
+        bad_s1.write_text(
+            json.dumps(
+                {
+                    "block-context": [
+                        {**block_slots[0], **clean_fields},
+                        {**block_slots[1], "reason": "stray note"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            check_command,
+            "--answers",
+            str(bad_s1),
+            "--sent",
+            str(shard1_batch),
+            "--role",
+            "block-context",
+        )
+        assert code == report.BROKEN, out
+        assert "never sent to this role" in out
+
+        # `turn` merges both template-cloned shards and closes the turn.
+        func_path = tmp_path / "func.json"
+        func_path.write_text(
+            json.dumps(
+                {"function-context": [{**slot, **clean_fields} for slot in func_slots]}
+            ),
+            encoding="utf-8",
+        )
+        code, out = turn(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            1,
+            f"block-context={s1}",
+            f"block-context={s2}",
+            f"function-context={func_path}",
+        )
+        assert code == report.OK, out
+        assert (tmp_path / "proof1.json").exists()
+
 
 class TestTheGateSeesIt:
     def test_turn_is_in_COMMANDS(self):

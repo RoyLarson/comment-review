@@ -23,10 +23,10 @@ from comment_review.binder.binder import Binder
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.flows.proof_io import (
     format_json,
-    load_answers,
     load_batch,
     load_binder,
     load_copy,
+    load_human_ledger,
     load_proof,
     load_topology,
     load_value,
@@ -299,26 +299,37 @@ class TestTheOtherArtifacts:
         assert stages is None
         assert len(why) == 1 and why[0].startswith("reads  ")
 
-    def test_load_answers_handles_read_errors_and_names_missing_once(self, tmp_path):
-        valid = tmp_path / "answers.toml"
+    def test_load_human_ledger_handles_read_errors_and_rejects_legacy_answer(
+        self, tmp_path
+    ):
+        valid = tmp_path / "human.toml"
         save_text(
             valid,
+            '[[question]]\nrole = "block-context"\nat = "m.py@b1"\n'
+            'question = "q"\nanswer = "a"\n',
+        )
+        ledger, why = load_human_ledger(valid)
+        assert why == []
+        assert len(ledger.questions) == 1 and ledger.questions[0].answer == "a"
+
+        legacy = tmp_path / "legacy.toml"
+        save_text(
+            legacy,
             '[[answer]]\nrole = "block-context"\nat = "m.py@b1"\n'
             'question = "q"\nanswer = "a"\n',
         )
-        answers, why = load_answers(valid)
-        assert why == []
-        assert len(answers) == 1 and answers[0].answer == "a"
+        ledger, why = load_human_ledger(legacy)
+        assert why and "legacy" in why[0]
 
         missing = tmp_path / "missing.toml"
-        answers, why = load_answers(missing)
-        assert answers == ()
+        ledger, why = load_human_ledger(missing)
+        assert not any(ledger)
         assert len(why) == 1 and why[0].count("missing.toml") == 1
 
         bad_utf8 = tmp_path / "bad.toml"
         bad_utf8.write_bytes(b"\xff\xfe")
-        answers, why = load_answers(bad_utf8)
-        assert answers == ()
+        ledger, why = load_human_ledger(bad_utf8)
+        assert not any(ledger)
         assert len(why) == 1 and "bad.toml" in why[0]
 
     def test_repo_root_of_prefers_explicit_repo_then_first_valid_read_from(self):

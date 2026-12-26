@@ -6,7 +6,7 @@ these codes and prints a human question as `collate` does; `mark` exits the
 first three. What each code means for one command is in that command's
 `main()` docstring.
 
-`human_answers` reads the `--human` answers file that `check`, `collate`,
+`human_ledger` reads the `--human` TOML ledger that `check`, `collate`,
 `disposition` and `turn` each take, and hands its problems to `refused`.
 
 Not a command: `__main__.Command` does not name it.
@@ -24,9 +24,9 @@ from comment_review import constants
 from comment_review.flows.answers import shard_batches
 from comment_review.flows.chief_copy import synthesize_chief_copy
 from comment_review.flows.fill import read_at_value
-from comment_review.flows.human import HumanAnswer
+from comment_review.flows.human import HumanLedger
 from comment_review.flows.proof_io import (
-    load_answers,
+    load_human_ledger,
     save_batch,
     save_json,
     save_text,
@@ -171,20 +171,20 @@ def save_next_batch(
         )
 
 
-def human_answers(path: str | None) -> tuple[tuple[HumanAnswer, ...], list[str]]:
-    """The `--human` answers file, read, or the reasons it will not read.
+def human_ledger(path: str | None) -> tuple[HumanLedger, list[str]]:
+    """The `--human` TOML ledger, read, or the reasons it will not read.
 
     Args:
         path: what `--human` said, or None where it was not given.
 
     Returns:
-        `(the answers, [])`; `((), [])` for None; `((), problems)` where the
-        file cannot be opened or any section will not read -- a caller hands
-        the problems to `refused`.
+        `(the ledger, [])`; `(HumanLedger(), [])` for None;
+        `(HumanLedger(), problems)` where the file cannot be opened or any
+        table entry will not read -- a caller hands the problems to `refused`.
     """
     if path is None:
-        return (), []
-    return load_answers(Path(path))
+        return HumanLedger(), []
+    return load_human_ledger(Path(path))
 
 
 def lines(event: object) -> list[str]:

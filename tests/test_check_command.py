@@ -280,7 +280,7 @@ class TestAHumanQuestionInACopy:
         asked = a_query("m.py@b1", Shape.HUMAN_REVIEW_NECESSARY)["reason"]
         human = tmp_path / "human.toml"
         human.write_text(
-            "[[answer]]\n"
+            "[[question]]\n"
             'role = "block-context"\n'
             'at = "m.py@b1"\n'
             f'question = "{asked}"\n'

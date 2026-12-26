@@ -30,7 +30,7 @@ from comment_review.desk.proof.mark import MoveMark
 from comment_review.desk.proof.move import key_of
 from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Alteration, Docket, Schedule
-from comment_review.flows.human import HumanQuery
+from comment_review.flows.human import HumanPrompt, prompts_from_asks
 from comment_review.flows.on_the_page import PageCache, no_page, page_named
 from comment_review.flows.verify import admit
 from comment_review.reading.addresser import cue_of, flatten
@@ -164,7 +164,7 @@ class CopyTranscription(NamedTuple):
     docket: Docket
     pages: dict[str, tuple[str, Page]]
     places: dict[str, Place]
-    pending: tuple[HumanQuery, ...]
+    pending: tuple[HumanPrompt, ...]
 
 
 def _scope_to_only(
@@ -299,12 +299,7 @@ def transcribe_copy(
 
     shas = {name: page.sha for name, (_rel, page) in pages.items()}
     shas.update({flatten(sheet.path): sheet.sha for sheet in target.sheets})
-    pending = tuple(
-        [
-            *(query for query, answer in admission.asks if answer is None),
-            *admission.approvals,
-        ]
-    )
+    pending = tuple([*prompts_from_asks(admission.asks), *admission.approvals])
     return CopyTranscription(
         docket=Docket(schedules=_schedules_of(pages, decided, shas, copy.role)),
         pages=pages,

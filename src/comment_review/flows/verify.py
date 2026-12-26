@@ -43,11 +43,12 @@ from comment_review.desk.stages import Role, Stage, deals, not_admitted, not_dea
 from comment_review.desk.work.fold import Fold
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.flows.human import (
-    HumanAnswer,
-    HumanQuery,
-    answered,
-    corrections_to_matter,
-    queries_in_copies,
+    EMPTY_LEDGER,
+    AnsweredAsk,
+    EditCopiesSource,
+    HumanLedger,
+    MatterApprovalPrompt,
+    resolve_round_prompts,
 )
 from comment_review.flows.mark_errors import mark_errors
 from comment_review.flows.on_the_page import (
@@ -91,8 +92,8 @@ class Admission(NamedTuple):
     pages: PageCache
     unadmitted: list[Problem]
     problems: list[Problem]
-    asks: list[tuple[HumanQuery, HumanAnswer | None]]
-    approvals: list[HumanQuery]
+    asks: list[AnsweredAsk]
+    approvals: list[MatterApprovalPrompt]
     fold: Fold | None
 
 
@@ -104,7 +105,7 @@ def admit(
     received: tuple[Binder, ...] | None = None,
     stage: str | None = None,
     row: Stage | None = None,
-    human: tuple[HumanAnswer, ...] = (),
+    human: HumanLedger = EMPTY_LEDGER,
     only: frozenset[str] | None = None,
     imprints: Mapping[str, Imprint] | None = None,
     downstream_readers: bool = False,
@@ -218,15 +219,15 @@ def admit(
                     f" {width_label} {effective_width}",
                 )
             )
-    queries = queries_in_copies(copies)
-    asks = answered(queries, list(human))
-    approvals, declined = corrections_to_matter(copies, human)
-    problems += declined
+    resolved = resolve_round_prompts(EditCopiesSource(tuple(copies)), human)
+    asks = list(resolved.asks)
+    approvals = list(resolved.approvals)
+    problems += resolved.declined
 
     # The trial fold. A human query is left out of it, since the fold refuses
     # one; with no queries the copies are folded as they are, so a commit's
     # positions are the copies' own.
-    folding = [_without_queries(copy) for copy in copies] if queries else copies
+    folding = [_without_queries(copy) for copy in copies] if asks else copies
     held = bases_and_anchors(
         folding, lambda address: held_at(address, paths, root, pages, imprints=table)
     )

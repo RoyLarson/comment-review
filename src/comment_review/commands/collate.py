@@ -30,7 +30,7 @@ from comment_review.commands.report import (
     OK,
     code_for,
     counted,
-    human_answers,
+    human_ledger,
     print_report,
     refused,
     save_next_batch,
@@ -90,8 +90,8 @@ def main() -> int:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question"
-        " (Process 198)",
+        help="the human's TOML ledger ([[question]], [[code_concern]],"
+        " [[matter_approval]])",
     )
     args = ap.parse_args()
     try:
@@ -114,7 +114,7 @@ def main() -> int:
         if why:
             return refused(why)
         documents.append((str(one.copy), document))
-    human, why = human_answers(args.human)
+    human, why = human_ledger(args.human)
     if why:
         return refused(why)
     copies, refusals = parse_copies(documents)

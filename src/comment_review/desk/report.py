@@ -1,7 +1,8 @@
 """Stage reports rendered by the commands.
 
-The stage reports refusals as `Refused`, from the fold or before it, and human
-questions as `AsksTheHuman`. A rollback is reported as `RolledBack`.
+The stage reports refusals as `Refused`, human questions as `AsksTheHuman`,
+and `f`-series move approvals as `AsksMatterApproval`. A rollback is reported
+as `RolledBack`.
 
 A committed fold reports decided and carried-forward places, move
 placements and advisory notes.
@@ -53,6 +54,20 @@ class AsksTheHuman(NamedTuple):
     at: str
     question: str
     answer: str = ""
+
+
+class AsksMatterApproval(NamedTuple):
+    """One `ownership-context` `f`-series move waiting for author approval.
+
+    A matter approval is a binary approve/decline decision recorded in
+    `[[matter_approval]]`; it is never sent back to a role as a question.
+    """
+
+    role: str
+    at: str
+    action: str
+    digest: str
+    reason: str
 
 
 class CarriedForward(NamedTuple):
@@ -115,8 +130,8 @@ class RolledBack(NamedTuple):
 
 
 def rollback(
-    blockers: Iterable[Refused | AsksTheHuman],
-) -> list[Refused | AsksTheHuman | RolledBack]:
+    blockers: Iterable[Refused | AsksTheHuman | AsksMatterApproval],
+) -> list[Refused | AsksTheHuman | AsksMatterApproval | RolledBack]:
     """Report the blockers in order, then the rollback they caused."""
     return [*blockers, RolledBack()]
 
@@ -124,6 +139,7 @@ def rollback(
 Event = (
     Refused
     | AsksTheHuman
+    | AsksMatterApproval
     | CarriedForward
     | PlacementCarried
     | Advised

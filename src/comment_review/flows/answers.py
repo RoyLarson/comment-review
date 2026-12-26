@@ -3,6 +3,8 @@
     batch_slots_of(batch, role)           -> the sent slots from a batch object
     returned_slots_of(loaded, role)       -> (entries, "") or (None, refusal)
     slot_key(entry)                       -> which slot an entry answers
+    parse_role_path_specs(specs, flag)    -> ([(role, Path)], problems)
+    load_turn_answer_shards(shards, ...)  -> (by_role, unreadable, broken)
     shard_batches(batch, edit_copies)     -> per-shard slot slices for fanned roles
     answers_of(role, sent, returned, unsent, root, cache)
                                           -> (slot key -> Answer, the problems)
@@ -52,6 +54,7 @@ from comment_review.flows.on_the_page import (
 from comment_review.flows.on_the_page import (
     cue_lookup as make_cue_lookup,
 )
+from comment_review.flows.proof_io import load_value
 from comment_review.reading.addresser import cue_of, flatten, is_matter
 
 
@@ -170,6 +173,81 @@ def returned_slots_of(loaded: object, role: str) -> tuple[list | None, str]:
     return list(entries), ""
 
 
+def parse_role_path_specs(
+    specs: Sequence[str], flag: str
+) -> tuple[list[tuple[str, Path]], list[str]]:
+    """Parse repeatable `ROLE=PATH` CLI arguments into `(role, Path)` pairs."""
+    pairs: list[tuple[str, Path]] = []
+    for spec in specs:
+        role, sep, path = spec.partition("=")
+        if not sep or not role or not path:
+            return [], [f"{flag} wants ROLE=PATH, got {spec!r}"]
+        pairs.append((role, Path(path)))
+    return pairs, []
+
+
+def load_turn_answer_shards(
+    shards: Sequence[tuple[str, Path]],
+    *,
+    batch: Mapping[str, list] | None = None,
+    sent_label: str = "",
+) -> tuple[dict[str, list], list[str], list[Problem]]:
+    """Load and merge per-role or per-shard `{role: [entries]}` JSON files.
+
+    Untouched template slots (entries whose `instruction` is missing, null, or
+    blank) are skipped during cross-shard duplicate-key detection so shards
+    cloned from a shared template merge without false overlap while filled
+    duplicate slots across shards are refused. `answers_of` still refuses any
+    sent slot left unanswered across all merged entries.
+
+    Returns:
+        `(by_role, unreadable_reasons, broken_problems)`.
+    """
+    by_role: dict[str, list] = {}
+    seen_filled: dict[str, dict[str, str]] = {}
+    for role, path in shards:
+        loaded, why = load_value(path)
+        if why:
+            return {}, why, []
+        if batch is not None and not batch_slots_of(batch, role):
+            return (
+                {},
+                [],
+                [
+                    Problem(
+                        role,
+                        "(the batch)",
+                        f"{sent_label}: no slots were sent to {role}",
+                    )
+                ],
+            )
+        entries, err = returned_slots_of(loaded, role)
+        if entries is None:
+            return {}, [], [Problem(role, "(the batch)", f"{path}: {err}")]
+        prior = seen_filled.setdefault(role, {})
+        file_filled: dict[str, str] = {}
+        for entry in entries:
+            if not filled(entry.get("instruction")):
+                continue
+            key = slot_key(entry)
+            if not key:
+                continue
+            file_filled[key] = str(path)
+        overlap = sorted(file_filled.keys() & prior.keys())
+        if overlap:
+            return (
+                {},
+                [],
+                [
+                    Problem(role, key, f"answered in both {prior[key]} and {path}")
+                    for key in overlap
+                ],
+            )
+        prior.update(file_filled)
+        by_role.setdefault(role, []).extend(entries)
+    return by_role, [], []
+
+
 def shard_batches(
     batch: Mapping[str, list[dict]], edit_copies: Sequence[_CopyLike]
 ) -> list[tuple[str, int, int, list[dict]]]:
@@ -248,6 +326,19 @@ def _redirected_to_matter(
     return ""
 
 
+#: Answer payload keys indicating user-supplied content on a template slot.
+_ANSWER_PAYLOAD_KEYS = ("reason", "change", "claim", "sources")
+
+
+def _is_untouched_template(entry: dict) -> bool:
+    """Whether `entry` is an unfilled template slot with no answer data."""
+    if filled(entry.get("instruction")):
+        return False
+    return not any(
+        entry.get(key) not in (None, "", [], {}) for key in _ANSWER_PAYLOAD_KEYS
+    )
+
+
 def answers_of(
     role: str,
     sent: Mapping[str, Slot | dict],
@@ -301,6 +392,8 @@ def answers_of(
             problems.append(Problem(role, "", f"answer {i} names no address"))
             continue
         if address not in sent:
+            if _is_untouched_template(entry):
+                continue
             redirected = _redirected_to_matter(role, entry, sent)
             if redirected:
                 problems.append(

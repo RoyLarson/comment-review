@@ -258,10 +258,10 @@ def read_disposition(
     name = as_text(data.get("answer"))
     if name in INSTRUCTION_NAMES or answer_type(name) is not None:
         return None, [
-            f"{where}: `{name}` is a role's answer; the chief's ruling is owed here"
+            f"{where}: `{name}` is a role's answer; the chief's `--ruling` is owed here"
         ]
     kind = disposition_type(name)
     if kind is None:
         names = ", ".join(sorted(one.name for one in RULINGS))
-        return None, [f"{where}: `answer` must be one of {names}"]
+        return None, [f"{where}: `--ruling` (`answer`) must be one of {names}"]
     return kind.read(where, data)

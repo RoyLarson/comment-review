@@ -28,7 +28,7 @@ from comment_review.commands.report import (
     code_for,
     counted,
     expand_args,
-    human_answers,
+    human_ledger,
     print_report,
     refused,
     write_chief_copy,
@@ -105,7 +105,8 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question",
+        help="the human's TOML ledger ([[question]], [[code_concern]],"
+        " [[matter_approval]])",
     )
     return ap
 
@@ -178,7 +179,7 @@ def main() -> int:
     proof, why = load_proof(Path(args.proof))
     if proof is None:
         return refused(why)
-    human, why = human_answers(args.human)
+    human, why = human_ledger(args.human)
     if why:
         return refused(why)
     root = repo_root_of(args.repo, (proof.read_from,))

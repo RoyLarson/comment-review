@@ -1135,7 +1135,7 @@ class TestAHumanQuestion:
         self, tmp_path, monkeypatch, capsys
     ):
         section = (
-            '[[answer]]\nrole = "block-context"\nat = "m.py@b1"\n'
+            '[[question]]\nrole = "block-context"\nat = "m.py@b1"\n'
             'question = "q"\nanswer = "yes"\n'
         )
         human = tmp_path / "human.toml"
@@ -1150,7 +1150,7 @@ class TestAHumanQuestion:
             with_stderr=True,
         )
         assert code == report.UNREADABLE, out
-        assert f"{human}: answer 2 answers block-context at m.py@b1 'q'" in out
+        assert f"{human}: question 2 answers block-context at m.py@b1 'q'" in out
         assert not (tmp_path / "proof.json").exists()
 
     def test_a_human_file_that_is_missing_is_unreadable_and_named_once(
@@ -1237,22 +1237,20 @@ class TestAnFOwnershipMoveAsksTheHuman:
         )
 
     @classmethod
-    def _asked_question(cls) -> str:
+    def _asked_digest(cls) -> str:
         import hashlib
 
         move = cls._move()
         text = f"{move['change']}\0{move['raw_text']}"
-        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-        return (
-            f"approve this move -> m.py@f0 [{digest}] to the file's matter:"
-            f" {move['reason']}"
-        )
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
-    def _human(self, tmp_path, at, question, answer="yes"):
+    def _human(self, tmp_path, at, digest, *, approved=True, note="yes"):
+        flag = "true" if approved else "false"
         human = tmp_path / "human.toml"
         human.write_text(
-            f'[[answer]]\nrole = "ownership-context"\nat = "{at}"\n'
-            f'question = "{question}"\nanswer = "{answer}"\n',
+            f'[[matter_approval]]\nrole = "ownership-context"\nat = "{at}"\n'
+            f'action = "move -> m.py@f0"\ndigest = "{digest}"\n'
+            f'approved = {flag}\nnote = "{note}"\n',
             encoding="utf-8",
         )
         return str(human)
@@ -1264,22 +1262,29 @@ class TestAnFOwnershipMoveAsksTheHuman:
         code, out = run(tmp_path, marks, monkeypatch, capsys)
         assert code == report.ASKS_THE_HUMAN, out
         assert "m.py@f0" in out
+        assert "send it back to" not in out
         assert not (tmp_path / "proof.json").exists()
 
     def test_an_answer_to_another_question_does_not_approve_the_move(
         self, tmp_path, monkeypatch, capsys
     ):
         marks = {"ownership-context": {"m.py@b1": self._move()}}
+        human = tmp_path / "human.toml"
+        human.write_text(
+            '[[question]]\nrole = "ownership-context"\nat = "m.py@b1"\n'
+            'question = "Is the licence current?"\nanswer = "yes"\n',
+            encoding="utf-8",
+        )
         code, out = run(
             tmp_path,
             marks,
             monkeypatch,
             capsys,
             "--human",
-            self._human(tmp_path, "m.py@b1", "Is the licence current?"),
+            str(human),
         )
         assert code == report.ASKS_THE_HUMAN, out
-        assert "file's matter" in out
+        assert "asks matter approval" in out
 
     def test_an_approved_ownership_move_into_f0_is_not_asked_again(
         self, tmp_path, monkeypatch, capsys
@@ -1291,10 +1296,10 @@ class TestAnFOwnershipMoveAsksTheHuman:
             monkeypatch,
             capsys,
             "--human",
-            self._human(tmp_path, "m.py@b1", self._asked_question()),
+            self._human(tmp_path, "m.py@b1", self._asked_digest()),
         )
         assert code != report.ASKS_THE_HUMAN, out
-        assert "file's matter" not in out
+        assert "asks matter approval" not in out
 
     def test_a_declined_ownership_move_into_f0_exits_broken(
         self, tmp_path, monkeypatch, capsys
@@ -1306,7 +1311,9 @@ class TestAnFOwnershipMoveAsksTheHuman:
             monkeypatch,
             capsys,
             "--human",
-            self._human(tmp_path, "m.py@b1", self._asked_question(), answer="no"),
+            self._human(
+                tmp_path, "m.py@b1", self._asked_digest(), approved=False, note="no"
+            ),
         )
         assert code == report.BROKEN, out
         assert "the human declined this matter change ('no') -- withdraw it" in out

@@ -38,6 +38,12 @@ def event_lines(event: object) -> list[str]:
             f"asks the human {event.at}: {event.role} -- {event.question}; ask it,"
             f" record the answer in the answers file, and send it back to {event.role}"
         ]
+    if isinstance(event, events.AsksMatterApproval):
+        return [
+            f"asks matter approval {event.at}: {event.role} -- {event.action}"
+            f" [{event.digest}]: {event.reason}; record approval or decline"
+            " in human.toml"
+        ]
     if isinstance(event, events.Refused):
         where = event.address or "(the copy)"
         return [
@@ -69,6 +75,13 @@ def answered_query_lines(role: str, at: str, question: str, answer: str) -> list
     return event_lines(events.AsksTheHuman(role, at, question, answer))
 
 
+def matter_approval_lines(
+    role: str, at: str, action: str, digest: str, reason: str
+) -> list[str]:
+    """Render one pending matter approval without role-return instructions."""
+    return event_lines(events.AsksMatterApproval(role, at, action, digest, reason))
+
+
 def advised_lines(out: list) -> list[str]:
     """Formatted advisory note lines for the chief, in event order."""
     lines: list[str] = []
@@ -87,7 +100,10 @@ def fold_outcome(out: list) -> FoldOutcome:
             return FoldOutcome.UNREADABLE
         if any(isinstance(one, events.Refused) for one in out):
             return FoldOutcome.BROKEN
-        if any(isinstance(one, events.AsksTheHuman) for one in out):
+        if any(
+            isinstance(one, (events.AsksTheHuman, events.AsksMatterApproval))
+            for one in out
+        ):
             return FoldOutcome.ASKS_THE_HUMAN
         return FoldOutcome.BROKEN
     carried = [one for one in out if isinstance(one, events.CarriedForward)]
