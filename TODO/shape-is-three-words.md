@@ -116,5 +116,6 @@ by who answers it.
 - [ ] T9 | Rename the mark-structure sense of `shape` to `contract`, from
       `distribute --shape` to the gate test
         > 2026-11-22 Check: --shape is taken only by mark
+        > 2026-12-25 Vocabulary #41: sequenced in separate Process #428 plan
 - [ ] T10 | Rename docs/the-mark.md:248's classifier column from shape to form
         > 2026-11-22 Check: the-mark.md's classifier column reads form

@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 10 tasks closed
+Progress: 1 of 41 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -39,15 +39,19 @@ mismatches:
 
 - [ ] T1 | Exclude turn-level deferrals from second-party approval on places
         > 2026-12-25 Check: lone proposal beside turn deferrals routes to copy-chief
+        > 2026-12-25 2026-12-25 broken review Ruling 5 (#445): escalation convergence
 - [ ] T2 | Exclude turn-level withdrawals from second-party place approval
         > 2026-12-25 Check: lone remaining side after turn withdrawal routes to chief
+        > 2026-12-25 2026-12-25 broken review Ruling 5 (#445), P30
 - [ ] T3 | Refuse cross-type wire fields on Disposition rulings
         > 2026-12-25 Check: recast refuses to-keys plus non-chief side attribution
+        > 2026-12-25 2026-12-25 broken review P3: Disposition wire keys
 - [-] T4 | Reissued as T10 without ruling-triggering keyword | f3185f7b | Encode
       question kind on human.toml entries without string sniffing
         > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
 - [ ] T5 | Validate freeform findings files with jacket stage digests
         > 2026-12-25 Check: stage commands validate freeform JSON plus jacket hashes
+        > 2026-12-25 2026-12-25 broken review P9; Ruling 24 (#455)
 - [ ] T6 | Exclude multi-line TODO continuation lines in reading/paragraph.py
         > 2026-12-25 Check: paragraph cap count skips multi-line TODO continuations
 - [ ] T7 | Reconcile live-tree SHA refusals with backend.md exit routing
@@ -56,5 +60,69 @@ mismatches:
         > 2026-12-25 Check: stage open exits 2 when an earlier proof fails admit
 - [ ] T9 | Remove stage worktrees through a stage CLI cleanup command
         > 2026-12-25 Check: stage CLI removes root<stage> worktrees on close
+        > 2026-12-25 2026-12-25 broken review P12: root<stage> CLI teardown
 - [ ] T10 | Encode prompt kind on human.toml entries without string sniffing
         > 2026-12-25 Check: human.py classifies entries by explicit kind plus stage
+        > 2026-12-25 2026-12-25 broken review P4; Ruling 11 (#449)
+- [ ] T11 | Refuse unowed --change plus --raw-text flags in flows/fill.py
+        > 2026-12-25 Check: mark --instruction `clean` --change x exits 1 (P3)
+- [ ] T12 | Refuse unowed --change flags in flows/diff_mark.py
+        > 2026-12-25 Check: diff_mark --instruction hold --change x exits 1 (P3, C9)
+- [ ] T13 | Move AgreeAnswer escalation-side claim logic into ANSWERS table
+        > 2026-12-25 Check: flows/diff_mark.py has no AgreeAnswer branch (P3)
+- [ ] T14 | Bind multi-role asking claims on code_concern human.toml entries
+        > 2026-12-25 Check: sibling --human keeps answer on partial withdrawal (P4)
+- [ ] T15 | Emit AsksMatterApproval without role-return prose on f moves
+        > 2026-12-25 Check: f-move pause omits send-it-back-to-role text (P4, #451)
+- [ ] T16 | Resolve round human prompts by mutually exclusive PromptSource
+        > 2026-12-25 Check: turn human call ignores settled mark approvals (P4, C6)
+- [ ] T17 | Accept empty --recast-prose in commands/human.py
+        > 2026-12-25 Check: human --recast-prose '' exits 0 on drop prompt (P2, C2)
+- [ ] T18 | Consolidate load_turn_answer_shards across turn, human, diff_mark
+        > 2026-12-25 Check: untouched null-instruction slots cause no overlap (P16)
+- [ ] T19 | Rename proof_io human loaders to load_human_ledger
+        > 2026-12-25 Check: flows/proof_io.py defines no load_answers homonym (P16, P28)
+- [ ] T20 | Name --ruling in Disposition validation diagnostics
+        > 2026-12-25 Check: invalid disposition ruling message names --ruling (P28)
+- [ ] T21 | Narrow f-series marks to move, `clean`, query instructions
+        > 2026-12-25 Check: in-place f patch, drop, correct, recast exit 1 (P6, #451)
+- [ ] T22 | Exclude COVERS places from downstream_readers auto-settlement
+        > 2026-12-25 Check: 4a f-series move never auto-settles via 4c (P6, C7)
+- [ ] T23 | Enforce Stage.series on unseeded mark placements
+        > 2026-12-25 Check: mark on undealt series exits 1 in fill plus admit (P7)
+- [ ] T24 | Enforce Stage.cap on unseeded mark placements
+        > 2026-12-25 Check: Stage 6 mark on under-cap place exits 1 (P7)
+- [ ] T25 | Enforce Stage.admits on Stage 5 turn answers
+        > 2026-12-25 Check: turn answer outside stage.admits exits 1 (P7, #446)
+- [ ] T26 | Support compact stage actor across topology, copies, proofs
+        > 2026-12-25 Check: --stage 6=compact stamps role compact on copies (P8, #41)
+- [ ] T27 | Render diff3 conflict views on COMPOSITION turn slots
+        > 2026-12-25 Check: composition slot carries base plus per-role diff3 (#445)
+- [ ] T28 | Support withdraw answers on COMPOSITION turn slots
+        > 2026-12-25 Check: composition withdraw retracts proposer side (#445, P30)
+- [ ] T29 | Settle hold-plus-agree escalations beside bystander `clean` marks
+        > 2026-12-25 Check: hold+agree settles; hold+withdraw asks bystander (#445)
+- [ ] T30 | Clear stale turn-shard batch files on batch write
+        > 2026-12-25 Check: shrinking shard count removes old batch shards (P15, C10)
+- [ ] T31 | Clear Stage 5 batch, proof, chief outputs on stage reopen
+        > 2026-12-25 Check: stage reopen removes stale batch, proof, chief files (P15)
+- [ ] T32 | Add CLI writer command for freeform findings JSON
+        > 2026-12-25 Check: CLI validates freeform findings with sources key (P9, P33)
+- [ ] T33 | Add CLI writer command for freeform decided_<stage> JSON
+        > 2026-12-25 Check: CLI writes validated decided_<stage>.json container (P9)
+- [ ] T34 | Capture per-stage freeform draft snapshots for stage reopen
+        > 2026-12-25 Check: stage reopen restores prior freeform draft snapshot (P9)
+- [ ] T35 | Track freeform draft relocations in flows/lost.py
+        > 2026-12-25 Check: lost --jacket passes relocated freeform comment (P9, #455)
+- [ ] T36 | Accept freeform-only prove_unchanged runs without --imprimatur
+        > 2026-12-25 Check: freeform-only prove_unchanged prints UNCHECKED exit 0 (P9)
+- [ ] T37 | Distinguish desk versus machine Source imports across flows/
+        > 2026-12-25 Check: flows/ modules avoid ambiguous bare Source imports (P33)
+- [ ] T38 | Scope expand_args to prose value flags before CLI validation
+        > 2026-12-25 Check: @-prefixed repo path passes mark, diff_mark, human (P17)
+- [ ] T39 | Return exit 1 on malformed EditCopy in commands/proof.py
+        > 2026-12-25 Check: proof --copy exits 1 BROKEN on invalid EditCopy JSON (P18)
+- [ ] T40 | Route exit-2 CLI diagnostics to stderr across commands/
+        > 2026-12-25 Check: UNREADABLE exit-2 failures write messages to stderr (P18)
+- [ ] T41 | Rename is_open to is_undecided across move modules
+        > 2026-12-25 Check: move refusal reports undecided move instead of open (P31)

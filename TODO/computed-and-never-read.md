@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 22 of 40 tasks closed
+Progress: 22 of 47 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-22 (simplify round 7, 2026-08-22 -- found by Pyright and by reading,
@@ -191,13 +191,16 @@ page.py:793-794 for `_SHEBANG`/`_CODING`, which round 7 deleted; those citations
 - [ ] T25 | Delete needs_anchor in desk/proof/mark.py, which only a gate test
       reads
         > 2026-11-23 AddMark._claim_problems checks ANCHOR_NAME without it
+        > 2026-12-25 2026-12-25 broken review isolated I12
 - [ ] T26 | Delete Revisit.address in flows/mark_errors.py, which only tests
       read
         > 2026-11-23 Consumers read Revisit.where
 - [ ] T27 | Delete Pulled.set_by in flows/revise.py, which only tests read
         > 2026-11-23 Computed on every pull by _set_by; no production reader
+        > 2026-12-25 2026-12-25 broken review P25; Ruling 12 (#450)
 - [ ] T28 | Delete Event in desk/report.py, which nothing reads
         > 2026-11-23 No reader in src/ or tests/, comment-review 2026-11-23
+        > 2026-12-25 2026-12-25 broken review isolated I11
 - [ ] T29 | Make flows/fill.py place_on_the_page take one copy, not a list
         > 2026-11-23 Every caller passes a one-element list
 - [ ] T30 | Determine which tests pin machinery no production path consults
@@ -212,7 +215,9 @@ page.py:793-794 for `_SHEBANG`/`_CODING`, which round 7 deleted; those citations
 - [ ] T33 | Determine which write-chain layer owns all-or-nothing cleanup
         > 2026-11-23 Drafts are staged twice; exception scopes differ per layer [I-F7]
 - [ ] T34 | Delete reading.context.compatible_contexts, which only tests call
+        > 2026-12-25 2026-12-25 broken review isolated I15
 - [ ] T35 | Delete flows.fill.marks_on, which only a gate test calls
+        > 2026-12-25 2026-12-25 broken review isolated I14
 - [ ] T36 | Delete smoke_fixture Landing.route, which nothing reads
 - [x] T37 | Removed discarded AST symbol harvesting in gather; verified | 6ef1d37f6aa57d948af5d1e8152de3f6fe565ca7 | Stop
       building the discarded name set in flows/gather.py
@@ -226,3 +231,17 @@ page.py:793-794 for `_SHEBANG`/`_CODING`, which round 7 deleted; those citations
 - [x] T40 | Deleted unused SourceStructure.reconstruct and its dead tests | 65c74378 | Delete
       reading.source.reconstruct, which only tests call
         > 2026-12-24 Check: dead_sweep.py --names reports no reconstruct
+- [ ] T41 | Delete save_docket in flows/proof_views.py
+        > 2026-12-25 Check: dead_sweep.py --names reports no save_docket (I8)
+- [ ] T42 | Delete decode_proof in flows/proof_io.py
+        > 2026-12-25 Check: dead_sweep.py --names reports no decode_proof (I9)
+- [ ] T43 | Delete TOML_ERRORS in exceptions.py
+        > 2026-12-25 Check: git grep TOML_ERRORS -- src/ returns none (I10)
+- [ ] T44 | Move compositor.lossless into tests/test_compositor.py
+        > 2026-12-25 Check: results/compositor.py defines no lossless helper (I13)
+- [ ] T45 | Move compositor.identity into tests/test_compositor.py
+        > 2026-12-25 Check: results/compositor.py defines no identity helper (I13)
+- [ ] T46 | Delete decode_documentation in reading/python/documentation.py
+        > 2026-12-25 Check: dead_sweep.py --names reports no decode_documentation (I16)
+- [ ] T47 | Delete Schedule.role in docket/docket.py
+        > 2026-12-25 Check: Schedule plus transcribe carry no dead role field (P25)

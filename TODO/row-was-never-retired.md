@@ -95,6 +95,7 @@ Those are the record of what was decided and are not rewritten.
 - [ ] T6 | Rename desk/marks/table.py's Row for what it is: one instruction's
       spec
         > 2026-11-22 Check: no class named Row remains in desk/
+        > 2026-12-25 Vocabulary #41: sequenced in separate Process #428 plan
 - [-] T7 | SUPERSEDED by T8: its label cited a reissued task; T1 is now T6 | 22c3a0abcbc86509c74296319ce5b719a43338ca | Retire
       `row`/`rows` in scripts/retired_words.toml once T1-T3 land
         > 2026-11-22 Check: check_vocabulary.py exits 0 with both retired

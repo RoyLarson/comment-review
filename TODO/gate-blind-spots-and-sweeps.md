@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 11 tasks closed
+Progress: 2 of 16 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -62,3 +62,13 @@ found eleven checks that pass green over defects they exist to catch:
 - [x] T11 | test_agent_tools forbids Write and Edit on proofreader agent | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Scope
       test_agent_tools.py write tools to roles that write files
         > 2026-12-25 Check: test_agent_tools forbids Write plus Edit on proofreader
+- [ ] T12 | Widen row-table gate to string literals plus subclass checks
+        > 2026-12-25 Check: planted RecastRuling isinstance in flows/ fails gate (P3)
+- [ ] T13 | Reconcile docs/vocabulary.md with 0.2.4 terms plus Kind polysemy
+        > 2026-12-25 Check: docs/vocabulary.md matches vocabulary.toml plus Kind (P32)
+- [ ] T14 | Extend check_vocabulary.py across all docs/vocabulary.md lines
+        > 2026-12-25 Check: retired word below line 14 in vocabulary.md fails (P32)
+- [ ] T15 | Remove <script> placeholder alias in test_skill_commands.py
+        > 2026-12-25 Check: test_skill_commands drops compact.md <script> branch (A13)
+- [ ] T16 | Update smoke scripts plus smoke gate for 0.2.4 bundle contracts
+        > 2026-12-25 Check: test_smoke_fixture plus smoke_middle pass new CLI (P4, P13)

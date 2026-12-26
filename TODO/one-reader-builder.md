@@ -70,3 +70,4 @@ only they need.
 - [ ] T16 | Move reading/docstring.py, a Python-only reader, into
       reading/python/
         > 2026-11-23 reading/ is language-neutral, comment-review 2026-11-23
+        > 2026-12-25 2026-12-25 broken review P19 (#456): Python docstring scan

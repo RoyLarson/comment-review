@@ -1,0 +1,13 @@
+# P15
+
+- ID: P15
+- Run record: [run-record.md](../../run-record.md)
+- Statement: Stage 5 multi-artifact persistence (`collate`, `turn`, `disposition`) and `stage reopen` lack a round-artifact lifecycle owner, leaving stale turn-shard batch files and Stage 5 outputs on disk.
+- Consequence: Re-running `collate`/`turn` or running `stage reopen` on a sharded stage when a shard drops to zero carried-forward slots leaves prior `<stage>_batch<t>_<role>_<idx>.json` shard files (and `<stage>_proof*.json` / `<stage>_chief.json` across `reopen`) on disk, causing `SKILL.md`'s existence-based shard dispatch to launch turn agents on stale slots that `turn` then refuses, while multi-file commit ordering (`write_chief_copy`, `save_proof`, `save_next_batch`) must be kept synchronized across three CLI modules.
+- Primary locations: src/comment_review/commands/report.py:109-172; src/comment_review/commands/collate.py:162-170; src/comment_review/commands/turn.py:159-170; src/comment_review/commands/disposition.py:187-209; src/comment_review/flows/stage.py:660-710; src/plugin/skills/comment-review/SKILL.md:538-555
+- Parts:
+  - C10 (companion) | Companion finding (no reviewer counterevidence); collator and checker reads of `src/comment_review/commands/report.py:150-172` and `src/comment_review/flows/stage.py:660-710` confirmed `save_next_batch` writes `{stem}_{role}_{idx}{suffix}` only for non-empty `shard_slots` without unlinking pre-existing shard files (or `base` when `not batch`), and `_discard` leaves `<stage>_batch*.json` untouched.
+  - W8 (rank 8; category: behavioral, secondary: architectural; introduced), sites src/comment_review/commands/report.py:150-172; src/comment_review/flows/stage.py:660-710; src/plugin/skills/comment-review/SKILL.md:538-555 | `SKILL.md:539-548` dispatches one turn agent per emitted shard batch file on disk, so stale shard files from an earlier round or prior to `stage reopen` cause dead-slot turn dispatches.
+  - A8 (rank 8; category: architectural, secondary: implementation, behavioral; introduced), sites src/comment_review/commands/collate.py:162-170; src/comment_review/commands/turn.py:159-170; src/comment_review/commands/disposition.py:187-192; src/comment_review/commands/disposition.py:203-209; src/comment_review/commands/report.py:109-172; src/comment_review/flows/stage.py:660-699 | Running `write_chief_copy` before `save_proof` (`commands/report.py:109-128`) is a sound ordering invariant so synthesis errors prevent writing `MasterProof`, which is why one `flows/` commit and cleanup owner rather than three `commands/` callers should own Stage 5 artifact persistence and shard cleanup.
+- Sound contrasts: none
+- Outcome: unchosen

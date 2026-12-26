@@ -1,0 +1,7 @@
+# Fix ideas for P5
+
+- C8 | In `src/comment_review/flows/bus.py:_on_dispositions`, evaluate rule admissibility against pre-disposition place/move state so an earlier incremental `taken_in` or placement ruling on an unclosed proof can be replaced, and pass all active `place.disposition` rulings to `corrections_in_rulings`.
+- W3 | Pass all active `place.disposition` rulings on `places` to `corrections_in_rulings` in `flows/bus.py`.
+- W4 | Re-evaluate `_on_dispositions` from pre-disposition `marks_pass`/`answers_pass` state (reconstructing `places` from `proof.edit_copies` + recorded `place.answers` + merged `{prior_dispositions | new_disposition}`, or keeping pre-disposition `filed` and open-move eligibility intact until stage close) so intermediate `ruling<k>.json` files allow revising any earlier chief ruling or move placement.
+- A9 | Evaluate incremental dispositions in `flows/bus.py` against pre-disposition place/move state while checking `corrections_in_rulings` across all active `place.disposition` rulings (`C8`).
+- D4 | In `_on_dispositions` (and `placement_pass`), derive pre-disposition `Place` and `Move` states from `edit_copies` + `answers` before validating and applying the combined map of prior + new dispositions (allowing an incremental ruling on an unclosed proof to replace an earlier incremental ruling at that slot), and run `corrections_in_rulings` over all active `Place.disposition` entries on the proof rather than only `applied`.

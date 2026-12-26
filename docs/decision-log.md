@@ -1471,6 +1471,47 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   in publishing, a line editor polishes sentence style and flow (inviting `laundering`), and a
   notes editor formats footnotes rather than placing, deduplicating, and pruning commentary.
 
+- **#40.** **`MANUSCRIPT ROOT` replaces `ORIGINAL ROOT` in packets, `diff_mark` keeps its
+  underscore spelling, and `Closed.chief` (`"closed": {"chief": ...}`) replaces `Closed.proof`**
+  (Roy, 2026-12-25, during the `0.2.4` 2026-12-25 broken review rulings check on packet roots, CLI command
+  naming, and `jacket.json` stage closure):
+
+  *"1A"* (on `MANUSCRIPT ROOT`, `diff_mark`, and `"closed": {"chief": ...}`)
+
+  **What it settles.**
+  1. Dispatched stage packets rename the run-start checkout key from `ORIGINAL ROOT` to
+     `MANUSCRIPT ROOT` (keeping `PROOF ROOT` for the stage's set base tree), reconciling
+     `Process: #438` with `Process: #396` and `#409` so `original` means only the stage's own base
+     text (`taken_in --side original`).
+  2. `Command.DIFF_MARK` keeps underscore `diff_mark` (matching `prove_unchanged` and
+     `src/comment_review/commands/*.py`), and `docs/` prose and `docs/vocabulary.md` align on
+     `diff_mark` for the CLI command and `Answer` for the turn domain record.
+  3. Both `Closed.proof` in `flows/jacket.py` and `"closed": {"proof": ...}` in per-run
+     `jacket.json` rename to `"chief"`, matching `stage close --chief` and `Process: #448`'s
+     `ChiefCopy`.
+
+- **#41.** **`copy-chief` becomes its own dispatched subagent, Stage 6 runs as `6=compact` in
+  `0.2.4`, and the `Passage` (`#37`), `row` (`#31`), query-shape (`Process: #346`), and six-role
+  (`#39`) renames stay grouped in the separate `Process: #428` plan** (Roy, 2026-12-25, during the
+  `0.2.4` 2026-12-25 broken review rulings check on `copy-chief`, Stage 6 actor typing, and vocabulary
+  rename attribution; on `#37`: reaffirmed `Passage` / `passage` replacing `Paragraph` because each
+  addressed unit can hold multi-paragraph comments and docstrings):
+
+  *"1A"* (on separating `copy-chief`, typing `6=compact` in `0.2.4`, and grouping the vocabulary
+  renames with `Passage` into `#428`)
+
+  **What it settles.**
+  1. Fulfills `Vocabulary: #11` and `#18`: `copy-chief` separates into its own dispatched subagent
+     (`src/plugin/agents/comment-review-copy-chief.md`), leaving the managing editor (`task-agent`
+     in `SKILL.md`) strictly to route paperwork without modifying editorial results.
+  2. Inside `0.2.4`, `compact` (and `copy-chief` on `ChiefCopy`) are admitted as distinct
+     stage/copy actors so Stage 6 runs as `6=compact` instead of `6=block-context`.
+  3. The wider six-role rename (`Vocabulary: #39`), `row` retirement (`Vocabulary: #31`),
+     query-shape rename (`Process: #346`), and reaffirmed `Passage` / `passage` rename
+     (`Vocabulary: #37`, [`paragraph-is-a-passage`](../TODO/paragraph-is-a-passage.md)) remain in
+     the separate measured `Process: #428` vocabulary plan so `0.2.4` desk repairs and agent
+     vocabulary changes stay separately attributed (`AGENTS.md:34-43`).
+
 ## Metaphor and its limits
 
 - **#1.** **A category doing two jobs gets asked what the trade calls the half that does not fit**
@@ -6142,7 +6183,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
 
 - **#269.** **The copy chief composes a code concern's answer** (Roy, 2026-11-02, asking why three
   roles cost three resumes: *"Why not one resume"*; on the chief composing it, after merge: *"should
-  work"*).
+  work"*). **Superseded on role resumption by Process #449.**
 
   **What it settles.** A code concern on a page goes as one question to the author, and the copy
   chief composes the result, as it already does for a freeform query. This amends #197 for code
@@ -6838,6 +6879,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   2026-11-22, on `7a-can-prove-the-change-by-applying-it-to-a-copy` T3 and
   `the-author-approves-blocks-and-never-sees-the-page` T10, shown that the author accepts place by
   place by address, `proof --only` under #192, and that a `git diff` shows no addresses):
+  **Superseded by Process #439 and #454.**
 
   *"yes"*
 
@@ -6870,6 +6912,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
 - **#325.** **A source's `verbatim` must stand on its cited line** (Roy, 2026-11-22, on
   `evidence-still-names-places-by-line` T4, asked why `source_problems` accepts a `verbatim`
   within three lines of its cite, shown that nothing records a reason for the window):
+  **Extended to `path@cue` citations by Process #457.**
 
   *"why 3 line window? it should be that line because the files should not be able to change
   between the two parts of the run"*
@@ -7567,6 +7610,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
 - **#405.** **Partial approval replays under the strict page-sha refusal** (Roy, 2026-11-23, on
   problem 1; declining an earlier stage's change on a page a later stage also changed; offered per
   page with the existing refusal, or per place with a base text on each alteration):
+  **Superseded by Process #453.**
 
   *"Per page, strict (Recommended)"*
 
@@ -7615,7 +7659,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
 - **#410.** **An open stage can be reopened** (Roy, 2026-11-23, on the jacket's SKILL.md
   rewrite: collate's exit 2 for a page identity that will not admit used to be answered by a
   regather, and an opened stage cannot be gathered again; offered stopping the run and reporting,
-  or a way to reopen a stage):
+  or a way to reopen a stage): **Extended to closed stages by Process #447.**
 
   *"Add a way to reopen a stage"*
 
@@ -7791,6 +7835,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   checks on edited files, `git merge-file --diff3` across reviewer contexts, and git three-way
   patch/hunk selection at stage 7, (b) git-backed middle keeping page extraction on the wire,
   or (c) replacing only `differences.py` inside the existing cue/desk pipeline):
+  **Parallel experiment branch -- see Process #444.**
 
   *"1 A"*
 
@@ -7913,6 +7958,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   `disposition`) by mapping each place's `(base, text, move, sources)` onto the seven `Mark`
   subclasses and deleting `docket_of_proof`, `--from-docket`, `--to-docket`, and `Docket` JSON
   wire serialization, or (b) keeping `MasterProof` as a second transcription source):
+  **Internal `Mark`-row encoding superseded by Process #448 (`ChiefCopy`).**
 
   *"What happened to the copy-chief being able to easily have its own final edit-copy?"* / *"That
   is broken and I should gave realized that the agents were subverting the intent of the
@@ -8070,3 +8116,217 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
      existing original binder first passes `verify_unchanged` against `<repo>`, and the new file is
      then added to the original binder through another `gather` read of `<repo>` including the new
      file (verifying its `sha` matches the mark's recorded `sha`).
+
+- **#444.** **`Process: #427` (`git-operations-in-the-middle`) is a parallel feature-parity
+  experiment; the CLI-mediated desk (`Process: #434-#443`) is the active `0.2.4` architecture**
+  (Roy, 2026-12-25, clarifying the relationship between `#427` and `#434-#443` during the `0.2.4`
+  2026-12-25 broken review):
+
+  *"The git in the middle is a test system to see if it can be made feature complete with the
+  current code. It is being worked on already and does not need a separate review"* / *"1A"*
+
+  **What it settles.** `git-operations-in-the-middle` runs on its own experiment branch to test
+  feature parity against the cue-addressed desk; `0.2.4` ships and repairs the CLI-mediated desk
+  architecture (`Process: #434-#457`).
+
+- **#445.** **`composition` turn slots embed `diff3` and admit `withdraw`; all-withdrawn `Place`
+  escalations carry forward to `copy-chief`; and `hold + agree` settles without re-asking `` `clean` ``
+  bystanders** (Roy, 2026-12-25, during the `0.2.4` 2026-12-25 broken review rulings check on turn slot
+  views, withdrawal, and escalation convergence):
+
+  *"1A"* (on `composition` `diff3`, all-withdrawn `Place` carry-forward, `composition` `withdraw`,
+  and `hold + agree` vs `hold + withdraw` bystander convergence)
+
+  **What it settles.**
+  1. `Question.COMPOSITION` turn batch slots populate `diff3` (`differences.diff3` over `base` and
+     each proposing role's side) alongside `Question.ESCALATION` slots so `diff_mark --show`
+     displays each role's contribution against `base`.
+  2. Reaffirms `Process: #436`: when every contesting role answers `withdraw` on a `Place`
+     escalation, evaluation restores `prior_sides` and carries `State.CONTESTED` to `copy-chief`.
+  3. `Question.COMPOSITION` admits `withdraw` (`SideEffect.REMOVES`) so a proposing role can
+     retract its own side and let remaining proposals re-evaluate against `base`.
+  4. On `Question.ESCALATION`, when at least two roles concur on the winning text (`hold + agree`),
+     the place is decided immediately without opening a follow-up turn for initial `` `clean` ``
+     bystanders; when one role wins solely by `hold + withdraw` (zero second-party concurrence),
+     any non-deferring bystander owes a `composition` re-read (or `copy-chief` rules at max turns).
+
+- **#446.** **The default turn cap is one turn (plus one follow-up turn for newly split moves or
+  newly composed Turn-1 rewrites), with an invocation flag to request more turns** (Roy,
+  2026-12-25, reconciling `Process: #183` and `SKILL.md`'s 1-to-2 turn loop):
+
+  *"1A"*
+
+  **What it settles.** By default Stage 5 runs 1 turn, plus at most 1 follow-up turn when Turn 1
+  opens a newly split move or a newly composed Turn-1 rewrite (`exit 3`, capped at 2 turns total
+  before `copy-chief`), and `/comment-review` exposes an invocation option (such as `--turns <n>`)
+  when the user wants a higher turn limit.
+
+- **#447.** **`copy-chief` runs as its own subagent over pre-close `proof_<stage>/`, closed stages
+  can be reopened and replayed, Stage 5 sweeps every reviewed place against the style sheet, and
+  Stage 6 excludes `add` while routing condensations to `copy-chief`** (Roy, 2026-12-25, during the
+  `0.2.4` 2026-12-25 broken review rulings check on Stage 5, Stage 6, and pre-7a Proofreader repairs):
+
+  *"1A"*
+
+  **What it settles.**
+  1. `copy-chief` is dispatched as `src/plugin/agents/comment-review-copy-chief.md`
+     (`Vocabulary: #41`) rather than executed inline by `task-agent`.
+  2. `proof_<stage>/` renders/refreshes before `stage close` so `copy-chief` inspects set pages,
+     `.diff`, and `.diff3` views while making Stage 5 rulings.
+  3. Extends `Process: #410`: the closed-stage hard lock in `flows/stage.py` is removed so a closed
+     stage can be reopened or amended, invalidating and replaying downstream stages (including when
+     pre-7a Proofreader flags a run-introduced defect on a `.py` or `.rs` page, which `copy-chief`
+     repairs via `disposition --ruling recast`, downstream replay, and Proofreader re-run).
+  4. Stage 5's style-sheet sweep inspects every reviewed place in scope, including `` `clean` `` /
+     `text == base` places (`Process: #302` and `#310`).
+  5. Stage 6 compaction removes `add` from `--admits` (`patch,drop,clean,query`, matching
+     `references/compact.md`) and routes `patch` and `drop` condensations to `copy-chief`
+     (`Process: #387`) before pre-7a Proofreader.
+
+- **#448.** **`<stage>_chief.json` uses a dedicated post-fold `ChiefCopy` settlement container
+  transcribed directly into `Docket`, superseding `Process: #435`'s internal `Mark`-row encoding**
+  (Roy, 2026-12-25, settling 2026-12-25 broken review `P1` and `P2`):
+
+  *"1A"*
+
+  **What it settles.** Supersedes `Process: #435`'s requirement that `<stage>_chief.json` encode
+  post-merge decisions as single-role `Mark` rows, while keeping `stage close --chief`,
+  `<stage>_chief.json`, in-memory-only `Docket`, and `MasterProof` sealed behind Stage 5:
+  1. `<stage>_chief.json` serializes `ChiefCopy` (`ChiefSheet` -> `ChiefPlace` with
+     `PlaceOutcome` `STANDS | SET | DELETED`, uncollapsed authored `composed_sides` for `.diff3`
+     views, `taken_in` role reasons per `Process: #307`, and `ChiefMove` records carrying full
+     moved `snippet`, mover attribution, and `sources`).
+  2. `Mark.read`, `Answer.read`, `RecastRuling`, and `ChiefCopy.deserialize` enforce one shared
+     replacement-paragraph validator (`paragraph_problems`), and `synthesize_chief_copy` verifies
+     wire round-tripping and `transcribe_chief` before returning.
+  3. `transcribe_chief` builds `Docket` and `StageView`s directly from `ChiefCopy` in `O(places)`
+     without re-running `admit` or `Fold` (`transcribe_copy` remains for single-role `proof --copy`).
+
+- **#449.** **Multi-role `code concern` prompts collapse to one author question, bind each asking
+  claim in `HumanLedger`, and resume asking roles, superseding `Process: #269`'s chief-only clause**
+  (Roy, 2026-12-25, settling 2026-12-25 broken review `P4`):
+
+  *"1A"*
+
+  **What it settles.** Supersedes `Process: #269`'s chief-composition clause and reaffirms
+  `Process: #197` and `#199`: `human.toml` uses a three-table `HumanLedger` (`[[question]]`,
+  claim-bound `[[code_concern]]` recording `asked = [{role, question}, ...]`, and
+  `[[matter_approval]]`) with a distinct `AsksMatterApproval` pause event; multi-role `code concern`s
+  at one place ask the author once, persist every matched `(role, question)` claim so single-copy
+  `check --human` and partial withdrawals retain the answer, and resume the asking role(s) to place
+  `TODO:` comments (including at adjacent untouched cues).
+
+- **#450.** **Cross-stage re-edits route to `copy-chief` carrying the earlier stage's recorded
+  reason, and dead `Schedule.role` / `Pulled.set_by` leave `docket` and `flows`** (Roy, 2026-12-25,
+  reconciling `Process: #36` with multi-stage `ChiefCopy` handoffs and settling 2026-12-25 broken review
+  `P25`):
+
+  *"1A"*
+
+  **What it settles.** When a downstream stage (`4c` or `6`) modifies or drops a place an earlier
+  closed stage modified or moved into, evaluation routes the cross-stage reversal to `copy-chief`
+  with the earlier stage's reason from `<stage>_chief.json` (without a cross-stage subagent turn),
+  and unused `Schedule.role`, `flows/revise.py:_set_by`, and `Pulled.set_by` are deleted.
+
+- **#451.** **`f`-series (`COVERS`) places admit only `move`, `` `clean` ``, and `query`, and never
+  auto-decide via `downstream_readers`** (Roy, 2026-12-25, enforcing `Process: #290` and `#412` and
+  settling 2026-12-25 broken review `P6`):
+
+  *"1A"*
+
+  **What it settles.** Retires in-place `drop`, `correct`, `patch`, and `recast` on `f` places and
+  excludes `COVERS` (`f`) from `downstream_readers`: `f` places admit only `move` (gated by human
+  `[[matter_approval]]`), `` `clean` ``, and `query`, so Stage `4a` rescues misclassified `f` prose
+  to its owning `a` or `b` place where Stage `4c` binds and reviews it.
+
+- **#452.** **`lost` checks sentence survival at the mark's own cue and agreed `move` destinations
+  without `git_ls_files` filtering, and Stage 7a/7b offers to append dropped history to Stage 1's
+  recorded history home** (Roy, 2026-12-25, enforcing `Process: #104`, `#425`, and `#426` and
+  handling dropped history while non-code `.md` addressing stays out of `0.2.4`):
+
+  *"1A"*
+
+  **What it settles.**
+  1. `flows/lost.py` checks removed sentences only at the mark's own cue and any agreed `move`
+     destination cue (plus freeform draft files), reading files from disk/`jacket` without
+     filtering through `git_ls_files` so untracked scoped files are checked.
+  2. Non-code `.md` addressing remains out of `0.2.4`; removed history sentences appear in Stage 7a
+     `[lost]`, and when Stage 1 recorded a history home, Stage 7a/7b offers to append
+     author-approved dropped history entries there (or file a TODO) instead of discarding them.
+
+- **#453.** **Page `sha` verifies only `MANUSCRIPT ROOT` invariance from run start, with zero
+  intermediate-stage `sha` updates or checks, superseding `Process: #405`** (Roy, 2026-12-25,
+  clarifying `Process: #443` and settling 2026-12-25 broken review `P10`, `P13`, and `P1`'s `sha` contract):
+
+  *"We already discussed this and the sha matching got expanded beyond its scope. The sha is there
+  only to verify that the now MANUSCRIPT_ROOT files that were bound for comment review have not
+  changed since the start of the run. There should not be an intermediate stage sha updates or
+  checks. It is carried through from the binder to the proofs to the docket because I expressly
+  stated I did not want the docket and page setter to depend on things in the binder or even need
+  to read a binder"*
+
+  **What it settles.** Supersedes `Process: #405`:
+  1. Page `sha` records the `MANUSCRIPT ROOT` file digest at run start (or when an out-of-scope
+     arrival file passes `verify_unchanged` and joins the binder) and travels unchanged from
+     binder -> edit copies -> proofs -> `ChiefCopy` -> `Docket` (`Schedule.sha`), keeping `docket`
+     and `proof_setter` independent of `Binder`.
+  2. Intermediate-stage `sha` updates, intermediate-stage `sha` checks, and `_check_declined_shas`
+     are removed; `proof --jacket --only` checks only per-cue `base` dependencies when an earlier
+     edit at that same cue was omitted, and verifies `Schedule.sha` strictly against
+     `MANUSCRIPT ROOT`.
+
+- **#454.** **Stage 7a keeps direct `git diff --no-index` commands and resolves natural-language
+  `--only` exclusions through `<stage>_chief.json`, superseding `Process: #321`** (Roy, 2026-12-25,
+  reconciling `Process: #321` with `#439`):
+
+  *"1A"*
+
+  **What it settles.** Supersedes `Process: #321`'s per-place Stage 7a listing: Stage 7a presents
+  only direct `git diff --no-index` commands, `[lost]`, Proofreader findings, and code concerns
+  (`Process: #439`), and `task-agent` accepts natural-language file or hunk exclusions from the
+  author and looks up the remaining `<stage>:<address>` tokens in `<stage>_chief.json`.
+
+- **#455.** **Freeform `findings.json` and `decided_<stage>.json` move behind CLI validation and
+  per-stage snapshots** (Roy, 2026-12-25, reconciling `Process: #259-#271` with `#30` and `#434`
+  and settling 2026-12-25 broken review `P9`):
+
+  *"1A"*
+
+  **What it settles.** Freeform findings and stage decisions are written and validated through CLI
+  subcommands (unifying `"sources"`, snapshotting per-stage freeform drafts for `stage reopen`,
+  recording freeform relocations for `lost --jacket`, and allowing `prove_unchanged` without
+  `--imprimatur` on freeform-only selections as `UNCHECKED`) while keeping `#411` (no unread-file
+  policing in `check`).
+
+- **#456.** **Set-proof bundles partition `<bundle>/{pages,views,imprimatur.json}` with full
+  cumulative `proof_<stage>/pages/`, and `wrap_key` deduplicates same-quote adjacent literals on
+  parenthesised docstrings** (Roy, 2026-12-25, approving 2026-12-25 broken review `P13`, `P19`, and `P22`
+  recommendations and defaults `1A` and `2A`):
+
+  *"1A / 2A / 3A"*
+
+  **What it settles.**
+  1. `flows/set_proof.py` partitions every set proof into `<bundle>/{pages/, views/,
+     imprimatur.json}` staged atomically outside `<repo>` with a pre-publish `prove_unchanged`
+     check, moves worktree views to `<run-dir>/views<stage>/`, separates `SCRATCH DIR` from
+     `<FREEFORM DIR>/files/`, and keeps `proof_<stage>/pages/` as the full cumulative set proof
+     through `<stage>`.
+  2. `reading/` owns one `ReaderBinding.scan_paragraph` + lazy two-level `fold_sections` +
+     `CommentProjection` grammar shared by `lost` and `differences.compose_comment` / `unify_wraps`
+     (with container `wrap_width: int = 88`), using `quotes = tuple(dict.fromkeys(openers))` on
+     parenthesised multi-literal docstrings.
+
+- **#457.** **Evidence citations accept `path@cue` directly via `address_for` and require exact
+  starting-line matches on `path:line`, removing `WITHIN = 3`** (Roy, 2026-12-25, extending
+  `Process: #325` during the `0.2.4` 2026-12-25 broken review):
+
+  *"1 WITHIN - is it necessary now that we can look at the address comment for the address
+  directly. Instead of being a line number it could be better stated within foo@a2. Then the thing
+  aligns based upon that. We have an address_for call that specifically helps with this. Else
+  Verbatim"*
+
+  **What it settles.** Extends `Process: #325`: `--cite` / `sources[].cite` accepts `path@cue`
+  directly (resolving the cue on the page via `address_for` and checking `verbatim` against that
+  addressed unit without line-number drift), and `path:line` citations (for non-reader files or
+  multi-line code spans) check exact `verbatim` starting on the cited line with `desk/collator.py`'s
+  `WITHIN = 3` fuzz window deleted.

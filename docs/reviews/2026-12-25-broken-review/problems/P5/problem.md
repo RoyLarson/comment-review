@@ -1,0 +1,15 @@
+# P5
+
+- ID: P5
+- Run record: [run-record.md](../../run-record.md)
+- Statement: Incremental single-ruling `disposition` persists and validates against post-disposition `MasterProof` state instead of evaluating accumulated rulings over pre-disposition role state.
+- Consequence: On any multi-item unclosed `ruling<k>.json` proof produced by 0.2.4's single-ruling `disposition` CLI workflow, the copy chief cannot revise an earlier `taken_in` choice (`not carried forward -- a place the roles decided takes only a recast`) or withdraw/re-route an earlier move placement (`not an open move`, with untaken movers already stripped from `Place.filed`), and subsequent `disposition` calls omit `corrections_in_rulings` checks on `f`-place `RecastRuling`s saved in earlier incremental calls.
+- Primary locations: src/comment_review/flows/bus.py:427-500; src/comment_review/flows/bus.py:534-571; src/comment_review/desk/evaluate/passes.py:427-466; src/comment_review/desk/evaluate/move.py:130-131; src/comment_review/desk/evaluate/move.py:256-277; src/comment_review/commands/disposition.py:194-217
+- Parts:
+  - C8 (companion) | Companion finding (no reviewer counterevidence); collator and checker reads of `src/comment_review/flows/bus.py:462-563` confirmed `_on_dispositions` checks `is_open(move)` (line 465) and `can_close(place.state)` (line 481) against serialized post-fold states on `message.proof` and passes only `applied` (line 559) to `corrections_in_rulings`.
+  - W3 (rank 3; category: behavioral, secondary: domain-model, contract; introduced), sites src/comment_review/flows/bus.py:559-563 | Collator and checker reads of `flows/bus.py:534-563` confirmed `corrections_in_rulings(applied, message.human)` omits pre-existing `place.disposition` rulings preserved from prior incremental `disposition` calls.
+  - W4 (rank 4; category: behavioral, secondary: domain-model, contract; introduced) | `recast` cannot substitute for revising an earlier incremental ruling: `keep_ends` (`desk/evaluate/move.py:318-343`) blocks restoring `end.base` on an agreed move, and `recast` stamps `copy-chief` prose rather than adopting a role's side or `original` (`Place.text = None`).
+  - A9 (rank 9; category: architectural, secondary: implementation, contract; introduced), sites src/comment_review/flows/bus.py:462-486; src/comment_review/flows/bus.py:559 | Collator and checker reads of `flows/bus.py:462-486, 559` confirmed these checks fail because `_on_dispositions` inspects post-disposition state and per-call `applied` rather than pre-disposition `marks_pass`/`answers_pass` state plus all active dispositions.
+  - D4 (rank 4; category: domain-model, secondary: contract; introduced) | `marks_pass` and `answers_pass` already re-derive `place.state` during `Fold.run()`, proving `MasterProof` holds the inputs needed to compute pre-disposition role state before `_on_dispositions` validates rulings (once `placement_pass` at `move.py:130` no longer short-circuits serialized `FINAL` placements).
+- Sound contrasts: none
+- Outcome: recommended

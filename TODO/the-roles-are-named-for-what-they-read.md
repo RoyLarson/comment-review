@@ -92,6 +92,7 @@ and deduplication:
         > 2026-11-22 Check: no old role name is left in src/plugin/
 - [ ] T8 | Rename the six agent files to their Vocabulary #39 role ids
         > 2026-11-29 Check: all six agent files, ids, titles match Vocabulary #39
+        > 2026-12-25 Vocabulary #41: sequenced in separate Process #428 plan
 - [ ] T9 | Update Role members in desk/stages.py to Vocabulary #39
         > 2026-11-29 Check: stages.py, topology retire *-context, 6=block-context
 - [ ] T10 | Assign one owner to each of the three stage-4 remit overlaps

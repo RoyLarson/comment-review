@@ -34,6 +34,7 @@ senses: 736 uses in 57 files under `src/comment_review`, 88 in 8 under
 ## Tasks
 
 - [ ] T1 | Rename the `paragraph` term to `passage` in `vocabulary.toml`
+        > 2026-12-25 Vocabulary #41: reaffirmed #37; sequenced in #428 plan
 - [ ] T2 | Move `paragraph` to the retired terms in `docs/vocabulary.md`
 - [ ] T3 | Rename `reading/paragraph.py` to `reading/passage.py`
 - [ ] T4 | Rename `Paragraph` and each identifier naming the unit to `passage`

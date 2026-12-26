@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 42 of 58 tasks closed
+Progress: 42 of 59 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, from the blind rewrite of collator.py -- the prose was
@@ -262,6 +262,7 @@ Four defects in collator.py, found by reading only the code.
 - [ ] T48 | Delete the last KNOWN crossing, results/compositor.py ->
       binder.page, from the area gate
         > 2026-11-22 Check: KNOWN is empty; the area gate still fails a crossing
+        > 2026-12-25 2026-12-25 broken review P23: compositor Page Protocol
 - [ ] T49 | Correct 'those three' in desk/collator.py's member roll to the two
       functions source_verification calls
         > 2026-11-22 Check: grep 'those three' desk/collator.py is empty
@@ -269,11 +270,14 @@ Four defects in collator.py, found by reading only the code.
       replacing source_problems' WITHIN window
         > 2026-11-22 Check: a verbatim one line below its cite is refused
         > 2026-11-22 Check: a two-line verbatim from a CRLF file is found (Process #369)
+        > 2026-12-25 2026-12-25 broken review Ruling 25a (#457): remove WITHIN=3
 - [ ] T51 | Correct flows/fill.py:197's docstring to say the text must start on
       the cited line
         > 2026-11-22 Check: fill.py's docstring names no three-line window
+        > 2026-12-25 2026-12-25 broken review Ruling 25a (#457)
 - [ ] T52 | Correct docs/the-mark.md:361's three-line window to the cited line
         > 2026-11-22 Check: the-mark.md states that verbatim starts on its cited line
+        > 2026-12-25 2026-12-25 broken review Ruling 25a (#457)
 - [ ] T53 | Add the 'mark {n}' fallback desk/collator.py:384 verify_report
       promises for an address-less mark
         > 2026-11-22 Check (M47): a bad cite on an address-less clean names its mark
@@ -287,3 +291,5 @@ Four defects in collator.py, found by reading only the code.
 - [ ] T56 | Rename `desk/collator.py` for the source verification it does
 - [ ] T57 | Find the module that does the collation now
 - [ ] T58 | Determine whether the collating module sits in the right package
+- [ ] T59 | Support path@cue citations via address_for in desk/collator.py
+        > 2026-12-25 Check: --cite path@cue matches verbatim against cue text (#457)

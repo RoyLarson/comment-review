@@ -62,11 +62,13 @@ for leaves of their own.
         > 2026-11-23 comment-review 2026-11-23: approve() has no caller in src or tests
 - [ ] T2 | Move the write in results.compositor.draft out to the flow that calls
       it
+        > 2026-12-25 2026-12-25 broken review P23: compositor.draft write_raw
 - [x] T3 | lossless and identity take strings; read_source left the compositor | 9ae8fd94 | Move
       read_source out of results.compositor lossless and the identity check
 - [x] T4 | results/prove_unchanged holds only dominant_ending | d8946e97 | Move
       read_raw out of results.prove_unchanged
 - [ ] T5 | Move the cited-source read out of desk.collator into the flow
+        > 2026-12-25 2026-12-25 broken review P23: collator cited-source read
 - [x] T6 | Ruled: only flows import machine; recorded as Process #207 | 2150eafe | Decide
       whether commands may reach the machine, or only flows
         > 2026-09-28 Roy: only flows; commands pass strings to flows (#207)
@@ -85,6 +87,7 @@ for leaves of their own.
         > 2026-11-04 Process #104 removes the git call; see lexical-code-identity T16
 - [ ] T11 | Make tests/test_areas.py refuse a `machine` import outside `flows/`
         > 2026-11-22 Check: results/compositor.py's machine import fails the area test
+        > 2026-12-25 2026-12-25 broken review P23: area gate machine rule
 - [x] T12 | Ruled: flow-helpers-placement settles where they go | 0ae9cbb99461eeae2b3f7e5b5932918a6269e958 | Decide
       where the flows modules that decide no order belong
         > 2026-11-23 source, proof_io, reading_context, read_diagnostics, referrers

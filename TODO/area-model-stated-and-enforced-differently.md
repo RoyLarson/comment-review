@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 5 tasks closed
+Progress: 0 of 6 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-11-23 (broken review, 2026-11-23)
@@ -40,6 +40,7 @@ another [A-F2, A-F4, A-F6, A-F7, I-F9; V25]
 - [ ] T1 | Make the area gate enforce the area table docs/conventions.md states
         > 2026-11-23 Symptom: commands-reach-past-flows.md T2
         > 2026-11-23 Symptom: only-a-flow-reaches-the-machine.md T11
+        > 2026-12-25 2026-12-25 broken review P23: upward area imports
 - [ ] T2 | Determine which middle rules belong to desk rather than flows
         > 2026-11-23 Related: flow-helpers-placement.md (#384)
 - [ ] T3 | Determine which component owns writing inter-stage files
@@ -47,3 +48,5 @@ another [A-F2, A-F4, A-F6, A-F7, I-F9; V25]
 - [ ] T4 | Determine where the non-middle modules in desk belong
 - [ ] T5 | Determine the entry skeleton every command shares
         > 2026-11-23 Related: command-entry-points.md; one-obvious-way.md T14
+- [ ] T6 | Refuse reading.<lang> imports outside reading/ in area gate
+        > 2026-12-25 Check: planted reading.rust import in desk/ fails gate (P19, P23)
