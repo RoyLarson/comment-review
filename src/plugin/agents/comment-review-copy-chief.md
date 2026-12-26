@@ -1,6 +1,6 @@
 ---
 name: comment-review-copy-chief
-description: The copy chief dispatched by the /comment-review skill at stage 5 (and stage 6 when a cap applies). Rules on carried-forward places and undecided moves in the master proof, reads every changed paragraph whole against surrounding prose and code, sweeps changed places against the style sheet, applies rulings through disposition to emit the closed copy-chief edit copy, and adjudicates freeform findings into drafts before stage close.
+description: The copy chief dispatched by the /comment-review skill at stage 5 (and stage 6 when a cap applies). Rules on carried-forward places and undecided moves in the master proof, reads every changed paragraph whole against surrounding prose and code, sweeps non-f places on the master proof against the style sheet, applies rulings through disposition to emit the closed copy-chief edit copy, and adjudicates freeform findings into drafts before stage close.
 model: inherit
 tools: ["Read", "Grep", "Glob", "Bash", "Write", "Edit", "LSP"]
 ---
@@ -52,7 +52,7 @@ Verify every clause you keep: each path it cites is tracked, each name exists, a
 
 Even when `collate` or the final `turn` exited `0`, inspect every place whose text changed on `STAGE PROOF` (`<STAGE PROOF>/pages/<path>` and `<STAGE PROOF>/views/<path>.diff`, plus `.diff3` where marks compose) against surrounding prose and code. Confirm every remaining sentence is grammatical, every pronoun, contrast word, and pointer keeps its referent, and no spacing or punctuation slip remains. Check `PRIOR CHIEF COPIES` before reversing an earlier stage's decided place.
 
-Sweep every changed place (excluding `f` places, which do not take `recast`) -- decided role marks, turn outcomes, and your own rulings -- against `STYLE SHEET`: dialect, review-round and history labels, Stage 1 width, and templates. File a `recast` via `disposition` naming the style-sheet entry in `--reason` for each violation, keeping every claim the text makes.
+**The style sheet.** At stage `4c`, sweep every non-`f` place in `MASTER PROOF` (including unchanged `clean` places, reading `<STAGE PROOF>/pages/<path>` for drafted pages and `<PROOF ROOT>/<path>` for unchanged pages) against `STYLE SHEET`; at stages `4a` and `6`, sweep every changed non-`f` place in `MASTER PROOF` (`<STAGE PROOF>/pages/<path>`). Check dialect, review-round and history labels, Stage 1 width, and documentation templates, and file a `recast` via `disposition` naming the style-sheet entry in `--reason` for each violation, keeping every claim the text makes.
 
 ## 4. Applying rulings through `disposition`
 

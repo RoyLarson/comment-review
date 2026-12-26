@@ -119,8 +119,12 @@ asked with `--line '<module>'`, or the closing gap, documentation and back matte
 names both of the file's own; choose between them by address. You ask with a line and answer
 with an address.
 
-Your copy carries no `f` slot. Any role may mark an `f` place it looks up, and the human approves
-each change to one individually.
+Your copy carries no `f` slot (`f` places are frontmatter or backmatter, never seeded in
+`BINDER`). Any role may look up an `f` place with `addresses find --series f` to mark it
+`clean` or `query`. Only `ownership-context` (at stage `4a`) may `move` prose out of or into
+an `f` place, which asks the author via `[[matter_approval]]` before `collate` accepts it. No
+other role may `move` touching an `f` place, and no role, turn rewrite, or copy-chief `recast`
+may edit an `f` place in place.
 
 ## The Edit Copy
 
@@ -384,8 +388,9 @@ Once the code changes, the TODO is a claim the next review checks like any other
 The four roles read the same code from different scopes and can rule differently on one
 sentence. Mark what your role sees; the copy chief rules on the rest. When several roles raise
 the same code concern at one place, the task agent asks the author once and records one
-`[[answer]]` at that place; each asking role replaces its `query` from that answer, and the
-copy chief composes any resulting prose and `TODO:` comment across roles at stage 5.
+`[[code_concern]]` entry in `human.toml` keyed by `at` (holding every asking role's claim
+under `asked`); each asking role receives that shared entry and replaces its `query` via `mark`
+(or `diff_mark` in a turn), and the copy chief rules on any resulting divergence at stage 5.
 
 ## A freeform file
 
@@ -400,12 +405,12 @@ role owes. Your turn packet hands you `BATCH` (your shard's or role's sent turn 
 writes in `{ "<role>": [ ... ] }` shape). Never hand-edit `ANSWERS OUT` with a file-write tool;
 inspect and answer every slot solely with `diff_mark`:
 
-1. **Inspect your sent slots.** Each `escalation` slot carries a three-way `diff3` view showing
-   `<<<<<<< conflict`, `||||||| base`, each role's side separated by `======= <role>`, and
-   `>>>>>>> end` (with `sides` listed above it). Each `composition` slot carries `sides` and the
-   composed `raw_text` (no `diff3` field; inspect the slot in `BATCH` and any `<path>.diff3`
-   under `PROOF VIEWS` when earlier stages composed edits). Each `placement` slot carries
-   `address`, `to`, and `movers` with each mover's `snippet` and arrival `raw_text`.
+1. **Inspect your sent slots.** Each `escalation` and `composition` slot carries `sides` and,
+   when `sides` is non-empty, a three-way `diff3` view showing `<<<<<<< conflict`,
+   `||||||| base`, each role's side separated by `======= <role>`, and `>>>>>>> end`. Each
+   `composition` slot also carries the composed `raw_text` (check any `<path>.diff3` under
+   `PROOF VIEWS` when earlier stages composed edits). Each `placement` slot carries `address`,
+   `to`, and `movers` with each mover's `snippet` and arrival `raw_text`.
 
    ```bash
    "<python>" "<skill>/scripts/comment-review.py" diff_mark --sent "<BATCH>" --role <your role> --show
@@ -447,6 +452,8 @@ inspect and answer every slot solely with `diff_mark`:
      - `query` with `--shape`, `--attempted`, and `--settles` (`outside-my-role` or
        `unable-to-determine` abstains at another role's `add`; `human-review-necessary` asks the
        author);
+     - `withdraw` with `--reason` (only by a role holding a side at this place, and not at an
+       agreed move endpoint -- withdraw on `placement` instead);
      - `correct` or `patch` with `--change` (`'@<path>'`, the whole updated paragraph as raw
        text, no claim keys) and `--cite`.
    - **`placement`**: asks whether a move belongs at its destination (`--address <origin> --to
@@ -464,10 +471,6 @@ inspect and answer every slot solely with `diff_mark`:
    ```bash
    "<python>" "<skill>/scripts/comment-review.py" check --answers "<ANSWERS>" --sent "<BATCH>" --role <your role> --repo "<PROOF ROOT>"
    ```
-
-   When the task agent returns the author's `[[answer]]` for a `query` you filed in a batch,
-   replace that slot's answer with `diff_mark` (without `--append`, or `--clear` then
-   `diff_mark`) and re-run `check --answers`.
 
 ## Before you return: run the check
 
@@ -499,9 +502,10 @@ misplaced delimiter or quote boundaries, doubled or orphaned words, broken point
 slips at `drop` boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a
 fresh `proof --copy` until the comparison views read right before returning the copy.
 
-Exit 5 means human input is pending: a `human-review-necessary` query or approval of a change
-to the file's matter. After checking and inspecting your proof views whenever your marks change
-any page, hand the copy back so the task agent can ask the author.
+Exit 5 means human input is pending: a `human-review-necessary` query or `[[matter_approval]]`
+for an `ownership-context` `move` touching an `f` place. After checking and inspecting your
+proof views whenever your marks change any page, hand the copy back so the task agent can ask
+the author.
 
 For a batch's answers:
 
@@ -514,10 +518,10 @@ For a batch's answers:
 `check --answers` also pairs each answer to the slot you were sent and reads it against that
 slot's question. Run it until it exits 0 or 5.
 
-**When the task agent hands you the author's answer to your query** -- an `[[answer]]` section
-at the place or move `at` naming your role and question (or naming `copy-chief` or another
-asking role when a code concern at `at` was collapsed across roles) and the answer -- replace
-that query with the ruling the answer settles. In a copy, run
+**When the task agent hands you the author's answer to your query** -- a `[[question]]` entry
+naming your role, `at`, and question, or a `[[code_concern]]` entry keyed by `at` whose `asked`
+list includes your role and question -- replace that query with the ruling the answer settles.
+In a copy, run
 `mark --edit-copy "<EDIT COPY>" --withdraw --address <at> --instruction query` and file the ruling the answer settles;
 in a batch, replace that slot's answer with `diff_mark` (without `--append`, or `--clear` then
 `diff_mark`). Then run the check (and, for a copy, proof) steps again.

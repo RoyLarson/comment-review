@@ -39,12 +39,9 @@ AGENT_FACING = (
 #: Commands present in `COMMANDS` before agent prose adopts them.
 DEV_ONLY: frozenset[str] = frozenset({"freeform"})
 
-#: `comment-review.py <name>` or `python <script> <name>` (quoted or unquoted;
-#: `<script>` stands for `<skill>/scripts/comment-review.py` in `compact.md`) --
-#: the name is the first token after the script, never a flag (starts with `-`).
-INVOCATION = re.compile(
-    r'(?:comment-review\.py"?|(?:"<python>"|python)\s+"?<script>"?)\s+(\S+)'
-)
+#: `comment-review.py <name>` (quoted or unquoted) -- the name is the first
+#: token after the script, never a flag (starts with `-`).
+INVOCATION = re.compile(r'comment-review\.py"?\s+(\S+)')
 
 #: The bare lowercase word after the name, continuation lines joined in: the
 #: subcommand of a command that has subcommands.
@@ -439,13 +436,14 @@ def test_inline_backtick_command_flags_are_checked(tmp_path):
     ]
 
 
-def test_quoted_python_and_script_invocations_are_checked(tmp_path):
-    """Quoted `"<python>"` and script paths have their commands and flags checked."""
+def test_quoted_script_path_invocations_are_checked(tmp_path):
+    """Check quoted `"<python>"` and `"<skill>/scripts/comment-review.py"` calls."""
     prose = tmp_path / "prose.md"
     prose.write_text(
         '"<python>" "<skill>/scripts/comment-review.py" addresses \\\n'
         '  find --repo "<R>" --file "<p>" --line 1 --series f\n'
-        '"<python>" "<script>" mark --edit-copy "<copy>" --not-a-real-flag\n',
+        '"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<copy>"'
+        " --not-a-real-flag\n",
         encoding="utf-8",
     )
     found = _invocations([prose])

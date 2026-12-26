@@ -321,7 +321,7 @@ When a cap applies and the binder holds a page, add stage 6, the compaction, to 
 command:
 
 ```bash
-  --stage 6=block-context --cap 6=<cap> --series 6=b,c --admits 6=patch,drop,add,clean,query
+  --stage 6=compact --cap 6=<cap> --series 6=b,c --admits 6=patch,drop,clean,query
 ```
 
 `--build` verifies what it writes and exits 0 when the topology fits the binder. On exit 1 it
@@ -485,59 +485,63 @@ a code concern: offer the author three answers -- `add a TODO` (first, as the de
 `not a concern` and `leave it` -- and record the one chosen; the role knows what each asks of
 it.
 
-When two or more roles raise the same code concern at one place `<at>` (or on the same freeform
-comment), collapse them into one `AskUserQuestion` showing the paragraph at `<at>` and each
-role's raised concern together, rather than asking once per role. For a place on a page, inspect
-pending questions and record every answer in `<run-dir>/human.toml` solely through the `human`
-command (omitting `--role` when multiple roles raised a `code concern` at `<at>` collapses their
-questions into one entry under the first matching asking role, which `collate` and `turn` match
-by `at` across every asking role at that place); for a freeform comment, no `human.toml` entry
-is written (return the answer to the copy chief to settle directly in the freeform draft):
+`<run-dir>/human.toml` holds three tables, written solely through `human`: `[[question]]`
+(ordinary `human-review-necessary` queries), `[[code_concern]]` (code concerns keyed by `at`,
+holding every asking role's claim under `asked`), and `[[matter_approval]]` (approvals or
+declines for `ownership-context` `move`s touching `f` places). When two or more roles raise the
+same code concern at one place `<at>` (or on the same freeform comment), ask once with
+`AskUserQuestion` showing the paragraph at `<at>` and each role's raised concern together.
+For a place on a page, inspect pending prompts and record each decision through `human`
+(omitting `--role` records one `[[code_concern]]` at `<at>` shared across every asking role
+there); for a freeform comment, write no `human.toml` entry (return the answer to the copy
+chief to apply directly in the freeform draft):
 
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" human --jacket "<run-dir>/jacket.json" --stage <stage> \
   --human "<run-dir>/human.toml" --show
 "<python>" "<skill>/scripts/comment-review.py" human --jacket "<run-dir>/jacket.json" --stage <stage> \
-  --human "<run-dir>/human.toml" --at <place or move> --answer '<the human answer>' [--role <role>]
+  --human "<run-dir>/human.toml" --at <place or move> --answer '<the human answer>' \
+  [--kind question|code_concern|matter_approval] [--role <role>] [--question '<text>']
 ```
 
-For questions raised in a turn, pass `--from-proof "<last proof>" --sent "<run-dir>/<stage>_batch<t>.json" --from-answers <role>="<file>"`
-(the combined stage batch file; `--from-answers` is repeatable across sharded role answer files)
-with `--human "<run-dir>/human.toml" --at <place or move> --answer '<the human answer>'` in place
-of `--jacket` and `--stage`.
+For questions raised in a turn, pass `--sent "<run-dir>/<stage>_batch<t>.json" --from-answers <role>="<file>"`
+(with optional `--from-proof "<last proof>"` for `read_from` fallback; `--from-answers` is
+repeatable across sharded role answer files) in place of `--jacket` and `--stage`.
 
-A question reading `approve this <instruction> ... [<12-hex>] to the file's matter: <reason>`
-asks for approval of a real mark (or turn rewrite) that changes an `f` place, moves text out of
-one, or moves text into one -- it is not a `query`. Ask each on its own, showing the text at
-`<at>` (both ends for a move) and the proposed `change`, and record the answer with `human`
-(passing `--question` if needed to pick among multiple questions at `<at>`):
+A line reading `asks matter approval <at>: <role> -- <action> [<12-hex>]: <reason>; record approval or decline in human.toml`
+asks for approval of an `ownership-context` `move` touching an `f` place (out of or into one) --
+it is not a `query`. Ask each approval on its own, showing both ends and the proposed `change`,
+and record the reply in `[[matter_approval]]` with `human` (passing `--kind matter_approval` or
+`--question` when needed to pick among prompts at `<at>`):
 
 - **Approved** (an affirmative `answer` such as `"yes"` or `"approved"`): the copy already holds
-  a real mark (or the turn answers file already holds the rewriting answer), so do not send it
-  back to the role and do not withdraw the mark. Re-run `collate` or `turn` with
-  `--human "<run-dir>/human.toml"` to accept it directly.
-- **Declined** (any non-affirmative `answer`): re-running `collate` or `turn` with `--human`
-  exits `1` refusing that change:
-  - for a copy (`collate --human`), send the copy back to its role to withdraw that mark on its
-    edit copy, re-mark without changing the file's matter, re-run `check`, and re-run `collate`
-    with `--human "<run-dir>/human.toml"`;
-  - for a turn (`turn --human`), send the turn batch back to its role to replace its rewriting
-    answer in `ANSWERS OUT` without changing the file's matter, re-run `check --answers`, and
-    re-run `turn` with `--human "<run-dir>/human.toml"`.
+  the `move` mark, so do not send it back to `ownership-context` and do not withdraw it.
+  Re-run `collate` with `--human "<run-dir>/human.toml"` to accept it.
+- **Declined** (any non-affirmative `answer`): re-running `collate` with `--human` exits `1`
+  refusing that `move`; send the copy back to `ownership-context` to withdraw that mark on its
+  edit copy, re-mark without changing the file's matter, re-run `check`, and re-run `collate`
+  with `--human "<run-dir>/human.toml"`.
 
 For a `human-review-necessary` `query` on a page, `collate --human "<run-dir>/human.toml"` and
 `turn --human "<run-dir>/human.toml"` still exit `5` while any edit copy or turn answer retains
 that `query` (printing `answered by the human <at>: <role> -- <answer>; <role> replaces this
-query with its mark or answer`). For a copy (`collate --human`), send each asking role its
-`[[answer]]` section (or the collapsed `[[answer]]` at `<at>`) with its copy so it withdraws
-its `query`, files the settled mark, and re-runs `check`; for a turn (`turn --human`), send
-each asking role its `[[answer]]` section (or the collapsed `[[answer]]` at `<at>`) with its
-turn batch so it replaces its `query` answer in `ANSWERS OUT` and re-runs `check --answers` --
-then re-run `collate` or `turn` with the same inputs plus `--human "<run-dir>/human.toml"`. When
-multiple roles settle a collapsed code concern at `<at>`, pass the settled marks to the copy chief
-to compose into one text. For a freeform comment, no edit copy holds a `query` mark, so pass the
-author's answer to the copy chief to settle directly in the freeform draft without resuming any
-role.
+query with its mark or answer`). Send each asking role its recorded `[[question]]` or
+`[[code_concern]]` decision (for a shared code concern at `<at>`, resume every asking role
+with the one `[[code_concern]]` entry): for a copy (`collate --human`), each role withdraws
+its `query` with `mark`, files the replacement mark, and re-runs `check`; for a turn
+(`turn --human`), each role replaces its `query` answer in `ANSWERS OUT` with `diff_mark` and
+re-runs `check --answers` -- then re-run `collate` or `turn` with the same inputs plus
+`--human "<run-dir>/human.toml"`. For a freeform comment, no edit copy holds a `query` mark,
+so pass the author's answer to the copy chief to apply directly in the freeform draft without
+resuming any role.
+
+**Withdrawal, clearing, and disposition.** Keep the three acts distinct:
+- Pre-collation edit-copy correction: the owning reviewer uses `mark` with `--withdraw` (then
+  files its replacement mark).
+- Turn batch correction: the owning reviewer uses `diff_mark` with `--clear` to clear a slot
+  before re-filing, or `--instruction withdraw` to withdraw its proposal in the turn.
+- Copy-chief ruling: `comment-review:comment-review-copy-chief` uses `disposition` with
+  `--ruling` (`taken_in` or `recast`).
 
 **Turns.** When `collate` writes a batch, apply `--turns`: when `--turns <n>` is passed explicitly,
 cap turns at `<n>` (`0` skips turns and sends carried-forward items directly to
@@ -625,17 +629,17 @@ run `collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6
 directly on the empty seeded copy or copies and close the stage with
 `stage close --jacket "<run-dir>/jacket.json" --stage 6 --chief "<run-dir>/6_chief.json" --repo .`.
 
-Otherwise dispatch `comment-review:comment-review-compact` with `VOCABULARY`
+Otherwise dispatch `comment-review:comment-review-compact` with [`references/compact.md`](references/compact.md)
+pasted whole and these packet keys: `PYTHON` (`<python>`), `VOCABULARY`
 (`<skill>/scripts/comment_review/references/vocabulary.toml`, reading `[roles].compact` plus
-`all`), `PYTHON` (`<python>`), its edit copy and received binder,
-[`references/compact.md`](references/compact.md) pasted whole, the style sheet, the cap, the
-helper script's path (`<skill>/scripts/comment-review.py`) and `<skill>`, `MANUSCRIPT ROOT`
-(absolute repo root, the manuscript), `PROOF ROOT` (`"<run-dir>/root6"`, the set proof pages
-root), `PROOF VIEWS` (`"<run-dir>/views6"`), and `SCRATCH DIR` (a scratch directory outside the
-repo root, such as `"<run-dir>/scratch/compact"`). Check the copy against its received binder with `--repo "<run-dir>/root6"`, fold with
+`all`), `SKILL DIR` (`<skill>`), `MANUSCRIPT ROOT` (absolute repo root holding the untouched
+manuscript), `PROOF ROOT` (`<run-dir>/root6`), `PROOF VIEWS` (`<run-dir>/views6`), `SCRATCH DIR`
+(`<run-dir>/scratch/compact`, outside the repo root), `BINDER` (its received binder),
+`EDIT COPY` (its edit copy), `CAP` (the line cap), and `STYLE SHEET`. Check the returned copy
+against its received binder with `--repo "<run-dir>/root6"`, fold with
 `collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json" --chief-out "<run-dir>/6_chief.json"`,
-dispatch `comment-review:comment-review-copy-chief` as in stage 5 with `MASTER PROOF`
-(`"<run-dir>/6_proof0.json"`) and `CHIEF OUT` (`"<run-dir>/6_chief.json"`), and close with
+and dispatch `comment-review:comment-review-copy-chief` as in stage 5 with `MASTER PROOF`
+(`"<run-dir>/6_proof0.json"`) and `CHIEF OUT` (`"<run-dir>/6_chief.json"`) before
 `stage close --jacket "<run-dir>/jacket.json" --stage 6 --chief "<run-dir>/6_chief.json" --repo .`:
 no other role reads the condenser's changes, so each one is put to the copy chief.
 
