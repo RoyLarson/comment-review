@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 2 of 16 tasks closed
+Progress: 9 of 16 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -37,21 +37,26 @@ found eleven checks that pass green over defects they exist to catch:
 
 ## Tasks
 
-- [ ] T1 | Refuse tuple literals in shipped except clauses in
-      check_shipped_syntax
+- [x] T1 | Refused tuple literals in ExceptHandler across shipped Python files | ae642b67 | Refuse
+      tuple literals in shipped except clauses in check_shipped_syntax
         > 2026-12-25 Check: planted except (OSError, ValueError) fails syntax check
-- [ ] T2 | Track module-level type-alias assignments in check_shipped_syntax
+- [x] T2 | Tracked module-level Assign and AnnAssign aliases in check_shipped_syntax | ae642b67 | Track
+      module-level type-alias assignments in check_shipped_syntax
         > 2026-12-25 Check: forward ref above an Assign alias fails syntax check
 - [x] T3 | test_skill_commands checks agents/*.md with DEV_ONLY empty | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Add
       src/plugin/agents/*.md to test_skill_commands.py inputs
         > 2026-12-25 Check: bogus flag in an agent markdown file fails gate
-- [ ] T4 | Validate shipped frontmatter blocks as YAML in test_frontmatter
+- [x] T4 | Validated shipped YAML frontmatter fences, quotes, lists, and flow arrays | ae642b67 | Validate
+      shipped frontmatter blocks as YAML in test_frontmatter
         > 2026-12-25 Check: unclosed quote in frontmatter fails test_frontmatter
-- [ ] T5 | Require exact generated table match in test_brief_table.py
+- [x] T5 | Enforced exact generated inner block and unique markers in test_brief_table | ae642b67 | Require
+      exact generated table match in test_brief_table.py
         > 2026-12-25 Check: extra text inside generated markers fails test_brief_table
-- [ ] T6 | Detect utf8_console calls via AST in test_shipped_cli_encoding
+- [x] T6 | Detected utf8_console and reconfigure calls via AST in test_shipped_cli_encoding | ae642b67 | Detect
+      utf8_console calls via AST in test_shipped_cli_encoding
         > 2026-12-25 Check: utf8_console() only in a comment fails encoding gate
-- [ ] T7 | Audit Mark subclasses in test_mark_shape.py prose-field checks
+- [x] T7 | Audited recursive Mark subclasses for undeclared ClassVars and fields | ae642b67 | Audit
+      Mark subclasses in test_mark_shape.py prose-field checks
         > 2026-12-25 Check: ClassVar[str] added on MoveMark fails test_mark_shape
 - [ ] T8 | Scope retired-word mention exemptions by file in check_vocabulary
         > 2026-12-25 Check: backticked retired word outside its target file fails
@@ -62,7 +67,8 @@ found eleven checks that pass green over defects they exist to catch:
 - [x] T11 | test_agent_tools forbids Write and Edit on proofreader agent | 0aef0fba9dec375e4ad8676d5105297ed4e911e1 | Scope
       test_agent_tools.py write tools to roles that write files
         > 2026-12-25 Check: test_agent_tools forbids Write plus Edit on proofreader
-- [ ] T12 | Widen row-table gate to string literals plus subclass checks
+- [x] T12 | Replaced row-table regex with single-pass AST visitor and MoveFiling Protocol | ae642b67 | Widen
+      row-table gate to string literals plus subclass checks
         > 2026-12-25 Check: planted RecastRuling isinstance in flows/ fails gate (P3)
 - [ ] T13 | Reconcile docs/vocabulary.md with 0.2.4 terms plus Kind polysemy
         > 2026-12-25 Check: docs/vocabulary.md matches vocabulary.toml plus Kind (P32)
