@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 14 of 44 tasks closed
+Progress: 20 of 44 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -37,10 +37,12 @@ mismatches:
 
 ## Tasks
 
-- [ ] T1 | Exclude turn-level deferrals from second-party approval on places
+- [x] T1 | Turn-level deferrals excluded from second-party approval via _turn_stances | 8c7482bc | Exclude
+      turn-level deferrals from second-party approval on places
         > 2026-12-25 Check: lone proposal beside turn deferrals routes to copy-chief
         > 2026-12-25 2026-12-25 broken review Ruling 5 (#445): escalation convergence
-- [ ] T2 | Exclude turn-level withdrawals from second-party place approval
+- [x] T2 | Turn-level withdrawals excluded from second-party approval via _turn_stances | 8c7482bc | Exclude
+      turn-level withdrawals from second-party place approval
         > 2026-12-25 Check: lone remaining side after turn withdrawal routes to chief
         > 2026-12-25 2026-12-25 broken review Ruling 5 (#445), P30
 - [x] T3 | Refused cross-type wire and CLI fields on Disposition rulings | 9aab17f6 | Refuse
@@ -108,9 +110,11 @@ mismatches:
 - [x] T26 | Added compact actor on StageActor and CopyActor across topology and copies | 9aab17f6 | Support
       compact stage actor across topology, copies, proofs
         > 2026-12-25 Check: --stage 6=compact stamps role compact on copies (P8, #41)
-- [ ] T27 | Render diff3 conflict views on COMPOSITION turn slots
+- [x] T27 | COMPOSITION turn slots carry and render diff3 alongside raw_text | 8c7482bc | Render
+      diff3 conflict views on COMPOSITION turn slots
         > 2026-12-25 Check: composition slot carries base plus per-role diff3 (#445)
-- [ ] T28 | Support withdraw answers on COMPOSITION turn slots
+- [x] T28 | COMPOSITION slots admit withdraw with authored-side recomposition | 8c7482bc | Support
+      withdraw answers on COMPOSITION turn slots
         > 2026-12-25 Check: composition withdraw retracts proposer side (#445, P30)
 - [-] T29 | Reissued as T43 without ruling-triggering keyword | 19c952ee | Settle
       hold-plus-agree escalations beside bystander `clean` marks
@@ -137,11 +141,13 @@ mismatches:
         > 2026-12-25 Check: proof --copy exits 1 BROKEN on invalid EditCopy JSON (P18)
 - [ ] T40 | Route exit-2 CLI diagnostics to stderr across commands/
         > 2026-12-25 Check: UNREADABLE exit-2 failures write messages to stderr (P18)
-- [ ] T41 | Rename is_open to is_undecided across move modules
+- [x] T41 | Renamed Move.is_open to is_undecided across desk and flows | 8c7482bc | Rename
+      is_open to is_undecided across move modules
         > 2026-12-25 Check: move refusal reports undecided move instead of open (P31)
 - [ ] T42 | Name disposition CLI flag in Disposition validation errors
         > 2026-12-25 Check: invalid disposition flag message names --ruling (P28)
-- [ ] T43 | Close hold-plus-agree escalations beside bystander `clean` marks
+- [x] T43 | Two-role ESCALATION convergence closes AGREED beside `clean` bystanders | 8c7482bc | Close
+      hold-plus-agree escalations beside bystander `clean` marks
         > 2026-12-25 Check: hold+agree closes; hold+withdraw asks bystander (#445)
 - [ ] T44 | Delete unreachable --recast-prose in commands/human.py
         > 2026-12-26 Check: human.py drops --recast-prose; ownership moves f (#458)

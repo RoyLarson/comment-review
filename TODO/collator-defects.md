@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 42 of 59 tasks closed
+Progress: 46 of 59 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-08-30 (2026-08-30, from the blind rewrite of collator.py -- the prose was
@@ -266,16 +266,18 @@ Four defects in collator.py, found by reading only the code.
 - [ ] T49 | Correct 'those three' in desk/collator.py's member roll to the two
       functions source_verification calls
         > 2026-11-22 Check: grep 'those three' desk/collator.py is empty
-- [ ] T50 | Refuse a source whose `verbatim` does not start on its cited line,
-      replacing source_problems' WITHIN window
+- [x] T50 | Removed WITHIN=3; path:line verbatim must start on cited line | 8c7482bc | Refuse
+      a source whose `verbatim` does not start on its cited line, replacing
+      source_problems' WITHIN window
         > 2026-11-22 Check: a verbatim one line below its cite is refused
         > 2026-11-22 Check: a two-line verbatim from a CRLF file is found (Process #369)
         > 2026-12-25 2026-12-25 broken review Ruling 25a (#457): remove WITHIN=3
-- [ ] T51 | Correct flows/fill.py:197's docstring to say the text must start on
-      the cited line
+- [x] T51 | Updated flows/fill.py quoted_sources docstring for exact starting line | 8c7482bc | Correct
+      flows/fill.py:197's docstring to say the text must start on the cited line
         > 2026-11-22 Check: fill.py's docstring names no three-line window
         > 2026-12-25 2026-12-25 broken review Ruling 25a (#457)
-- [ ] T52 | Correct docs/the-mark.md:361's three-line window to the cited line
+- [x] T52 | Updated docs/the-mark.md source contract to exact cited line plus path@cue | 8c7482bc | Correct
+      docs/the-mark.md:361's three-line window to the cited line
         > 2026-11-22 Check: the-mark.md states that verbatim starts on its cited line
         > 2026-12-25 2026-12-25 broken review Ruling 25a (#457)
 - [ ] T53 | Add the 'mark {n}' fallback desk/collator.py:384 verify_report
@@ -291,5 +293,6 @@ Four defects in collator.py, found by reading only the code.
 - [ ] T56 | Rename `desk/collator.py` for the source verification it does
 - [ ] T57 | Find the module that does the collation now
 - [ ] T58 | Determine whether the collating module sits in the right package
-- [ ] T59 | Support path@cue citations via address_for in desk/collator.py
+- [x] T59 | Implemented CueLookup protocol and canonical path@cue citation resolution | 8c7482bc | Support
+      path@cue citations via address_for in desk/collator.py
         > 2026-12-25 Check: --cite path@cue matches verbatim against cue text (#457)
