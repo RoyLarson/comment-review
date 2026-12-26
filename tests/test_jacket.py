@@ -209,13 +209,13 @@ def _build_into_run(tmp_path, monkeypatch, capsys, *extra: str):
         "--stage",
         "4c=block-context/2,function-context,module-context",
         "--stage",
-        "6=block-context",
+        "6=compact",
         "--cap",
         "6=12",
         "--series",
         "6=b,c",
         "--admits",
-        "6=patch,drop,add,clean,query",
+        "6=patch,drop,clean,query",
         *extra,
         with_stderr=True,
     )
@@ -252,8 +252,8 @@ def test_topology_build_writes_every_row_into_the_jacket_including_compaction(
     assert compaction.reads == "revise:4c"
     assert compaction.cap == 12
     assert compaction.series == ("b", "c")
-    assert compaction.admits == ("patch", "drop", "add", "clean", "query")
-    assert [d.role for d in compaction.dispatches] == ["block-context"]
+    assert compaction.admits == ("patch", "drop", "clean", "query")
+    assert [d.role for d in compaction.dispatches] == ["compact"]
 
     again, _ = load_jacket(tmp_path / "run" / JACKET_FILE)
     assert again is not None and read(again.topology) == (stages, "")

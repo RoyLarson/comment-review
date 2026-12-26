@@ -30,7 +30,7 @@ from pathlib import Path
 
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page, RedactedPage
-from comment_review.desk.stages import Dispatch, Role, Stage
+from comment_review.desk.stages import Dispatch, Stage, StageActor
 from comment_review.differences import DEFAULT_WRAP_WIDTH
 from comment_review.flows.distribute import admit_binder, assigned_binder, seed
 from comment_review.flows.proof_io import save_json
@@ -223,7 +223,7 @@ def partition(
         for dispatch in stage.dispatches
     ]
 
-    by_role: dict[Role, list[_RoleShard]] = {}
+    by_role: dict[StageActor, list[_RoleShard]] = {}
     for idx, (dispatch, matched, freeform) in enumerate(shards):
         by_role.setdefault(dispatch.role, []).append((idx, matched, freeform))
 

@@ -36,9 +36,10 @@ from comment_review.binder.binder import Binder
 from comment_review.desk import report as events
 from comment_review.desk.collator import Cache, Problem, verify_report
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
+from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Touch
-from comment_review.desk.stages import Stage, deals, not_admitted
+from comment_review.desk.stages import Role, Stage, deals, not_admitted, not_dealt
 from comment_review.desk.work.fold import Fold
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.flows.human import (
@@ -66,6 +67,7 @@ from comment_review.reading.addresser import (
     cue_of,
     folded,
     holds_carriage_return,
+    is_matter,
 )
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
@@ -189,6 +191,8 @@ def admit(
     if stage is not None:
         problems += _dealt_problems(copies, stage)
     problems += _admitted_problems(copies, row)
+    problems += _matter_problems(copies)
+    problems += _dealt_scope_problems(copies, row, binder, paths, root, pages, table)
     if row is not None:
         problems += _stage_problems(row, copies)
     effective_width = copies[0].wrap_width if copies else DEFAULT_WRAP_WIDTH
@@ -775,3 +779,150 @@ def _admitted_problems(copies: list[EditCopy], stage: Stage | None) -> list[Prob
 def _named(admits: tuple[str, ...]) -> str:
     """What a set of admitted instructions is called in a reason."""
     return ", ".join(admits) if admits else "every instruction"
+
+
+def _named_series(series: tuple[str, ...]) -> str:
+    """What a set of dealt series letters is called in a reason."""
+    return ", ".join(series) if series else "every series"
+
+
+def matter_mark_problem(
+    role: str,
+    instruction: object,
+    places: tuple[str, ...],
+    *,
+    admitted_on_matter: bool,
+    is_move: bool,
+    allow_chief: bool = False,
+) -> str:
+    """Refusal text when a mark violates `f`-series admission, or ""."""
+    matter = [where for where in places if is_matter(where)]
+    if not matter:
+        return ""
+    if not admitted_on_matter:
+        return (
+            f"{instruction} is not admitted on an f place"
+            " -- only clean, query, and ownership-context move are"
+        )
+    allowed = (
+        (Role.OWNERSHIP_CONTEXT, CHIEF) if allow_chief else (Role.OWNERSHIP_CONTEXT,)
+    )
+    if is_move and role not in allowed:
+        return f"only {Role.OWNERSHIP_CONTEXT} may move an f place ({matter[0]})"
+    return ""
+
+
+def _matter_problems(copies: list[EditCopy]) -> list[Problem]:
+    """Refuse disallowed instructions and non-ownership moves touching `f` places."""
+    problems: list[Problem] = []
+    for copy in copies:
+        for sheet in copy.sheets:
+            for mark in sheet.marks:
+                row = INSTRUCTIONS[mark.instruction]
+                places = tuple(where for where, _ in row.places(mark))
+                why = matter_mark_problem(
+                    copy.role,
+                    mark.instruction,
+                    places,
+                    admitted_on_matter=mark.admitted_on_matter,
+                    is_move=row.is_move,
+                    allow_chief=True,
+                )
+                if why:
+                    problems.append(Problem(copy.role, mark.address, why))
+    return problems
+
+
+def _undealt_mark_problems(
+    copy: EditCopy,
+    named: str,
+    series: tuple[str, ...],
+    cap: int,
+    binder_lines: Mapping[str, int] | None,
+    paths: list[str],
+    root: Path,
+    pages: PageCache,
+    imprints: Mapping[str, Imprint],
+    printed: dict[str, str],
+) -> list[Problem]:
+    """Refuse marks on `copy` touching places outside `(series, cap)`."""
+    problems: list[Problem] = []
+    for sheet in copy.sheets:
+        for mark in sheet.marks:
+            spec = INSTRUCTIONS[mark.instruction]
+            for where, _touch in spec.places(mark):
+                check_cap = cap
+                lines = 0
+                if binder_lines is not None:
+                    lines = binder_lines.get(where, 0)
+                elif cap > 0:
+                    addr = cue_of(where)
+                    name = printed.get(addr.path)
+                    if name is None:
+                        name = printed_name(addr.path, paths, root) or addr.path
+                        printed[addr.path] = name
+                    real, page = page_named(name, paths, root, pages, imprints=imprints)
+                    if isinstance(page, ReadFailure):
+                        check_cap = 0
+                    else:
+                        lines = pages[real].lines_at(addr.cue)
+                why = not_dealt(named, series, check_cap, where, lines)
+                if why:
+                    problems.append(Problem(copy.role, mark.address, why))
+    return problems
+
+
+def _dealt_scope_problems(
+    copies: list[EditCopy],
+    row: Stage | None,
+    binder: Binder | None,
+    paths: list[str],
+    root: Path,
+    pages: PageCache,
+    imprints: Mapping[str, Imprint],
+) -> list[Problem]:
+    """Refuse tampered `series`/`cap` and marks placed outside the stage's deal."""
+    problems: list[Problem] = []
+    binder_lines: Mapping[str, int] | None = None
+    printed: dict[str, str] = {}
+    for copy in copies:
+        series = tuple(row.series) if row is not None else copy.series
+        cap = row.cap if row is not None else copy.cap
+        named = row.name if row is not None else copy.stage
+        if row is not None and copy.series != tuple(row.series):
+            problems.append(
+                Problem(
+                    copy.role,
+                    "",
+                    f"says it deals {_named_series(copy.series)}, and stage"
+                    f" {row.name}'s row deals {_named_series(tuple(row.series))}"
+                    " -- what a stage deals is the row's, not the copy's",
+                )
+            )
+        if row is not None and copy.cap != row.cap:
+            problems.append(
+                Problem(
+                    copy.role,
+                    "",
+                    f"says its cap is {copy.cap}, and stage {row.name}'s row has"
+                    f" cap {row.cap} -- what a stage deals is the row's, not the"
+                    " copy's",
+                )
+            )
+        if not series and cap == 0:
+            continue
+        if cap > 0 and binder is not None and binder_lines is None:
+            binder_lines = {p.address: p.lines for p in binder.paragraphs}
+        problems += _undealt_mark_problems(
+            copy,
+            named,
+            series,
+            cap,
+            binder_lines,
+            paths,
+            root,
+            pages,
+            imprints,
+            printed,
+        )
+    return problems

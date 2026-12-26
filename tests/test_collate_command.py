@@ -1220,94 +1220,109 @@ def test_an_undecided_move_prints_one_line_and_sets_the_exit_code():
     assert code_for([contested, events.Committed()]) == ESCALATIONS
 
 
-class TestACorrectionToTheMatterAsksTheHuman:
-    """`decision-log.md Process: #274`, `#287`, `#289`: a mark that changes an
-    `f` place is put to the human on its own, and the run pauses for the answer."""
+class TestAnFOwnershipMoveAsksTheHuman:
+    """An `ownership-context` move touching an `f` place pauses for human
+    approval; in-place `f` edits and non-`ownership-context` `f` moves exit
+    `BROKEN`."""
 
     MARKS = {"ownership-context": {"m.py@b1": a_clean("m.py@b1")}}
 
     @staticmethod
-    def _add() -> dict:
-        """An `add` at the empty `m.py@f0`, which reads as its own snippet."""
-        mark = an_add("m.py@f0")
-        mark["raw_text"] = mark["change"]
-        return mark
-
-    def test_an_add_at_f0_pauses_for_the_human(self, tmp_path, monkeypatch, capsys):
-        code, out = run(
-            tmp_path,
-            self.MARKS,
-            monkeypatch,
-            capsys,
-            appended=[self._add()],
+    def _move() -> dict:
+        return a_move(
+            "m.py@b1",
+            "m.py@f0",
+            change="# one",
+            reads="# one\n",
         )
-        assert code == report.ASKS_THE_HUMAN, out
-        assert "m.py@f0" in out
-        assert not (tmp_path / "proof.json").exists()
 
     @classmethod
     def _asked_question(cls) -> str:
         import hashlib
 
-        digest = hashlib.sha256(cls._add()["raw_text"].encode("utf-8")).hexdigest()[:12]
+        move = cls._move()
+        text = f"{move['change']}\0{move['raw_text']}"
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
         return (
-            f"approve this add [{digest}] to the file's matter:"
-            " written for the mark helpers (add)"
+            f"approve this move -> m.py@f0 [{digest}] to the file's matter:"
+            f" {move['reason']}"
         )
 
-    def _human(self, tmp_path, question, answer="yes"):
+    def _human(self, tmp_path, at, question, answer="yes"):
         human = tmp_path / "human.toml"
         human.write_text(
-            '[[answer]]\nrole = "ownership-context"\nat = "m.py@f0"\n'
+            f'[[answer]]\nrole = "ownership-context"\nat = "{at}"\n'
             f'question = "{question}"\nanswer = "{answer}"\n',
             encoding="utf-8",
         )
         return str(human)
 
-    def test_an_answer_to_another_question_at_f0_does_not_approve_it(
+    def test_an_ownership_move_into_f0_pauses_for_the_human(
         self, tmp_path, monkeypatch, capsys
     ):
+        marks = {"ownership-context": {"m.py@b1": self._move()}}
+        code, out = run(tmp_path, marks, monkeypatch, capsys)
+        assert code == report.ASKS_THE_HUMAN, out
+        assert "m.py@f0" in out
+        assert not (tmp_path / "proof.json").exists()
+
+    def test_an_answer_to_another_question_does_not_approve_the_move(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        marks = {"ownership-context": {"m.py@b1": self._move()}}
         code, out = run(
             tmp_path,
-            self.MARKS,
+            marks,
             monkeypatch,
             capsys,
             "--human",
-            self._human(tmp_path, "Is the licence current?"),
-            appended=[self._add()],
+            self._human(tmp_path, "m.py@b1", "Is the licence current?"),
         )
         assert code == report.ASKS_THE_HUMAN, out
         assert "file's matter" in out
 
-    def test_an_answered_add_at_f0_is_not_asked_again(
+    def test_an_approved_ownership_move_into_f0_is_not_asked_again(
         self, tmp_path, monkeypatch, capsys
     ):
+        marks = {"ownership-context": {"m.py@b1": self._move()}}
         code, out = run(
             tmp_path,
-            self.MARKS,
+            marks,
             monkeypatch,
             capsys,
             "--human",
-            self._human(tmp_path, self._asked_question()),
-            appended=[self._add()],
+            self._human(tmp_path, "m.py@b1", self._asked_question()),
         )
         assert code != report.ASKS_THE_HUMAN, out
         assert "file's matter" not in out
 
-    def test_a_declined_add_at_f0_exits_broken_until_withdrawn(
+    def test_a_declined_ownership_move_into_f0_exits_broken(
         self, tmp_path, monkeypatch, capsys
     ):
+        marks = {"ownership-context": {"m.py@b1": self._move()}}
+        code, out = run(
+            tmp_path,
+            marks,
+            monkeypatch,
+            capsys,
+            "--human",
+            self._human(tmp_path, "m.py@b1", self._asked_question(), answer="no"),
+        )
+        assert code == report.BROKEN, out
+        assert "the human declined this matter change ('no') -- withdraw it" in out
+
+    def test_an_in_place_add_at_f0_exits_broken(self, tmp_path, monkeypatch, capsys):
+        mark = an_add("m.py@f0")
+        mark["raw_text"] = mark["change"]
         code, out = run(
             tmp_path,
             self.MARKS,
             monkeypatch,
             capsys,
-            "--human",
-            self._human(tmp_path, self._asked_question(), answer="no"),
-            appended=[self._add()],
+            appended=[mark],
         )
         assert code == report.BROKEN, out
-        assert "the human declined this matter change ('no') -- withdraw it" in out
+        assert "f place" in out
 
 
 def test_sharded_collate_deals_per_shard_batches_and_turn_joins_them(

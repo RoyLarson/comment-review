@@ -35,19 +35,28 @@ class HeldPage:
     source: Source | ReadFailure | None
     result: Page | ReadFailure
     _texts_by_cue: Mapping[str, str] = field(init=False, repr=False, compare=False)
+    _lines_by_cue: Mapping[str, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Index the first paragraph raw text by cue for O(1) lookups."""
+        """Index the first paragraph raw text and line count by cue."""
         texts: dict[str, str] = {}
+        lines: dict[str, int] = {}
         if isinstance(self.result, Page):
             for paragraph in self.result.paragraphs:
                 if paragraph.address:
-                    texts.setdefault(cue_of(paragraph.address).cue, paragraph.raw_text)
+                    cue = cue_of(paragraph.address).cue
+                    texts.setdefault(cue, paragraph.raw_text)
+                    lines.setdefault(cue, paragraph.lines)
         object.__setattr__(self, "_texts_by_cue", texts)
+        object.__setattr__(self, "_lines_by_cue", lines)
 
     def text_at(self, cue: str) -> str:
         """Return the raw text of the first paragraph at `cue`, or empty string."""
         return self._texts_by_cue.get(cue, "")
+
+    def lines_at(self, cue: str) -> int:
+        """Return the counted line length of the first paragraph at `cue`, or 0."""
+        return self._lines_by_cue.get(cue, 0)
 
 
 PageCache = dict[str, HeldPage]

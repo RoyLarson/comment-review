@@ -30,7 +30,7 @@ from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.state import State
-from comment_review.desk.stages import Dispatch, Kind, Role, Stage
+from comment_review.desk.stages import COMPACT, Dispatch, Kind, Role, Stage
 from comment_review.flows.bus import (
     AnswersReturned,
     CopiesReturned,
@@ -528,29 +528,36 @@ def test_a_copy_from_another_tree_rolls_the_fold_back(tmp_path):
 
 
 #: A stage dealt the `b` places over a cap of two lines, admitting the edit
-#: instructions -- `decision-log.md Process: #193`. Its dispatch is the one
-#: role these cases return a copy for.
+#: instructions without `add`.
 COMPACTING = Stage(
     name="6",
     kind=Kind.EDITORIAL,
     reads="revise:4",
-    dispatches=(Dispatch(Role.BLOCK_CONTEXT, ()),),
+    dispatches=(Dispatch(COMPACT, ()),),
     cap=2,
     series=("b",),
-    admits=("patch", "drop", "add", "clean"),
+    admits=("patch", "drop", "clean", "query"),
 )
 
 
-def _dealt(tmp_path, by_role, admits=("patch", "drop", "add", "clean"), stage="6"):
-    """One copy of a compacting stage, as a role hand-edits it before returning.
-
-    The copy is seeded for real and its `admits` is then written over, which
-    is the whole subject: a role that widens or clears its own copy's field
-    has changed the only thing `mark` and `check` read.
-    """
+def _dealt(
+    tmp_path,
+    by_role,
+    admits=("patch", "drop", "clean", "query"),
+    stage="6",
+    series=COMPACTING.series,
+    cap=COMPACTING.cap,
+):
+    """One copy of a compacting stage, as a role hand-edits it before returning."""
     message = _message(tmp_path, by_role)
-    message.copies[0] = replace(message.copies[0], stage=stage, admits=admits)
-    # `_replace` rather than `dataclasses.replace`: a message is a NamedTuple.
+    message.copies[0] = replace(
+        message.copies[0],
+        role=COMPACT,
+        stage=stage,
+        admits=admits,
+        series=series,
+        cap=cap,
+    )
     return message._replace(stage=COMPACTING.name, topology=COMPACTING)
 
 
@@ -565,35 +572,49 @@ A_CORRECT = {
 
 
 def test_a_copy_that_widened_its_own_admits_is_refused_at_the_fold(tmp_path):
-    """`decision-log.md Process: #193`. What a stage admits is the topology's
-    row, and a copy is not where it is decided: a role that added `correct`
-    to its own copy's `admits` passes `mark` and `check`, which read that
-    field, and is refused here -- twice, once for the field and once for the
-    mark it let through."""
+    """What a stage admits is the topology's row, not the copy's."""
     out, result = handle(_dealt(tmp_path, A_CORRECT, admits=("patch", "correct")))
     assert result is None
     refused = [one for one in out if isinstance(one, events.Refused)]
     assert [one.address for one in refused] == ["", "m.py@b1"]
-    assert all(one.role == "block-context" for one in refused)
+    assert all(one.role == COMPACT for one in refused)
     assert "correct" in refused[0].reasons[0] and "6" in refused[0].reasons[0]
     assert "and not correct" in refused[1].reasons[0]
     assert any(isinstance(one, events.RolledBack) for one in out)
 
 
 def test_a_copy_that_cleared_its_own_admits_is_refused_at_the_fold(tmp_path):
-    """An empty `admits` reads as *every instruction* wherever it is asked, so
-    clearing the field is how a copy escapes the rule. The row is what it is
-    held to."""
+    """Clearing `admits` on the copy is caught against the topology row."""
     out, result = handle(_dealt(tmp_path, A_CORRECT, admits=()))
     assert result is None
     refused = [one for one in out if isinstance(one, events.Refused)]
     assert [one.address for one in refused] == ["", "m.py@b1"]
 
 
+def test_a_copy_that_tampered_with_series_or_cap_is_refused_at_the_fold(tmp_path):
+    hand = {
+        "block-context": {
+            "m.py@b1": a_patch("m.py@b1", "two", "2", "# one\n# 2\n# three"),
+            "m.py@b2": a_clean("m.py@b2"),
+        }
+    }
+    out, result = handle(_dealt(tmp_path, hand, series=("a", "b")))
+    assert result is None
+    assert any(
+        isinstance(one, events.Refused)
+        and "every series" not in one.reasons[0]
+        and "a, b" in one.reasons[0]
+        for one in out
+    )
+    out, result = handle(_dealt(tmp_path, hand, cap=0))
+    assert result is None
+    assert any(
+        isinstance(one, events.Refused) and "cap is 0" in one.reasons[0] for one in out
+    )
+
+
 def test_a_copy_that_agrees_with_the_row_folds(tmp_path):
-    """The control: the same hand, with the marks the row admits, commits --
-    so what the two cases above refuse is the instruction and the field, not
-    the stage."""
+    """The control: the same hand, with the marks the row admits, commits."""
     hand = {
         "block-context": {
             "m.py@b1": a_patch("m.py@b1", "two", "2", "# one\n# 2\n# three"),
@@ -604,13 +625,96 @@ def test_a_copy_that_agrees_with_the_row_folds(tmp_path):
     assert result is not None, [one for one in out if isinstance(one, events.Refused)]
 
 
+def test_master_proof_deserialize_refuses_admits_mismatch_and_turn_enforces_admits(
+    tmp_path,
+):
+    two_role = Stage(
+        name="6",
+        kind=Kind.EDITORIAL,
+        reads="revise:4",
+        dispatches=(Dispatch(COMPACT, ()), Dispatch(Role.FUNCTION_CONTEXT, ())),
+        cap=2,
+        series=("b",),
+        admits=("patch", "drop", "clean", "query"),
+    )
+    hand = {
+        COMPACT: {
+            "m.py@b1": a_patch("m.py@b1", "two", "2", "# one\n# 2\n# three"),
+            "m.py@b2": a_clean("m.py@b2"),
+        },
+        Role.FUNCTION_CONTEXT: {
+            "m.py@b1": a_patch("m.py@b1", "two", "II", "# one\n# II\n# three"),
+            "m.py@b2": a_clean("m.py@b2"),
+        },
+    }
+    message = _message(tmp_path, hand)
+    copies = [
+        replace(
+            copy,
+            stage="6",
+            admits=two_role.admits,
+            series=two_role.series,
+            cap=two_role.cap,
+        )
+        for copy in message.copies
+    ]
+    out, collated = handle(
+        message._replace(copies=copies, stage=two_role.name, topology=two_role)
+    )
+    assert collated is not None, out
+    assert collated.proof.admits == two_role.admits
+    tampered = collated.proof.serialize()
+    tampered["admits"] = ["patch", "correct"]
+    bad, why = MasterProof.deserialize("6", tampered)
+    assert bad is None and any("admits" in one and "disagrees" in one for one in why), (
+        why
+    )
+
+    assert collated.batch is not None
+    (slot,) = collated.batch[COMPACT]
+    assert slot["admits"] == list(two_role.admits)
+    root = message.root
+    answer_out, answer_res = handle(
+        AnswersReturned(
+            collated.proof,
+            {
+                COMPACT: [
+                    {
+                        "address": "m.py@b1",
+                        "instruction": "correct",
+                        "reason": "disallowed in stage 6",
+                        "change": "# one\n# TWO\n# three",
+                        "sources": [{"cite": "m.py:1", "verbatim": "# one"}],
+                    }
+                ],
+                Role.FUNCTION_CONTEXT: [
+                    {
+                        "address": "m.py@b1",
+                        "instruction": "hold",
+                        "reason": "keep mine",
+                    }
+                ],
+            },
+            root,
+        )
+    )
+    assert answer_res is None
+    assert any(
+        isinstance(one, events.Refused) and "and not correct" in one.reasons[0]
+        for one in answer_out
+    ), answer_out
+
+
 def test_without_a_topology_the_copys_own_admits_still_binds(tmp_path):
-    """`collate` is never weaker than `check`: without a row there is nothing
-    else to hold a mark to, and the copy's own field is what `check` would
-    have used."""
+    """Without a row, the copy's own `admits` still binds."""
     message = _message(tmp_path, A_CORRECT)
     message.copies[0] = replace(
-        message.copies[0], stage="6", admits=("patch", "drop", "add", "clean")
+        message.copies[0],
+        role=COMPACT,
+        stage="6",
+        admits=("patch", "drop", "clean", "query"),
+        series=COMPACTING.series,
+        cap=COMPACTING.cap,
     )
     out, result = handle(message._replace(stage="6"))
     assert result is None
@@ -621,9 +725,7 @@ def test_without_a_topology_the_copys_own_admits_still_binds(tmp_path):
 
 @pytest.mark.parametrize("topology", [None, COMPACTING])
 def test_a_copy_dealt_in_another_stage_is_refused_by_name(tmp_path, topology):
-    """A copy folds only in the stage it was dealt in: one that says stage 6
-    handed to stage 4c is refused naming the copy's role, whether or not the
-    caller has the topology."""
+    """A copy folds only in the stage it was dealt in."""
     hand = {
         "block-context": {
             "m.py@b1": a_patch("m.py@b1", "two", "2", "# one\n# 2\n# three"),
@@ -632,20 +734,29 @@ def test_a_copy_dealt_in_another_stage_is_refused_by_name(tmp_path, topology):
     }
     message = _message(tmp_path, hand)
     message.copies[0] = replace(
-        message.copies[0], stage="6", admits=("patch", "drop", "add", "clean")
+        message.copies[0],
+        role=COMPACT,
+        stage="6",
+        admits=("patch", "drop", "clean", "query"),
+        series=COMPACTING.series if topology is not None else (),
+        cap=COMPACTING.cap if topology is not None else 0,
     )
     out, result = handle(message._replace(topology=topology))
     assert result is None
     refused = [one for one in out if isinstance(one, events.Refused)]
-    assert [(one.role, one.address) for one in refused] == [("block-context", "")]
+    assert [(one.role, one.address) for one in refused] == [(COMPACT, "")]
     assert "stage '6'" in refused[0].reasons[0] and "4c" in refused[0].reasons[0]
 
 
 def test_an_ordinary_stage_admits_every_instruction(tmp_path):
-    """A copy carrying no `admits`, under a row carrying none, is every stage
-    that ran before the ruling."""
+    """A copy carrying no `admits`, under a row carrying none, admits all."""
     ordinary = COMPACTING._replace(
-        cap=0, series=(), admits=(), name="4", reads="original"
+        cap=0,
+        series=(),
+        admits=(),
+        name="4",
+        reads="original",
+        dispatches=(Dispatch(Role.BLOCK_CONTEXT, ()),),
     )
     message = _message(tmp_path, A_CORRECT)._replace(topology=ordinary)
     _out, result = handle(message)

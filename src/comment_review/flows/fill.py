@@ -86,11 +86,12 @@ from comment_review.desk.proof.mark import (
     untouched,
 )
 from comment_review.desk.proof.source import entry_problems
+from comment_review.desk.stages import not_dealt
 from comment_review.exceptions import READ_ERRORS
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
-from comment_review.flows.verify import admit
+from comment_review.flows.verify import admit, matter_mark_problem
 from comment_review.machine.repo import can_escape, read_raw
 from comment_review.reading.addresser import cue_of, holds_carriage_return, unflatten
 from comment_review.reading.context import Imprint
@@ -120,9 +121,11 @@ def build_entry(
     raw_text: str | None = None,
     sources: list[dict] | None = None,
 ) -> tuple[dict, list[str]]:
-    """Build a ruling entry for `fill`, or report claim flags the type refuses."""
-    spec = mark_type(Instruction(instruction))
-    given = {key: value for key, value in claim_values.items() if value}
+    """Build a ruling entry for `fill`, or report flags the row refuses."""
+    kind = Instruction(instruction)
+    spec = mark_type(kind)
+    row = INSTRUCTIONS[kind]
+    given = {key: value for key, value in claim_values.items() if value is not None}
     stray = sorted(set(given) - set(spec.claim_all))
     if stray:
         return {}, [
@@ -133,6 +136,13 @@ def build_entry(
                 else " -- it carries no claim"
             )
         ]
+    problems: list[str] = []
+    if change is not None and not spec.owes_change:
+        problems.append(f"{instruction} takes no --change")
+    if raw_text is not None and not row.carries_raw_text:
+        problems.append(f"{instruction} takes no --raw-text")
+    if problems:
+        return {}, problems
     entry: dict = {"address": address, "instruction": instruction}
     if given:
         entry["claim"] = given
@@ -223,6 +233,42 @@ def admitted(copy: dict) -> tuple[dict[str, Imprint], list[str], list[str]]:
     return imprints, [], [one.text for one in unadmitted]
 
 
+def _place_with_lines(
+    copies: list[dict],
+    address: str,
+    root: Path | None,
+    imprints: Mapping[str, Imprint],
+) -> tuple[list | None, dict, int, list[str]]:
+    """Locate an unseeded place's sheet, blank slot, and counted line length."""
+    if holds_carriage_return(address):
+        return None, {}, 0, [f"{address!r} holds a carriage return"]
+    found = next(
+        (
+            (marks, rel)
+            for copy in copies
+            for marks, rel in [_sheet_for(copy, address)]
+            if marks is not None
+        ),
+        None,
+    )
+    if found is None:
+        return None, {}, 0, [f"{address} names a page this copy has no sheet for"]
+    marks, rel = found
+    if root is None:
+        return None, {}, 0, [f"{address}: no checkout to resolve its page against"]
+    page = page_of(root / rel, rel=rel, reading_context=imprints[rel].reading)
+    if isinstance(page, ReadFailure):
+        return None, {}, 0, [f"{address}: {format_failure(page, path=rel)}"]
+    cue = cue_of(address).cue
+    if cue not in page.cues.places:
+        return None, {}, 0, [f"{address} names no place on that page"]
+    paragraph = next((p for p in page.paragraphs if cue_of(p.address).cue == cue), None)
+    raw_text = paragraph.raw_text if paragraph is not None else ""
+    lines = paragraph.lines if paragraph is not None else 0
+    slot = BlankMark(address, page.cues.anchor_of(cue), raw_text)
+    return marks, slot.serialize(), lines, []
+
+
 def place_on_the_page(
     copies: list[dict],
     address: str,
@@ -246,33 +292,8 @@ def place_on_the_page(
         page, there is no checkout, the page cannot be read, or the page
         carries no such place.
     """
-    if holds_carriage_return(address):
-        return None, {}, [f"{address!r} holds a carriage return"]
-    found = next(
-        (
-            (marks, rel)
-            for copy in copies
-            for marks, rel in [_sheet_for(copy, address)]
-            if marks is not None
-        ),
-        None,
-    )
-    if found is None:
-        return None, {}, [f"{address} names a page this copy has no sheet for"]
-    marks, rel = found
-    if root is None:
-        return None, {}, [f"{address}: no checkout to resolve its page against"]
-    page = page_of(root / rel, rel=rel, reading_context=imprints[rel].reading)
-    if isinstance(page, ReadFailure):
-        return None, {}, [f"{address}: {format_failure(page, path=rel)}"]
-    cue = cue_of(address).cue
-    if cue not in page.cues.places:
-        return None, {}, [f"{address} names no place on that page"]
-    raw_text = next(
-        (p.raw_text for p in page.paragraphs if cue_of(p.address).cue == cue), ""
-    )
-    slot = BlankMark(address, page.cues.anchor_of(cue), raw_text)
-    return marks, slot.serialize(), []
+    marks, slot, _lines, why = _place_with_lines(copies, address, root, imprints)
+    return marks, slot, why
 
 
 def quoted_sources(root: Path | None, sources: object) -> tuple[list | None, list[str]]:
@@ -399,14 +420,15 @@ def _composed_text(
     other end and nothing here stands in for it. A row that does not owes one
     only where the place already holds prose -- at an empty place the snippet
     and the paragraph as it will read are the same text. On a row that does not
-    carry its own `raw_text`, a `raw_text` in the entry is ignored and the seed's
-    text is placed.
+    carry its own `raw_text`, a `raw_text` in the entry is refused.
 
     Returns:
         `(the text, [])`, or `(None, [one message])`. The text is the seeded
         paragraph for every row that composes none.
     """
     if not row.carries_raw_text:
+        if "raw_text" in entry and entry["raw_text"] is not None:
+            return None, [f"{seeded['address']}: {instruction} takes no `raw_text`"]
         return seeded["raw_text"], []
     given = entry.get("raw_text")
     if filled(given):
@@ -477,12 +499,47 @@ def fill(
     instruction = Instruction(named)
     row = INSTRUCTIONS[instruction]
 
+    spec = mark_type(instruction)
+    dest_key = spec.names_destination
+    claim_raw = entry.get("claim")
+    dest = claim_raw.get(dest_key) if dest_key and isinstance(claim_raw, dict) else ""
+    places = (address, dest) if isinstance(dest, str) and dest else (address,)
+    matter_why = matter_mark_problem(
+        str(copy.get("role") or ""),
+        instruction,
+        places,
+        admitted_on_matter=spec.admitted_on_matter,
+        is_move=row.is_move,
+        allow_chief=False,
+    )
+    if matter_why:
+        return None, [f"{address}: {matter_why}"]
+
     marks, hits = _slots_at(copy, address)
     at = hits[-1] if hits else -1
     if marks is None:
-        marks, seeded, why = place_on_the_page([copy], address, root, imprints)
+        raw_series = copy.get("series")
+        copy_series = (
+            tuple(str(one) for one in raw_series)
+            if isinstance(raw_series, list)
+            else ()
+        )
+        copy_stage = str(copy.get("stage") or "")
+        if copy_series:
+            series_why = not_dealt(copy_stage, copy_series, 0, address, 0)
+            if series_why:
+                return None, [series_why]
+        marks, seeded, lines, why = _place_with_lines([copy], address, root, imprints)
         if marks is None:
             return None, why
+        raw_cap = copy.get("cap")
+        copy_cap = (
+            raw_cap if isinstance(raw_cap, int) and not isinstance(raw_cap, bool) else 0
+        )
+        if copy_cap:
+            cap_why = not_dealt(copy_stage, (), copy_cap, address, lines)
+            if cap_why:
+                return None, [cap_why]
         in_place = False
     else:
         seeded, why = _seeded_beside(copy, marks[at], address, root, imprints)

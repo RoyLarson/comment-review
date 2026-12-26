@@ -1014,8 +1014,8 @@ def test_an_approval_naming_no_stage_is_refused(tmp_path, monkeypatch, capsys):
 CHAIN = (
     FOUR_A_THEN_FOUR_C
     + '[[stage]]\nname = "6"\nkind = "editorial"\nreads = "revise:4c"\ncap = 2\n'
-    'series = ["b", "c"]\nadmits = ["patch", "drop", "add", "clean"]\n'
-    '  [[stage.dispatch]]\n  role = "block-context"\n'
+    'series = ["b", "c"]\nadmits = ["patch", "drop", "clean", "query"]\n'
+    '  [[stage.dispatch]]\n  role = "compact"\n'
 )
 AT = "m.py@b1"
 #: Per stage: its name, the role it dispatches, its mark at `AT`, and the
@@ -1023,7 +1023,7 @@ AT = "m.py@b1"
 FOUR_A_C_6 = (
     ("4a", "block-context", "# one A\n# two\n# three", ("correct", "one")),
     ("4c", "block-context", "# one A\n# two C\n# three", ("correct", "two")),
-    ("6", "block-context", "# one A\n# two C\n# three 6", ("patch", "three")),
+    ("6", "compact", "# one A\n# two C\n# three 6", ("patch", "three")),
 )
 SEQUENTIAL = tuple(
     (
@@ -1705,7 +1705,7 @@ def test_partial_approval_of_later_stage_skips_declined_page_and_refuses_it(
 def test_declined_places_in_unapproved_middle_stage_still_refuse_later_stage(
     tmp_path, monkeypatch, capsys
 ):
-    three_stages = FOUR_A_THEN_FOUR_C + _row("6", "revise:4c", "block-context")
+    three_stages = FOUR_A_THEN_FOUR_C + _row("6", "revise:4c", "compact")
     _a_two_file_run(tmp_path, three_stages)
     _stage_closed(
         tmp_path,
@@ -1737,7 +1737,7 @@ def test_declined_places_in_unapproved_middle_stage_still_refuse_later_stage(
         capsys,
         "6",
         {
-            "block-context": {
+            "compact": {
                 "m.py@b1": a_clean("m.py@b1"),
                 "n.py@b1": a_patch(
                     "n.py@b1", "BETA 4C", "BETA 6", "# alpha\n# BETA 6\n"

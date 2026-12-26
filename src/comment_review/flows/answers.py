@@ -24,25 +24,29 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, cast
 
+from comment_review.desk.answers.table import (
+    ANSWERS,
+    merge_rewrites,
+    replacement_text,
+)
 from comment_review.desk.collator import Cache, Problem, cited_problems
+from comment_review.desk.marks.table import INSTRUCTIONS
 from comment_review.desk.proof.answer import (
-    AgreeAnswer,
     Answer,
-    CorrectAnswer,
-    PatchAnswer,
     Question,
-    Rewrite,
     read_answer,
 )
-from comment_review.desk.proof.mark import MoveMark, filled
+from comment_review.desk.proof.edit_copy import _admits_of
+from comment_review.desk.proof.mark import filled
 from comment_review.desk.proof.move import key_of
+from comment_review.desk.stages import Role, not_admitted
 from comment_review.differences import (
     DEFAULT_WRAP_WIDTH,
     CannotCompose,
     compose_comment,
     wrap_width_problem,
 )
-from comment_review.reading.addresser import cue_of, flatten
+from comment_review.reading.addresser import cue_of, flatten, is_matter
 
 
 class _SheetLike(Protocol):
@@ -58,6 +62,14 @@ class _CopyLike(Protocol):
     def sheets(self) -> Sequence[_SheetLike]: ...
 
 
+class _MoveLike(Protocol):
+    @property
+    def change(self) -> str: ...
+
+    @property
+    def raw_text(self) -> str: ...
+
+
 @dataclass(frozen=True)
 class Slot:
     """The question sent to a role and the context for reading its answer."""
@@ -68,9 +80,10 @@ class Slot:
     raw_text: str = ""
     sides: dict[str, str] = field(default_factory=dict)
     to: str = ""
-    movers: tuple[tuple[str, MoveMark], ...] = ()
+    movers: tuple[tuple[str, _MoveLike], ...] = ()
     diff3: str = ""
     wrap_width: int = DEFAULT_WRAP_WIDTH
+    admits: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
@@ -79,7 +92,9 @@ class Slot:
 
     def answer_context(self) -> dict:
         """The fields the answer reader and rewrite composer use."""
-        context = {"anchor": self.anchor, "question": self.question}
+        context: dict = {"anchor": self.anchor, "question": self.question}
+        if self.admits:
+            context["admits"] = list(self.admits)
         if self.to:
             return context
         out = {
@@ -193,6 +208,40 @@ def shard_batches(
     return out
 
 
+def _placement_origin_and_to(key: str, slot: Slot | dict) -> tuple[str, str]:
+    """Return `(origin, to)` for a `PLACEMENT` slot, or `('', '')` otherwise."""
+    if isinstance(slot, Slot):
+        return (
+            (slot.address, slot.to)
+            if slot.question == str(Question.PLACEMENT)
+            else ("", "")
+        )
+    if str(slot.get("question") or "") != str(Question.PLACEMENT):
+        return "", ""
+    origin = str(slot.get("address") or "")
+    to = str(slot.get("to") or "")
+    if not origin and " -> " in key:
+        origin, _, to = key.partition(" -> ")
+    return origin, to
+
+
+def _redirected_to_matter(
+    role: str, entry: dict, sent: Mapping[str, Slot | dict]
+) -> str:
+    """Return the `f` destination when a non-ownership role redirects a move."""
+    if role == Role.OWNERSHIP_CONTEXT:
+        return ""
+    entry_to = entry.get("to")
+    origin = str(entry.get("address") or "")
+    if not isinstance(entry_to, str) or not entry_to or not is_matter(entry_to):
+        return ""
+    for key, sent_slot in sent.items():
+        slot_origin, slot_to = _placement_origin_and_to(key, sent_slot)
+        if slot_origin == origin and slot_to != entry_to:
+            return entry_to
+    return ""
+
+
 def answers_of(
     role: str,
     sent: Mapping[str, Slot | dict],
@@ -244,7 +293,18 @@ def answers_of(
             problems.append(Problem(role, "", f"answer {i} names no address"))
             continue
         if address not in sent:
-            problems.append(Problem(role, address, unsent(address)))
+            redirected = _redirected_to_matter(role, entry, sent)
+            if redirected:
+                problems.append(
+                    Problem(
+                        role,
+                        address,
+                        f"only {Role.OWNERSHIP_CONTEXT} may redirect a placement to"
+                        f" an f destination ({redirected})",
+                    )
+                )
+            else:
+                problems.append(Problem(role, address, unsent(address)))
             continue
         answered.setdefault(address, []).append((i, entry))
 
@@ -279,34 +339,64 @@ def answers_of(
     return out, problems
 
 
+#: Sent-slot context keys echoed verbatim when a caller returns a filled slot.
+_SLOT_CONTEXT_KEYS = frozenset({"raw_text", "sides", "diff3", "wrap_width", "admits"})
+
+
+def _strip_echoed_slot(entry: dict, slot: dict) -> dict:
+    """Drop echoed sent-slot metadata while keeping differing or unknown keys."""
+    return {
+        key: value
+        for key, value in entry.items()
+        if not (
+            key in ("read_from", "movers")
+            or (key in _SLOT_CONTEXT_KEYS and key in slot and value == slot[key])
+        )
+    }
+
+
+def slot_admits_problem(
+    address: str, slot: Mapping[str, object], instruction: str
+) -> list[str]:
+    """Refuse an instruction excluded by `slot['admits']` or a malformed list."""
+    if "admits" not in slot or slot["admits"] is None:
+        return []
+    admits, why = _admits_of(address, slot["admits"])
+    if why:
+        return why
+    if not admits or instruction not in INSTRUCTIONS:
+        return []
+    admits_why = not_admitted("", admits, instruction)
+    return [f"{address}: {admits_why}"] if admits_why else []
+
+
 def _read_one(
-    address: str, slot: dict, entry: dict, root: Path, cache: Cache
+    address: str,
+    slot: dict,
+    entry: dict,
+    root: Path,
+    cache: Cache,
 ) -> tuple[Answer | None, list[str]]:
     """One entry read against its slot and its sources verified, or the reasons.
 
     Each reason has the address taken off its front: the `Problem` it goes on
     carries the location in its own two fields.
     """
+    payload = _strip_echoed_slot(entry, slot)
     answer, why = read_answer(
         address,
         {
-            **entry,
+            **payload,
             "question": slot.get("question"),
             "anchor": entry.get("anchor") or slot.get("anchor", ""),
         },
     )
     if answer is not None:
-        why = cited_problems(address, answer.sources, root, cache)
-        if (
-            isinstance(answer, AgreeAnswer)
-            and answer.question is Question.ESCALATION
-            and isinstance(sides := slot.get("sides"), dict)
-            and answer.side not in sides
-        ):
-            why.append(
-                f"{answer.side!r} is not one of the sides in this slot"
-                f" ({', '.join(sorted(sides))})"
-            )
+        why = list(cited_problems(address, answer.sources, root, cache))
+        why += slot_admits_problem(address, slot, answer.name)
+        row = ANSWERS.get((answer.question, answer.name))
+        if row is not None:
+            why += row.slot_problems(address, answer, slot)
     return (None if why else answer), [one.removeprefix(f"{address}: ") for one in why]
 
 
@@ -328,7 +418,11 @@ def _one_answer(
     if len(read) == 1:
         return read[0][1], ""
     names = sorted({answer.name for _, answer in read})
-    rewrites = [(i, answer) for i, answer in read if isinstance(answer, Rewrite)]
+    rewrites: list[tuple[int, Answer, str]] = []
+    for i, answer in read:
+        text = replacement_text(answer)
+        if text is not None:
+            rewrites.append((i, answer, text))
     if len(rewrites) < len(read):
         if len(names) > 1:
             return None, f"{' and '.join(names)} contradict each other at one slot"
@@ -356,23 +450,23 @@ def _one_answer(
             address,
             anchor,
             base,
-            {f"answer {i}": one.change for i, one in rewrites},
+            {f"answer {i}": text for i, _, text in rewrites},
             wrap_width=wrap_width,
         )
     except CannotCompose as refused:
         return None, f"the rewrites contradict each other: {refused}"
-    cited = [source for _, one in rewrites for source in one.sources]
+    cited = [source for _, one, _ in rewrites for source in one.sources]
     seen_sources: list = []
     for source in cited:
         if source not in seen_sources:
             seen_sources.append(source)
-    kind = CorrectAnswer if "correct" in names else PatchAnswer
     return (
-        kind(
+        merge_rewrites(
+            names,
             address=first.address,
             anchor=first.anchor,
             question=first.question,
-            reason="; ".join(one.reason for _, one in rewrites),
+            reason="; ".join(one.reason for _, one, _ in rewrites),
             sources=tuple(seen_sources),
             change=change,
         ),

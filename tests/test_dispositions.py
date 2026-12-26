@@ -138,3 +138,51 @@ def test_a_taken_in_with_no_side_is_refused():
         "m.py@b1", {"address": "m.py@b1", "answer": "taken_in", "reason": "r"}
     )
     assert got is None and "needs `side`" in why[0]
+
+
+def test_disposition_refuses_unknown_keys_non_strings_cross_type_and_f_recast():
+    base_taken = {
+        "address": "m.py@b1",
+        "answer": "taken_in",
+        "side": "block-context",
+        "reason": "r",
+    }
+    got, why = read_disposition("r", {**base_taken, "extra": "x"})
+    assert got is None and any("extra" in one for one in why), why
+
+    got, why = read_disposition("r", {**base_taken, "prose": 123})
+    assert got is None and any("prose" in one for one in why), why
+
+    got, why = read_disposition("r", {**base_taken, "prose": "# nope"})
+    assert got is None and any("prose" in one for one in why), why
+
+    got, why = read_disposition(
+        "r", {**base_taken, "sources": [{"cite": "m.py:1", "verbatim": "x"}]}
+    )
+    assert got is None and any("sources" in one for one in why), why
+
+    base_recast = {
+        "address": "m.py@b1",
+        "answer": "recast",
+        "prose": "# ok",
+        "reason": "r",
+    }
+    got, why = read_disposition("r", {**base_recast, "to": "m.py@b2"})
+    assert got is None and any("to" in one for one in why), why
+
+    got, why = read_disposition("r", {**base_recast, "side": "block-context"})
+    assert got is None and any("side" in one for one in why), why
+
+    got, why = read_disposition("r", {**base_recast, "address": "m.py@f0"})
+    assert got is None and any("f place" in one for one in why), why
+
+    got, why = read_disposition(
+        "r",
+        {
+            **base_taken,
+            "address": "m.py@f0",
+            "to": "m.py@b1",
+            "side": "ownership-context",
+        },
+    )
+    assert why == [] and got is not None

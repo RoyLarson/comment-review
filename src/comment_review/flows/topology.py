@@ -13,7 +13,7 @@ from glob import escape
 from typing import NamedTuple
 
 from comment_review.binder.binder import Binder
-from comment_review.desk.stages import ROLES, Stage
+from comment_review.desk.stages import STAGE_ACTORS, Stage
 from comment_review.desk.topology import read as _read_topology
 from comment_review.flows.fan_out import OverlappingShards, UncoveredPage, partition
 
@@ -127,7 +127,7 @@ def compose(
                 listed = ", ".join(_toml_string(one) for one in value)
                 lines.append(f"{key} = [{listed}]")
         for role, ways in roles:
-            if role not in ROLES:
+            if role not in STAGE_ACTORS:
                 raise ValueError(f"stage {name!r}: {role!r} is not a known role")
             if ways < 1 or ways > len(paths):
                 where = f"stage {name!r}: {role!r}"

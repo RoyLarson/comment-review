@@ -449,3 +449,32 @@ def test_admit_refuses_edit_to_unscheduled_gathered_file(tmp_path):
     found = [p for p in problems if p.address == untouched]
     assert found, problems
     assert "changed since it was gathered" in found[0].message
+
+
+def test_admit_refuses_tampered_series_and_cap_and_undealt_marks(tmp_path):
+    repo = tmp_path / "repo"
+    short = "# short"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE, "m.py@b2": short})
+    stage = Stage(
+        name="6",
+        kind=Kind.EDITORIAL,
+        cap=2,
+        series=("b",),
+        admits=("patch", "drop", "clean", "query"),
+    )
+    wire = seed(binder, "compact", stage)
+    assert wire["cap"] == 2 and wire["series"] == ["b"]
+    wire["sheets"][0]["marks"][0] = a_clean("m.py@b1")
+    wire["sheets"][0]["marks"].append(a_clean("m.py@b2"))
+    problems = admit([returned(wire)], repo, binder=binder, row=stage).problems
+    assert any("over 2 lines" in p.message and p.address == "m.py@b2" for p in problems)
+
+    tampered = {
+        **wire,
+        "cap": 0,
+        "series": ["a", "b"],
+        "sheets": [{**wire["sheets"][0], "marks": [a_clean("m.py@b1")]}],
+    }
+    problems = admit([returned(tampered)], repo, binder=binder, row=stage).problems
+    assert any("cap is 0" in p.message for p in problems)
+    assert any("a, b" in p.message for p in problems)

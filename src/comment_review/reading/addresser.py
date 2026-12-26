@@ -834,6 +834,11 @@ def cue_of(address: str) -> Address:
     return Address(path, where) if sep else Address("", "")
 
 
+def is_matter(value: object) -> bool:
+    """Whether `value` addresses a `Series.COVERS` (`f`) place."""
+    return isinstance(value, str) and Series.of(cue_of(value).cue) is Series.COVERS
+
+
 def folded(address: str) -> str:
     """`address`, or either half of one, trimmed and lowercased.
 

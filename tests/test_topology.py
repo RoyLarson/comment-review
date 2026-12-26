@@ -134,8 +134,8 @@ COMPACTING = (
     '[[stage]]\nname="4"\nkind="editorial"\nreads="original"\n'
     '[[stage.dispatch]]\nrole="ownership-context"\n'
     '[[stage]]\nname="6"\nkind="editorial"\nreads="revise:4"\n'
-    "cap=2\nseries=['b','c']\nadmits=['patch','drop','add','clean']\n"
-    '[[stage.dispatch]]\nrole="block-context"\n'
+    "cap=2\nseries=['b','c']\nadmits=['patch','drop','clean','query']\n"
+    '[[stage.dispatch]]\nrole="compact"\n'
 )
 
 
@@ -150,7 +150,7 @@ def test_the_three_keys_are_read_onto_the_stage():
     assert stage.reads == "revise:4"
     assert stage.cap == 2
     assert stage.series == ("b", "c")
-    assert stage.admits == ("patch", "drop", "add", "clean")
+    assert stage.admits == ("patch", "drop", "clean", "query")
 
 
 def test_an_ordinary_stage_carries_none_of_them():
@@ -204,3 +204,12 @@ def test_an_admits_naming_no_instruction_is_refused():
 def test_an_admits_that_is_not_a_list_of_strings_is_refused():
     stages, why = read(COMPACTING.replace("admits=['patch',", "admits=[2,"))
     assert stages == [] and "admits" in why
+
+
+def test_compact_actor_is_admitted_in_topology_dispatch():
+    stages, why = read(
+        '[[stage]]\nname="6"\nkind="editorial"\nreads="original"\n'
+        "cap=2\nseries=['b','c']\nadmits=['patch','drop','clean','query']\n"
+        '[[stage.dispatch]]\nrole="compact"\n'
+    )
+    assert why == "" and stages[0].dispatches[0].role == "compact"

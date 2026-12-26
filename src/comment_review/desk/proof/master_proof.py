@@ -8,8 +8,14 @@ original sha. `deserialize` asks it before decoding a proof.
 from dataclasses import dataclass, field
 from typing import cast
 
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import filled, read_text
+from comment_review.desk.proof.edit_copy import EditCopy, _admits_of
+from comment_review.desk.proof.mark import (
+    INSTRUCTION_NAMES,
+    Instruction,
+    filled,
+    mark_type,
+    read_text,
+)
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Place
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
@@ -45,6 +51,7 @@ class MasterProof:
             reads this stage's settled tree, allowing lone non-drop changes to
             auto-settle across turns and dispositions of this stage.
         wrap_width: column wrap width used for wrap-aware comment merging.
+        admits: instructions admitted during this stage's turns; empty admits all.
     """
 
     stage: str
@@ -58,6 +65,7 @@ class MasterProof:
     returned: tuple[str, ...] = ()
     downstream_readers: bool = False
     wrap_width: int = DEFAULT_WRAP_WIDTH
+    admits: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Detach caller-owned metadata mappings."""
@@ -271,6 +279,15 @@ class MasterProof:
                         f"{where}: edit_copy {i}'s `wrap_width` {copy.wrap_width}"
                         f" disagrees with the master_proof's {wrap_width}"
                     )
+        admits, why = _admits_of(f"{where}: master_proof", data.get("admits"))
+        problems += why
+        if not why:
+            for i, copy in enumerate(copies, 1):
+                if copy.admits != admits:
+                    problems.append(
+                        f"{where}: edit_copy {i}'s `admits` {list(copy.admits)!r}"
+                        f" disagrees with the master_proof's {list(admits)!r}"
+                    )
         if problems:
             return None, problems
         return (
@@ -286,6 +303,7 @@ class MasterProof:
                 returned=tuple(cast(list[str], named["returned"])),
                 downstream_readers=raw_downstream,
                 wrap_width=wrap_width,
+                admits=admits,
             ),
             [],
         )
@@ -307,6 +325,7 @@ class MasterProof:
             },
             "downstream_readers": self.downstream_readers,
             "wrap_width": self.wrap_width,
+            "admits": list(self.admits),
         }
         return wire
 
@@ -352,8 +371,14 @@ def referenced_reading_problems(data: dict, where: str) -> list[str]:
                 if isinstance(marks, list):
                     for mark in marks:
                         collect(mark, ("address",))
-                        if isinstance(mark, dict) and mark.get("instruction") == "move":
-                            collect(mark.get("claim"), ("to",))
+                        if isinstance(mark, dict):
+                            named = mark.get("instruction")
+                            if isinstance(named, str) and named in INSTRUCTION_NAMES:
+                                dest_key = mark_type(
+                                    Instruction(named)
+                                ).names_destination
+                                if dest_key:
+                                    collect(mark.get("claim"), (dest_key,))
     problems: list[str] = []
     known = [path for path in contexts.keys() | sources.keys() if isinstance(path, str)]
     for reference in sorted(references):

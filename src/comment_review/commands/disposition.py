@@ -135,6 +135,8 @@ def _validate_args(ap: argparse.ArgumentParser, args: argparse.Namespace) -> Non
         return
     if args.side is not None:
         ap.error("recast takes no --side")
+    if args.to is not None:
+        ap.error("recast takes no --to")
     if args.prose is None:
         ap.error("recast requires --prose")
 

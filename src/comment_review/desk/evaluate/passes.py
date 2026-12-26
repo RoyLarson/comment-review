@@ -11,7 +11,9 @@ from comment_review.desk.answers.table import (
     ANSWERS,
     SideAnswerRow,
     SideEffect,
+    adopted_side,
     asks_human,
+    replacement_text,
 )
 from comment_review.desk.dispositions.table import DISPOSITIONS
 from comment_review.desk.evaluate.move import (
@@ -23,14 +25,9 @@ from comment_review.desk.evaluate.move import (
     placement_pass,
 )
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import (
-    AgreeAnswer,
-    QueryAnswer,
-    Question,
-    Rewrite,
-)
+from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL
-from comment_review.desk.proof.mark import MoveMark, Touch, filled
+from comment_review.desk.proof.mark import Touch, filled
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import CARRIED, State
@@ -40,6 +37,7 @@ from comment_review.differences import (
     compose_comment,
     unify_wraps,
 )
+from comment_review.reading.addresser import is_matter
 from comment_review.reading.prose import wrap_key
 
 
@@ -381,7 +379,7 @@ def answers_pass(
         for at, answers in place.answers.items()
         if at <= turn
         for role, answer in answers.items()
-        if isinstance(answer, QueryAnswer) and asks_human(answer)
+        if asks_human(answer)
     )
     if human:
         return _set(
@@ -415,13 +413,14 @@ def answers_pass(
             case SideEffect.REMOVES | SideEffect.DEFERS:
                 sides.pop(role, None)
             case SideEffect.REPLACES:
-                if not isinstance(answer, Rewrite):
+                change = replacement_text(answer)
+                if change is None:
                     return _set(
                         place,
                         State.REFUSED,
-                        reasons=(f"{role}: replacement requires Rewrite",),
+                        reasons=(f"{role}: replacement requires a rewrite",),
                     )
-                sides[role] = answer.change
+                sides[role] = change
             case SideEffect.ACCEPTS:
                 if place.text is None:
                     return _set(
@@ -431,19 +430,20 @@ def answers_pass(
                     )
                 sides[role] = place.text
             case SideEffect.ADOPTS:
-                if not isinstance(answer, AgreeAnswer) or not filled(answer.side):
+                side = adopted_side(answer)
+                if not filled(side):
                     return _set(
                         place,
                         State.REFUSED,
-                        reasons=(f"{role}: adoption requires AgreeAnswer with side",),
+                        reasons=(f"{role}: adoption requires a side to adopt",),
                     )
-                if answer.side not in prior_sides:
+                if side not in prior_sides:
                     return _set(
                         place,
                         State.REFUSED,
-                        reasons=(f"{role}: {answer.side!r} proposed no side here",),
+                        reasons=(f"{role}: {side!r} proposed no side here",),
                     )
-                sides[role] = prior_sides[answer.side]
+                sides[role] = prior_sides[side]
             case SideEffect.HUMAN_QUERY:
                 return _set(
                     place,
@@ -596,10 +596,10 @@ def _settled_single_side(
         )
     if len(sides) == 1 and text != place.base and not _heard_by_another(place, sides):
         whole_drop = text == "" and not any(
-            isinstance(one.mark, MoveMark) and one.touch is Touch.ORIGIN
+            INSTRUCTIONS[one.mark.instruction].is_move and one.touch is Touch.ORIGIN
             for one in proposing(place.filed)
         )
-        if downstream_readers and not whole_drop:
+        if downstream_readers and not whole_drop and not is_matter(place.address):
             return _set(place, State.STANDS, text=text, sides=sides)
         # A change no role but its proposer read (or a whole-paragraph drop)
         # is put to the chief, and no role is owed a turn for it.

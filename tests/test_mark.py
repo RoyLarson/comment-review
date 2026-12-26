@@ -293,16 +293,6 @@ def test_the_quoted_clause_is_the_claim_key_the_type_names(instruction):
     assert mark.quoted == (mark.serialize()["claim"][key] if key else "")
 
 
-def test_a_field_the_type_does_not_take_is_ignored_not_refused():
-    """`decision-log.md Process: #204`: a `clean` handed a `change` and a claim
-    is read, and writes neither back."""
-    entry = {**well_formed("clean"), "change": "# text", "claim": {"false": "x"}}
-    mark, why = read_mark("here", entry)
-    assert why == [] and mark is not None
-    assert "change" not in mark.serialize()
-    assert mark.serialize()["claim"] == {}
-
-
 class TestUntouchedIsNotTheSameAsUnruled:
     """!! THE MEASURED DEFECT. `flows/distribute.py` read `mark.get("mark") is None`
     and skipped, which said the same thing about a slot nobody wrote in and a
@@ -884,3 +874,32 @@ def test_read_mark_refuses_lone_surrogate(field, mutate):
     got, why = read_mark("m.py@b1", entry)
     assert got is None
     assert any(f"`{field}`" in one and "surrogate" in one for one in why), why
+
+
+def test_read_mark_refuses_unknown_top_level_and_claim_keys_and_unowed_change():
+    extra_top = {**well_formed("clean"), "extra": "nope"}
+    got, why = read_mark("m.py@b1", extra_top)
+    assert got is None and any("extra" in one for one in why), why
+
+    bad_claim_type = {**well_formed("clean"), "claim": "not-an-object"}
+    got, why = read_mark("m.py@b1", bad_claim_type)
+    assert got is None and any("claim" in one for one in why), why
+
+    stray_claim = {**well_formed("clean"), "claim": {"false": "x"}}
+    got, why = read_mark("m.py@b1", stray_claim)
+    assert got is None and any("false" in one for one in why), why
+
+    unowed_change_clean = {**well_formed("clean"), "change": "# text"}
+    got, why = read_mark("m.py@b1", unowed_change_clean)
+    assert got is None and any("change" in one for one in why), why
+
+    unowed_change_query = {**well_formed("query"), "change": "# text"}
+    got, why = read_mark("m.py@b1", unowed_change_query)
+    assert got is None and any("change" in one for one in why), why
+
+
+@pytest.mark.parametrize("instruction", ["correct", "patch", "drop", "add"])
+def test_read_mark_refuses_in_place_edits_on_f_series(instruction):
+    entry = {**well_formed(instruction), "address": "m.py@f0"}
+    got, why = read_mark("m.py@f0", entry)
+    assert got is None and any("f place" in one for one in why), why

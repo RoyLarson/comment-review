@@ -1,8 +1,10 @@
-"""A change to the file's matter asks the human at every step that makes one.
+"""Matter approval and refusal rules for `Series.COVERS` (`f`) places.
 
-`decision-log.md Process: #274`, `#291`: each change to an `f` place is put to
-the human on its own. A role's mark asks at collate; a role's rewriting answer
-in a turn asks at that turn, and the chief's `recast` asks at the disposition.
+Only `clean`, `query`, and `ownership-context` `move` are admitted on `f`
+places; in-place edits (`correct`, `patch`, `drop`, `add`), non-`ownership-context`
+`f` moves, and `recast` on any `f` place are refused with exit 1 (`BROKEN`).
+An `ownership-context` `f` move pauses for human matter approval and closes on
+chief `taken_in` (`ownership-context` or `original`).
 """
 
 import json
@@ -12,7 +14,7 @@ from pathlib import Path
 from helpers import (
     a_clean,
     a_correct_setting,
-    a_source,
+    a_move,
     copies_over,
     returned,
     run_command,
@@ -24,9 +26,7 @@ from comment_review.commands import check as check_command
 from comment_review.commands import disposition as disposition_command
 from comment_review.commands import report
 from comment_review.desk import report as events
-from comment_review.desk.proof.state import DECIDED
 from comment_review.flows.bus import (
-    AnswersReturned,
     CopiesReturned,
     DispositionsWritten,
     handle,
@@ -38,10 +38,7 @@ from comment_review.flows.proof_io import save_proof
 F0 = "m.py@f0"
 B0 = "m.py@b0"
 LICENCE = "# Licensed under the example terms."
-SAMPLE = "# Licensed under the sample terms."
-OTHER = "# Licensed under the other terms."
-RECAST = "# Licensed under the stated terms."
-#: The one file `a_source` cites, copied into the test's root so it resolves.
+NOTE = "# one"
 CITED = "src/comment_review/desk/proof/mark.py"
 
 
@@ -49,39 +46,34 @@ def _root(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / CITED).parent.mkdir(parents=True)
     (root / CITED).write_bytes((Path(__file__).parents[1] / CITED).read_bytes())
-    (root / "m.py").write_text(f"{LICENCE}\n\n# one\nv0 = 0\n", encoding="utf-8")
+    (root / "m.py").write_text(f"{LICENCE}\n\n{NOTE}\nv0 = 0\n", encoding="utf-8")
     return root
 
 
-def _collated(tmp_path: Path, at_f0: dict):
-    """The committed collate: each role cleans b0 and files `at_f0`'s mark at
-    f0, a place no copy is dealt, so it is added to the role's sheet; each
-    correction to f0 is approved."""
+def _ownership_move() -> dict:
+    return a_move(
+        F0,
+        B0,
+        change=LICENCE,
+        reads=f"{NOTE}\n{LICENCE}\n",
+    )
+
+
+def _asked(out) -> list[tuple[str, str, str]]:
+    return [
+        (e.role, e.at, e.question) for e in out if isinstance(e, events.AsksTheHuman)
+    ]
+
+
+def test_check_reports_pending_matter_approval_for_ownership_move(
+    tmp_path, monkeypatch, capsys
+):
     root = _root(tmp_path)
     page = page_of(root / "m.py", rel="m.py")
     assert isinstance(page, Page), page
     binder = bind([page], read_from={"root": str(root)})
-    roles = ("block-context", "function-context")
-    wires = copies_over(binder, {role: {B0: a_clean(B0)} for role in roles})
-    for wire in wires:
-        if wire["role"] in at_f0:
-            wire["sheets"][0]["marks"].append(at_f0[wire["role"]])
-    copies = [returned(wire) for wire in wires]
-    queries, declined = corrections_to_matter(copies, ())
-    assert declined == []
-    approved = tuple(HumanAnswer(q.role, q.at, q.question, "yes") for q in queries)
-    out, result = handle(CopiesReturned("4c", copies, binder, root, None, approved))
-    assert result is not None, out
-    return root, result.proof, result.batch
-
-
-def test_check_reports_pending_matter_approval(tmp_path, monkeypatch, capsys):
-    root = _root(tmp_path)
-    page = page_of(root / "m.py", rel="m.py")
-    assert isinstance(page, Page), page
-    binder = bind([page], read_from={"root": str(root)})
-    copy = copies_over(binder, {"block-context": {B0: a_clean(B0)}})[0]
-    copy["sheets"][0]["marks"].append(a_correct_setting(F0, LICENCE, SAMPLE))
+    copy = copies_over(binder, {"ownership-context": {B0: a_clean(B0)}})[0]
+    copy["sheets"][0]["marks"].append(_ownership_move())
     binder_path = tmp_path / "binder.json"
     binder_path.write_text(json.dumps(binder.serialize()), encoding="utf-8")
     copy_path = tmp_path / "copy.json"
@@ -117,198 +109,84 @@ def test_check_reports_pending_matter_approval(tmp_path, monkeypatch, capsys):
     assert "the human declined this matter change ('no') -- withdraw it" in out
 
 
-def _asked(out) -> list[tuple[str, str, str]]:
-    return [
-        (e.role, e.at, e.question) for e in out if isinstance(e, events.AsksTheHuman)
-    ]
+def test_in_place_edit_and_non_ownership_move_on_f0_are_refused(tmp_path):
+    root = _root(tmp_path)
+    page = page_of(root / "m.py", rel="m.py")
+    assert isinstance(page, Page), page
+    binder = bind([page], read_from={"root": str(root)})
 
-
-def _contested(tmp_path):
-    """Two roles correcting f0 two ways: the place is carried to a turn."""
-    return _collated(
-        tmp_path,
-        {
-            "block-context": a_correct_setting(F0, "example", SAMPLE),
-            "function-context": a_correct_setting(F0, "example", OTHER),
-        },
+    bad_edit = copies_over(binder, {"ownership-context": {B0: a_clean(B0)}})[0]
+    bad_edit["sheets"][0]["marks"].append(
+        a_correct_setting(F0, "example", "# Licensed under sample terms.")
     )
+    out, res = handle(CopiesReturned("4a", [returned(bad_edit)], binder, root))
+    assert res is None and report.code_for(out) == report.BROKEN
+
+    bad_move = copies_over(binder, {"block-context": {B0: a_clean(B0)}})[0]
+    bad_move["sheets"][0]["marks"].append(_ownership_move())
+    out, res = handle(CopiesReturned("4c", [returned(bad_move)], binder, root))
+    assert res is None and report.code_for(out) == report.BROKEN
 
 
-def _turn_answers(reason: str) -> dict:
-    return {
-        "block-context": [
-            {"address": F0, "instruction": "hold", "reason": "mine reads correctly"}
-        ],
-        "function-context": [
-            {
-                "address": F0,
-                "instruction": "correct",
-                "reason": reason,
-                "change": RECAST,
-                "sources": a_source(),
-            }
-        ],
-    }
-
-
-def test_a_rewriting_answer_at_an_f_place_asks_the_human(tmp_path):
-    root, proof, _batch = _contested(tmp_path)
-    out, result = handle(AnswersReturned(proof, _turn_answers("stated"), root))
-    assert result is None
-    [(role, at, asked)] = _asked(out)
-    assert (role, at) == ("function-context", F0)
-    assert re.fullmatch(
-        r"approve this correct \[[0-9a-f]{12}\] to the file's matter: stated", asked
-    )
-
-
-def test_check_answers_asks_for_a_rewriting_answer_at_an_f_place(
+def test_approved_ownership_f0_move_closes_with_taken_in_and_refuses_recast(
     tmp_path, monkeypatch, capsys
 ):
-    root, proof, batch = _contested(tmp_path)
-    paused, _ = handle(AnswersReturned(proof, _turn_answers("stated"), root))
-    [(_, _, asked)] = _asked(paused)
-    sent = tmp_path / "batch.json"
-    sent.write_text(json.dumps(batch), encoding="utf-8")
-    role = "function-context"
-    answers = tmp_path / "answers.json"
-    answers.write_text(
-        json.dumps({role: _turn_answers("stated")[role]}), encoding="utf-8"
-    )
-    args = ("--answers", str(answers), "--sent", str(sent), "--role", role)
-    code, out = run_command(
-        monkeypatch, capsys, check_command, *args, "--repo", str(root)
-    )
-    assert code == report.ASKS_THE_HUMAN, out
-    assert asked in out
+    root = _root(tmp_path)
+    page = page_of(root / "m.py", rel="m.py")
+    assert isinstance(page, Page), page
+    binder = bind([page], read_from={"root": str(root)})
+    wire = copies_over(binder, {"ownership-context": {B0: a_clean(B0)}})[0]
+    wire["sheets"][0]["marks"].append(_ownership_move())
+    copies = [returned(wire)]
+    ([question], declined) = corrections_to_matter(copies, ())
+    assert declined == []
+    approved = (HumanAnswer(question.role, question.at, question.question, "yes"),)
+    out, collated = handle(CopiesReturned("4a", copies, binder, root, None, approved))
+    assert collated is not None, out
 
-    human_path = tmp_path / "human.toml"
-    human_path.write_text(
-        f'[[answer]]\nrole = "{role}"\nat = "{F0}"\n'
-        f'question = {json.dumps(asked)}\nanswer = "no"\n',
-        encoding="utf-8",
+    recast_out, recast_res = handle(
+        DispositionsWritten(
+            collated.proof,
+            [{"address": F0, "answer": "recast", "prose": "# nope", "reason": "style"}],
+        )
     )
-    code, out = run_command(
+    assert recast_res is None and report.code_for(recast_out) == report.BROKEN
+
+    proof_path = tmp_path / "proof.json"
+    save_proof(proof_path, collated.proof)
+    code, printed = run_command(
         monkeypatch,
         capsys,
-        check_command,
-        *args,
-        "--repo",
-        str(root),
-        "--human",
-        str(human_path),
-    )
-    assert code == report.BROKEN, out
-    assert "the human declined this matter change ('no') -- withdraw it" in out
-
-
-def test_an_approved_rewriting_answer_at_an_f_place_folds(tmp_path):
-    root, proof, _batch = _contested(tmp_path)
-    paused, _ = handle(AnswersReturned(proof, _turn_answers("stated"), root))
-    [(_, _, asked)] = _asked(paused)
-    yes = HumanAnswer("function-context", F0, asked, "yes")
-    out, result = handle(AnswersReturned(proof, _turn_answers("stated"), root, (yes,)))
-    assert result is not None, out
-    assert _asked(out) == []
-
-
-def test_a_hold_at_an_f_place_asks_nothing(tmp_path):
-    root, proof, _batch = _contested(tmp_path)
-    answers = {
-        role: [{"address": F0, "instruction": "hold", "reason": "mine stands"}]
-        for role in ("block-context", "function-context")
-    }
-    out, _ = handle(AnswersReturned(proof, answers, root))
-    assert _asked(out) == []
-
-
-def _settled(tmp_path):
-    """One role's approved correct at f0, which the other role then reads and
-    cleans in a turn: it settles."""
-    root, proof, _batch = _collated(
-        tmp_path, {"block-context": a_correct_setting(F0, "example", SAMPLE)}
-    )
-    clean = {
-        "address": F0,
-        "instruction": "clean",
-        "reason": "the corrected line reads right",
-        "sources": a_source(),
-    }
-    out, turned = handle(AnswersReturned(proof, {"function-context": [clean]}, root))
-    assert turned is not None, out
-    assert {p.address: p.state for p in turned.proof.places}[F0] in DECIDED
-    return turned.proof
-
-
-RULING = {"address": F0, "answer": "recast", "prose": RECAST, "reason": "the sheet"}
-
-
-def test_a_recast_at_an_f_place_asks_the_human(tmp_path):
-    out, result = handle(DispositionsWritten(_settled(tmp_path), [RULING]))
-    assert result is None
-    [(role, at, asked)] = _asked(out)
-    assert (role, at) == ("copy-chief", F0)
-    assert re.fullmatch(
-        r"approve this recast \[[0-9a-f]{12}\] to the file's matter: the sheet", asked
-    )
-
-
-def test_an_approved_recast_at_an_f_place_closes(tmp_path):
-    settled = _settled(tmp_path)
-    paused, _ = handle(DispositionsWritten(settled, [RULING]))
-    [(_, _, asked)] = _asked(paused)
-    yes = HumanAnswer("copy-chief", F0, asked, "yes")
-    out, result = handle(DispositionsWritten(settled, [RULING], (yes,)))
-    assert result is not None, out
-    (place,) = [p for p in result.proof.places if p.address == F0]
-    assert place.text == RECAST
-
-
-def test_the_disposition_command_takes_the_approval_with_human(
-    tmp_path, monkeypatch, capsys
-):
-    settled = _settled(tmp_path)
-    paused, _ = handle(DispositionsWritten(settled, [RULING]))
-    [(_, _, asked)] = _asked(paused)
-    proof = tmp_path / "proof.json"
-    save_proof(proof, settled)
-    flags = [
+        disposition_command,
         "--proof",
-        str(proof),
+        str(proof_path),
         "--address",
-        RULING["address"],
+        F0,
+        "--to",
+        B0,
         "--ruling",
-        RULING["answer"],
-        "--prose",
-        RULING["prose"],
+        "taken_in",
+        "--side",
+        "ownership-context",
         "--reason",
-        RULING["reason"],
+        "move approved",
         "--proof-out",
         str(tmp_path / "final.json"),
-    ]
-    code, out = run_command(monkeypatch, capsys, disposition_command, *flags)
-    assert code == report.ASKS_THE_HUMAN, out
-    assert not (tmp_path / "final.json").exists()
-    human = tmp_path / "human.toml"
-    human.write_text(
-        '[[answer]]\nrole = "copy-chief"\nat = "m.py@f0"\n'
-        f'question = {json.dumps(asked)}\nanswer = "no"\n',
-        encoding="utf-8",
+        "--out",
+        str(tmp_path / "chief.json"),
     )
-    code, out = run_command(
-        monkeypatch, capsys, disposition_command, *flags, "--human", str(human)
-    )
-    assert code == report.BROKEN, out
-    assert "the human declined this matter change ('no') -- withdraw it" in out
-    assert not (tmp_path / "final.json").exists()
-
-    human.write_text(
-        '[[answer]]\nrole = "copy-chief"\nat = "m.py@f0"\n'
-        f'question = {json.dumps(asked)}\nanswer = "yes"\n',
-        encoding="utf-8",
-    )
-    code, out = run_command(
-        monkeypatch, capsys, disposition_command, *flags, "--human", str(human)
-    )
-    assert code == report.OK, out
+    assert code == report.OK, printed
     assert (tmp_path / "final.json").exists()
+    assert (tmp_path / "chief.json").exists()
+
+    from comment_review.desk.proof.edit_copy import EditCopy
+    from comment_review.flows.proof_io import load_copy
+    from comment_review.flows.transcribe import transcribe_copy
+
+    wire, why = load_copy(tmp_path / "chief.json")
+    assert why == [] and wire is not None
+    chief_copy, why = EditCopy.deserialize("chief.json", wire)
+    assert why == [] and chief_copy is not None
+    assert chief_copy.role == "copy-chief"
+    transcription = transcribe_copy(chief_copy, root)
+    assert transcription.docket.schedules

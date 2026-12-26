@@ -45,11 +45,16 @@ from typing import Any, ClassVar, Self, TypeGuard, TypeVar
 from comment_review import constants
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.desk.proof.wire import surrogate_problems
+from comment_review.desk.proof.wire import (
+    claim_field_problems,
+    surrogate_problems,
+    unknown_field_problems,
+)
 from comment_review.reading.addresser import (
     cue_of,
     folded,
     holds_carriage_return,
+    is_matter,
 )
 
 
@@ -185,6 +190,8 @@ class Mark:
     #: Whether the claim's `anchor` must be named in backticks. No
     #: check reads it: `AddMark._claim_problems` asks `ANCHOR_NAME` itself.
     needs_anchor: ClassVar[bool] = False
+    #: Whether this instruction may target a `Series.COVERS` (`f`) place.
+    admitted_on_matter: ClassVar[bool] = False
 
     #: The wire entry's keys, in `docs/the-mark.md`'s order. `serialize` writes
     #: exactly these, leaving `change` off a type that carries none.
@@ -259,10 +266,10 @@ class Mark:
     def read(cls, where: str, data: dict) -> "tuple[Self | None, list[str]]":
         """One entry naming this type's instruction, read as this type.
 
-        Every field is read as the type the mark holds, and a field of another
-        type is read as absent. A field this type does not take is ignored,
-        never refused. Then every check that needs no page is asked: address,
-        reason, claim, destination, sources, then change.
+        Unknown top-level keys, non-object `claim`, stray `claim` keys, and
+        `change` on instructions that take none are refused. Then every check
+        that needs no page runs: address, reason, matter admission, claim,
+        destination, sources, and change.
 
         What is NOT checked here, because it needs the page the role read:
         whether the address resolves, and whether a quoted clause is really in
@@ -300,6 +307,12 @@ class Mark:
                 *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
             ),
         )
+        out += unknown_field_problems(where, cls.instruction, data, cls.FIELDS)
+        out += claim_field_problems(
+            where, cls.instruction, given, cls.claim_all, a_type(given)
+        )
+        if not cls.owes_change and "change" in data and data["change"] is not None:
+            out.append(f"{where}: {cls.instruction} takes no `change`")
         if cls.substantive and not filled(address):
             out.append(
                 f"{where}: {cls.instruction} needs the `address`, copied from the row"
@@ -313,6 +326,11 @@ class Mark:
             out.append(
                 f"{where}: {cls.instruction} needs its full `path@cue` address,"
                 f" copied from the row -- {address!r} names a place on no page"
+            )
+        if not cls.admitted_on_matter and is_matter(address):
+            out.append(
+                f"{where}: {cls.instruction} is not admitted on an f place"
+                " -- only clean, query, and ownership-context move are"
             )
         if cls.substantive and not filled(reason):
             out.append(f"{where}: {cls.instruction} needs a `reason`")
@@ -394,6 +412,7 @@ class CleanMark(Mark):
 
     instruction: ClassVar[Instruction] = Instruction.CLEAN
     substantive: ClassVar[bool] = False
+    admitted_on_matter: ClassVar[bool] = True
 
 
 @dataclass(frozen=True)
@@ -412,6 +431,7 @@ class QueryMark(Mark):
 
     instruction: ClassVar[Instruction] = Instruction.QUERY
     claim_all: ClassVar[tuple[str, ...]] = ("shape", "attempted", "settles")
+    admitted_on_matter: ClassVar[bool] = True
 
     def _claim(self) -> dict:
         return {
@@ -588,6 +608,7 @@ class MoveMark(Amendment):
     instruction: ClassVar[Instruction] = Instruction.MOVE
     claim_all: ClassVar[tuple[str, ...]] = ("from", "to")
     names_destination: ClassVar[str] = "to"
+    admitted_on_matter: ClassVar[bool] = True
 
     @property
     def destination(self) -> str:

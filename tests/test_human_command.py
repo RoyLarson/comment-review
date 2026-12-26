@@ -13,6 +13,7 @@ from helpers import (
     a_clean,
     a_correct_setting,
     a_jacket_naming,
+    a_move,
     a_query,
     a_real_binder_over,
     a_source,
@@ -87,8 +88,12 @@ def test_show_and_record_matter_approval_from_copy_clears_check(
     tmp_path, monkeypatch, capsys
 ):
     _root, binder = _repo_with_matter(tmp_path)
-    copy = copies_over(binder, {"block-context": {"m.py@b0": a_clean("m.py@b0")}})[0]
-    copy["sheets"][0]["marks"].append(a_correct_setting(F0, LICENCE, SAMPLE))
+    copy = copies_over(binder, {"ownership-context": {"m.py@b0": a_clean("m.py@b0")}})[
+        0
+    ]
+    copy["sheets"][0]["marks"].append(
+        a_move("m.py@f0", "m.py@b0", change=LICENCE, reads=f"# body\n{LICENCE}\n")
+    )
     binder_path = _write_json(tmp_path / "binder.json", binder.serialize())
     copy_path = _write_json(tmp_path / "copy.json", copy)
     human_path = tmp_path / "human.toml"
@@ -105,7 +110,7 @@ def test_show_and_record_matter_approval_from_copy_clears_check(
     )
     assert code == report.OK, out
     assert not human_path.exists()
-    assert "block-context" in out
+    assert "ownership-context" in out
     assert F0 in out
     assert "matter approval" in out
     assert "(unanswered)" in out
@@ -529,21 +534,19 @@ def test_from_proof_sent_and_from_answers_records_turn_query(
     assert "recorded turn question" in out
 
 
-def test_recast_prose_and_reason_approves_disposition(tmp_path, monkeypatch, capsys):
+def test_recast_on_f_place_is_refused_by_disposition(tmp_path, monkeypatch, capsys):
     root, binder = _repo_with_matter(tmp_path)
-    wires = copies_over(
-        binder,
-        {
-            "block-context": {"m.py@b0": a_clean("m.py@b0")},
-            "function-context": {"m.py@b0": a_clean("m.py@b0")},
-        },
+    wire = copies_over(binder, {"ownership-context": {"m.py@b0": a_clean("m.py@b0")}})[
+        0
+    ]
+    wire["sheets"][0]["marks"].append(
+        a_move("m.py@f0", "m.py@b0", change=LICENCE, reads=f"# body\n{LICENCE}\n")
     )
-    wires[0]["sheets"][0]["marks"].append(a_correct_setting(F0, LICENCE, SAMPLE))
-    copies = [returned(wire, wire["role"]) for wire in wires]
+    copies = [returned(wire, wire["role"])]
     ([approval], declined) = corrections_to_matter(copies, ())
     assert declined == []
     approved = (HumanAnswer(approval.role, approval.at, approval.question, "yes"),)
-    out, result = handle(CopiesReturned("4c", copies, binder, root, None, approved))
+    out, result = handle(CopiesReturned("4a", copies, binder, root, None, approved))
     assert result is not None, out
 
     proof_path = tmp_path / "proof.json"
@@ -570,66 +573,9 @@ def test_recast_prose_and_reason_approves_disposition(tmp_path, monkeypatch, cap
         "--proof-out",
         str(final_path),
     )
-    assert code == report.ASKS_THE_HUMAN, out
-    assert CHIEF in out
-
-    human_path = tmp_path / "human.toml"
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        human_command,
-        "--human",
-        str(human_path),
-        "--at",
-        B1,
-        "--recast-prose",
-        f"@{prose_file}",
-        "--reason",
-        f"@{reason_file}",
-        "--answer",
-        "yes",
-    )
     assert code == report.BROKEN, out
-    assert not human_path.exists()
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        human_command,
-        "--human",
-        str(human_path),
-        "--at",
-        F0,
-        "--recast-prose",
-        f"@{prose_file}",
-        "--reason",
-        f"@{reason_file}",
-        "--answer",
-        "yes",
-    )
-    assert code == report.OK, out
-
-    code, out = run_command(
-        monkeypatch,
-        capsys,
-        disposition_command,
-        "--proof",
-        str(proof_path),
-        "--address",
-        F0,
-        "--ruling",
-        "recast",
-        "--prose",
-        f"@{prose_file}",
-        "--reason",
-        f"@{reason_file}",
-        "--proof-out",
-        str(final_path),
-        "--human",
-        str(human_path),
-    )
-    assert code == report.OK, out
+    assert "f place" in out
+    assert not final_path.exists()
 
 
 def test_ambiguous_queries_unknown_at_empty_answer_and_corrupt_toml(

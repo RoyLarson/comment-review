@@ -692,12 +692,12 @@ def test_stage_of_downstream_readers_accounts_for_series_and_cap(
     initial = gather(repo.resolve(), [repo / "a.py"])
     assert not initial.unreadable, initial.unreadable
 
-    # 4a (series ["f"]) -> 4c (all series) -> 6 (cap > 0)
+    # 4a (series ["f"]) -> 4c (omitted series defaults to a, b, c) -> 6 (cap > 0)
     topology = compose(
         [
             ("4a", [("ownership-context", 1)]),
             ("4c", [("block-context", 1), ("function-context", 1)]),
-            ("6", [("block-context", 1), ("function-context", 1)]),
+            ("6", [("compact", 1)]),
         ],
         initial.binder,
         keys={
@@ -713,7 +713,84 @@ def test_stage_of_downstream_readers_accounts_for_series_and_cap(
     assert reasons == []
     s_4a, why = stage_of(jacket_file, "4a")
     assert s_4a is not None and not why
-    assert s_4a.downstream_readers is True
+    assert s_4a.downstream_readers is False
+
+    # 4a (series ["f", "a", "b", "c"]) -> 4c (series ["f", "a", "b", "c"])
+    topo_explicit_f = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [("block-context", 1), ("function-context", 1)]),
+        ],
+        initial.binder,
+        keys={
+            "4a": {"series": ["f", "a", "b", "c"]},
+            "4c": {"series": ["f", "a", "b", "c"]},
+        },
+    )
+    run_f = tmp_path / "run_explicit_f"
+    run_f.mkdir()
+    assert put_topology(run_f, topo_explicit_f, "HEAD", ("a.py",), repo) == []
+    jacket_f = run_f / JACKET_FILE
+    _lines, reasons = open_stage(jacket_f, "4a", repo)
+    assert reasons == []
+    s_4a_f, why = stage_of(jacket_f, "4a")
+    assert s_4a_f is not None and not why
+    assert s_4a_f.downstream_readers is True
+
+    # Even with downstream_readers=True, f places and f-touching moves stay open.
+    from comment_review.desk.evaluate.move import moves_in
+    from comment_review.desk.evaluate.passes import decide
+    from comment_review.desk.proof.mark import Touch, read_mark
+    from comment_review.desk.proof.move import Placement
+    from comment_review.desk.proof.place import Filed, Place
+    from comment_review.desk.proof.state import State
+
+    move_entry, why_m = read_mark(
+        "m.py@f0",
+        {
+            "address": "m.py@f0",
+            "anchor": "<module>",
+            "raw_text": "# note\n",
+            "instruction": "move",
+            "claim": {"from": "m.py@f0", "to": "m.py@b1"},
+            "reason": "rehome",
+            "sources": [{"cite": "m.py:1", "verbatim": "# note"}],
+            "change": "# note\n",
+        },
+    )
+    assert move_entry is not None and why_m == []
+    places = {
+        "m.py@f0": Place(
+            "m.py@f0",
+            "<module>",
+            "# note\n",
+            filed=[Filed("ownership-context", move_entry, Touch.ORIGIN)],
+            readers=("ownership-context",),
+        ),
+        "m.py@b1": Place(
+            "m.py@b1",
+            "x = 1",
+            "",
+            filed=[Filed("ownership-context", move_entry, Touch.DESTINATION)],
+            readers=("ownership-context",),
+        ),
+    }
+    moves = moves_in(places)
+    decide(places, moves, turn=0, downstream_readers=True)
+    assert moves["m.py@f0 -> m.py@b1"].placement is Placement.OPEN
+    assert places["m.py@f0"].state is State.TO_COME
+    # Single-side f place also refuses downstream auto-settlement.
+    lone_f = {
+        "m.py@f0": Place(
+            "m.py@f0",
+            "<module>",
+            "# note\n",
+            filed=[Filed("ownership-context", move_entry, Touch.ORIGIN)],
+            readers=("ownership-context",),
+        )
+    }
+    decide(lone_f, {}, turn=0, downstream_readers=True)
+    assert lone_f["m.py@f0"].state is State.COMPOSED
 
     # Simulate 4c open directly with a 2-stage topology: 4c -> 6 (cap > 0)
     topo_capped = compose(

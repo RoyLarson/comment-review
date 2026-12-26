@@ -23,10 +23,11 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Self
 
 from comment_review.desk.proof.answer import answer_type
-from comment_review.desk.proof.mark import INSTRUCTION_NAMES, as_text, filled
+from comment_review.desk.proof.mark import INSTRUCTION_NAMES, as_text, filled, read_text
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.desk.proof.wire import surrogate_problems
+from comment_review.desk.proof.wire import surrogate_problems, unknown_field_problems
+from comment_review.reading.addresser import is_matter
 
 ORIGINAL = "original"
 CHIEF = "copy-chief"
@@ -61,6 +62,12 @@ class Disposition:
     #: The side taken where the entry names none -- `CHIEF` on `recast`, ""
     #: where the ruling must name its own.
     default_side: ClassVar[str] = ""
+    #: Whether this ruling is admitted on a `Series.COVERS` (`f`) place.
+    admitted_on_matter: ClassVar[bool] = False
+    #: Scalar wire keys carried on every ruling entry.
+    SCALAR_FIELDS = ("address", "side", "prose", "reason", "to")
+    #: All top-level wire keys accepted by `read`.
+    FIELDS = (*SCALAR_FIELDS, "answer", "sources")
 
     @property
     def taken_side(self) -> str:
@@ -94,21 +101,26 @@ class Disposition:
     def read(cls, where: str, data: dict) -> "tuple[Self | None, list[str]]":
         """One entry naming this ruling, read as this type.
 
-        A field of the wrong type is read as absent, and a field this type does
-        not take is ignored, never refused.
+        Unknown top-level keys, non-string scalar fields, cross-type fields,
+        and disallowed `f`-series rulings are refused.
 
         Returns:
             `(ruling, [])`, or `(None, [one message per broken rule])`.
         """
-        values = {
-            key: as_text(data.get(key))
-            for key in ("address", "side", "prose", "reason", "to")
-        }
-        out: list[str] = []
+        out: list[str] = unknown_field_problems(where, cls.name, data, cls.FIELDS)
+        values: dict[str, str] = {}
+        for key in cls.SCALAR_FIELDS:
+            text, why = read_text(where, key, data.get(key))
+            values[key] = text
+            out += why
         if not filled(values["address"]):
             out.append(f"{where}: {cls.name} needs the `address`")
         if not filled(values["reason"]):
             out.append(f"{where}: {cls.name} needs a `reason`")
+        if not cls.admitted_on_matter and (
+            is_matter(values["address"]) or is_matter(values["to"])
+        ):
+            out.append(f"{where}: {cls.name} is not admitted on an f place")
         out += [
             f"{where}: {cls.name} needs `{key}`"
             for key in cls.owes
@@ -140,12 +152,7 @@ class Disposition:
         cls, where: str, data: dict, values: dict[str, str]
     ) -> tuple[dict[str, Any], list[str]]:
         """This type's own fields and any validation problems."""
-        return cls._own(values), []
-
-    @classmethod
-    def _own(cls, values: dict[str, str]) -> dict[str, Any]:
-        """This type's own fields, from values already checked."""
-        return {}
+        return {}, []
 
 
 @dataclass(frozen=True)
@@ -154,6 +161,21 @@ class TakenInRuling(Disposition):
 
     name: ClassVar[str] = "taken_in"
     owes: ClassVar[tuple[str, ...]] = ("side",)
+    admitted_on_matter: ClassVar[bool] = True
+
+    @classmethod
+    def _read_own(
+        cls, where: str, data: dict, values: dict[str, str]
+    ) -> tuple[dict[str, Any], list[str]]:
+        problems: list[str] = []
+        if values["prose"]:
+            problems.append(f"{where}: {cls.name} takes no `prose`")
+        raw_sources = data.get("sources")
+        if raw_sources is not None and (
+            not isinstance(raw_sources, list) or raw_sources
+        ):
+            problems.append(f"{where}: {cls.name} takes no `sources`")
+        return {}, problems
 
 
 @dataclass(frozen=True)
@@ -185,15 +207,24 @@ class RecastRuling(Disposition):
     def _read_own(
         cls, where: str, data: dict, values: dict[str, str]
     ) -> tuple[dict[str, Any], list[str]]:
+        problems: list[str] = []
+        if values["to"]:
+            problems.append(f"{where}: {cls.name} takes no `to`")
+        if values["side"] and values["side"] != CHIEF:
+            problems.append(
+                f"{where}: {cls.name} takes no non-chief `side` ({values['side']!r})"
+            )
         raw_sources = data.get("sources")
         if raw_sources is None:
-            return {"prose": values["prose"], "sources": ()}, []
+            return ({} if problems else {"prose": values["prose"], "sources": ()}), (
+                problems
+            )
         if not isinstance(raw_sources, list):
-            return {}, [f"{where}: `sources` must be a list"]
+            return {}, [*problems, f"{where}: `sources` must be a list"]
         listed = tuple(raw_sources)
         why = source_entry_problems(where, listed)
-        if why:
-            return {}, why
+        if why or problems:
+            return {}, [*problems, *why]
         return {"prose": values["prose"], "sources": checked(listed)}, []
 
 

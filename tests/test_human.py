@@ -14,10 +14,8 @@ from helpers import (
     a_move,
     a_query,
     a_real_binder_over,
-    a_source,
     a_typed_answer,
     a_typed_ruling,
-    an_add,
     copies_over,
     returned,
 )
@@ -31,10 +29,8 @@ from comment_review.desk.marks.table import INSTRUCTIONS, Row
 from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.disposition import CHIEF
 from comment_review.desk.proof.mark import Instruction, Shape, Touch
-from comment_review.desk.proof.state import DECIDED
 from comment_review.flows import human as human_flow
 from comment_review.flows.bus import (
-    AnswersReturned,
     CopiesReturned,
     DispositionsWritten,
     handle,
@@ -284,43 +280,10 @@ def test_corrections_to_matter_asks_row_places(monkeypatch):
     assert "correct -> m.py@f0 [" in approvals[0].question
 
 
-def test_changing_matter_mark_text_under_same_reason_invalidates_approval():
-    """`T4`: editing `change` or `raw_text` changes the approval question."""
+def test_changing_matter_move_text_under_same_reason_invalidates_approval():
+    """Editing a move snippet or destination text changes the approval question."""
     binder = a_binder_over({"m.py@b1": "# one"})
 
-    def copy_with(mark_entry):
-        wire = copies_over(
-            binder, {"ownership-context": {"m.py@b1": a_clean("m.py@b1")}}
-        )[0]
-        wire["sheets"][0]["marks"].append(mark_entry)
-        return [returned(wire)]
-
-    # 1. `correct` at an `f` place: changing `change` invalidates approval.
-    v1 = copy_with(a_correct_setting("m.py@f0", "example", "# Version 1"))
-    ([q1], _) = corrections_to_matter(v1, ())
-    approved_v1 = (HumanAnswer(q1.role, q1.at, q1.question, "yes"),)
-    assert corrections_to_matter(v1, approved_v1) == ([], [])
-
-    v2 = copy_with(a_correct_setting("m.py@f0", "example", "# Version 2"))
-    (pending, declined) = corrections_to_matter(v2, approved_v1)
-    assert declined == []
-    assert len(pending) == 1
-    assert pending[0].question != q1.question
-
-    # 2. `add` at an `f` place (`carries_raw_text`): changing `raw_text` invalidates.
-    add1 = an_add("m.py@f0", reads="# Header one")
-    c_add1 = copy_with(add1)
-    ([qa1], _) = corrections_to_matter(c_add1, ())
-    approved_add1 = (HumanAnswer(qa1.role, qa1.at, qa1.question, "yes"),)
-    assert corrections_to_matter(c_add1, approved_add1) == ([], [])
-
-    add2 = an_add("m.py@f0", reads="# Header two")
-    (pending_add, _) = corrections_to_matter(copy_with(add2), approved_add1)
-    assert len(pending_add) == 1
-    assert pending_add[0].question != qa1.question
-
-    # 3. `move` into an `f` place: changing origin `change` OR destination `raw_text`
-    # invalidates prior approval.
     mv_base = [
         returned(
             copies_over(
@@ -507,30 +470,29 @@ def test_non_affirmative_matter_answers_refuse_unwithdrawn_edits(reply):
     )
 
 
-def test_declined_matter_edit_rolls_back_collate_turn_and_disposition_with_broken(
-    tmp_path,
-):
-    """`T5`: `admit` and `bus` roll back with `BROKEN` (exit 1) when declined."""
+def test_declined_matter_move_rolls_back_collate_with_broken(tmp_path):
+    """Declining an `ownership-context` `f` move rolls back collate with `BROKEN`."""
     cited = "src/comment_review/desk/proof/mark.py"
     root = tmp_path / "repo"
     (root / cited).parent.mkdir(parents=True)
     (root / cited).write_bytes((Path(__file__).parents[1] / cited).read_bytes())
     licence = "# Licensed under the example terms."
-    sample = "# Licensed under the sample terms."
-    other = "# Licensed under the other terms."
-    recast = "# Licensed under the stated terms."
-    (root / "m.py").write_text(f"{licence}\n\n# one\nv0 = 0\n", encoding="utf-8")
+    note = "# one"
+    (root / "m.py").write_text(f"{licence}\n\n{note}\nv0 = 0\n", encoding="utf-8")
     page = page_of(root / "m.py", rel="m.py")
     assert isinstance(page, Page)
     binder = bind([page], read_from={"root": str(root)})
 
-    # 1. Collate (`CopiesReturned`): `answer = "no"` refuses with BROKEN (exit 1).
-    wire = copies_over(binder, {"block-context": {"m.py@b0": a_clean("m.py@b0")}})[0]
-    wire["sheets"][0]["marks"].append(a_correct_setting("m.py@f0", "example", sample))
+    wire = copies_over(binder, {"ownership-context": {"m.py@b0": a_clean("m.py@b0")}})[
+        0
+    ]
+    wire["sheets"][0]["marks"].append(
+        a_move("m.py@f0", "m.py@b0", change=licence, reads=f"{note}\n{licence}\n")
+    )
     copies = [returned(wire)]
     ([q_copy], _) = corrections_to_matter(copies, ())
     no_copy = (HumanAnswer(q_copy.role, q_copy.at, q_copy.question, "no"),)
-    out, res = handle(CopiesReturned("4c", copies, binder, root, None, no_copy))
+    out, res = handle(CopiesReturned("4a", copies, binder, root, None, no_copy))
     assert res is None
     assert report.code_for(out) == report.BROKEN
     assert any(
@@ -539,80 +501,24 @@ def test_declined_matter_edit_rolls_back_collate_turn_and_disposition_with_broke
         for e in out
     )
 
-    # 2. Turn (`AnswersReturned`): contested f0, rewriting answer declined -> BROKEN.
-    wires = copies_over(
-        binder,
-        {
-            role: {"m.py@b0": a_clean("m.py@b0")}
-            for role in ("block-context", "function-context")
-        },
+    yes_copy = (HumanAnswer(q_copy.role, q_copy.at, q_copy.question, "yes"),)
+    out, collated = handle(CopiesReturned("4a", copies, binder, root, None, yes_copy))
+    assert collated is not None, out
+    recast_out, recast_res = handle(
+        DispositionsWritten(
+            collated.proof,
+            [
+                {
+                    "address": "m.py@f0",
+                    "answer": "recast",
+                    "prose": "# replaced",
+                    "reason": "sheet",
+                }
+            ],
+        )
     )
-    wires[0]["sheets"][0]["marks"].append(
-        a_correct_setting("m.py@f0", "example", sample)
-    )
-    wires[1]["sheets"][0]["marks"].append(
-        a_correct_setting("m.py@f0", "example", other)
-    )
-    contested_copies = [returned(w) for w in wires]
-    (qs_contested, _) = corrections_to_matter(contested_copies, ())
-    yes_contested = tuple(
-        HumanAnswer(q.role, q.at, q.question, "yes") for q in qs_contested
-    )
-    _, collated = handle(
-        CopiesReturned("4c", contested_copies, binder, root, None, yes_contested)
-    )
-    assert collated is not None
-    turn_payload = {
-        "block-context": [
-            {"address": "m.py@f0", "instruction": "hold", "reason": "mine stands"}
-        ],
-        "function-context": [
-            {
-                "address": "m.py@f0",
-                "instruction": "correct",
-                "reason": "stated",
-                "change": recast,
-                "sources": a_source(),
-            }
-        ],
-    }
-    paused_out, paused_res = handle(AnswersReturned(collated.proof, turn_payload, root))
-    assert paused_res is None
-    (turn_ask,) = [e for e in paused_out if isinstance(e, events.AsksTheHuman)]
-    no_turn = (HumanAnswer(turn_ask.role, turn_ask.at, turn_ask.question, "no"),)
-    out_turn, res_turn = handle(
-        AnswersReturned(collated.proof, turn_payload, root, no_turn)
-    )
-    assert res_turn is None
-    assert report.code_for(out_turn) == report.BROKEN
-
-    # 3. Disposition (`DispositionsWritten`): chief recast declined -> BROKEN.
-    withdrawn_payload = {
-        "block-context": [
-            {"address": "m.py@f0", "instruction": "hold", "reason": "mine stands"}
-        ],
-        "function-context": [
-            {
-                "address": "m.py@f0",
-                "instruction": "withdraw",
-                "reason": "withdrawing",
-            }
-        ],
-    }
-    _, settled = handle(AnswersReturned(collated.proof, withdrawn_payload, root))
-    assert settled is not None
-    assert {p.address: p.state for p in settled.proof.places}["m.py@f0"] in DECIDED
-    ruling_payload = [
-        {"address": "m.py@f0", "answer": "recast", "prose": recast, "reason": "sheet"}
-    ]
-    disp_paused, _ = handle(DispositionsWritten(settled.proof, ruling_payload))
-    (disp_ask,) = [e for e in disp_paused if isinstance(e, events.AsksTheHuman)]
-    no_disp = (HumanAnswer(disp_ask.role, disp_ask.at, disp_ask.question, "refused"),)
-    out_disp, res_disp = handle(
-        DispositionsWritten(settled.proof, ruling_payload, no_disp)
-    )
-    assert res_disp is None
-    assert report.code_for(out_disp) == report.BROKEN
+    assert recast_res is None
+    assert report.code_for(recast_out) == report.BROKEN
 
 
 def _code_concern_query(

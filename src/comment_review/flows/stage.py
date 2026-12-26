@@ -128,7 +128,7 @@ from comment_review.machine.repo import (
 )
 from comment_review.reading.addresser import cue_of, flatten
 from comment_review.reading.diagnostics import ReadFailure
-from comment_review.reading.series import ADDRESSED
+from comment_review.reading.series import ADDRESSED, Series
 
 #: Where the run's baseline binder sits, under the run dir.
 ORIGINAL_BINDER = "original_binder.json"
@@ -1318,11 +1318,14 @@ def stage_of(jacket_file: Path, name: str) -> tuple[OpenStage | None, list[str]]
             Dispatched(stored, copy, received_binder_of(copy), str(dispatch.role))
         )
     idx = next(i for i, r in enumerate(rows) if r.name == name)
-    current_series = set(row.series) if row.series else set(ADDRESSED)
+    non_matter_addressed = set(ADDRESSED) - {Series.COVERS.value.letter}
+    current_series = set(row.series) if row.series else non_matter_addressed
     covered_downstream: set[str] = set()
     for later in rows[idx + 1 :]:
         if not later.cap and len({d.role for d in later.dispatches}) >= 2:
-            covered_downstream.update(later.series if later.series else ADDRESSED)
+            covered_downstream.update(
+                later.series if later.series else non_matter_addressed
+            )
     downstream_readers = current_series <= covered_downstream
     return (
         OpenStage(

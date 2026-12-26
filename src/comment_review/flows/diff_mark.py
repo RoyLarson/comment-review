@@ -16,16 +16,18 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from comment_review.desk.answers.table import ANSWERS
-from comment_review.desk.proof.answer import Question, answer_type
+from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.mark import filled
 from comment_review.desk.proof.move import key_of
 from comment_review.flows.answers import (
     answers_of,
     returned_slots_of,
+    slot_admits_problem,
     slot_key,
 )
 from comment_review.flows.fill import quoted_sources
 from comment_review.flows.proof_io import load_value, repo_root_of, save_json
+from comment_review.reading.addresser import is_matter
 
 #: Every known answer instruction name, sorted for argparse choices.
 ANSWER_NAMES: tuple[str, ...] = tuple(sorted({name for _, name in ANSWERS}))
@@ -82,14 +84,6 @@ def format_slot(slot: dict) -> str:
     return "\n".join(lines) + "\nraw_text:\n" + raw_text
 
 
-def _allowed_claim_keys(question: Question, instruction: str) -> tuple[str, ...]:
-    """Return the claim keys admitted by `(question, instruction)`."""
-    if question is Question.ESCALATION and instruction == "agree":
-        return ("side",)
-    kind = answer_type(instruction)
-    return kind.claim_all if kind is not None else ()
-
-
 def _build_entry(
     slot: dict,
     address: str,
@@ -101,14 +95,20 @@ def _build_entry(
     change: str | None,
     sources: list[dict] | None,
 ) -> tuple[dict | None, list[str]]:
-    """Build one answer entry for `slot`, refusing stray claim flags."""
+    """Build one answer entry for `slot`, refusing flags the row does not take."""
     try:
         question = Question(str(slot.get("question")))
     except ValueError:
         return None, [f"{address}: unknown slot question {slot.get('question')!r}"]
-    if (question, instruction) not in ANSWERS:
+    row = ANSWERS.get((question, instruction))
+    if row is None:
         return None, [f"{instruction} is not an answer to {question}"]
-    allowed_keys = _allowed_claim_keys(question, instruction)
+    admits_why = slot_admits_problem(address, slot, instruction)
+    if admits_why:
+        return None, admits_why
+    if question is not Question.PLACEMENT and to:
+        return None, [f"{instruction} ({question}) takes no --to"]
+    allowed_keys = row.claim_keys
     given = {key: value for key, value in claim_values.items() if value is not None}
     stray = sorted(set(given) - set(allowed_keys))
     if stray:
@@ -119,6 +119,10 @@ def _build_entry(
             else "it carries no claim"
         )
         return None, [f"{instruction} ({question}) carries no {flags} -- {detail}"]
+    if change is not None and not row.owes_change:
+        return None, [f"{instruction} ({question}) takes no --change"]
+    if not row.admitted_on_matter and is_matter(address):
+        return None, [f"{address}: {instruction} is not admitted on an f place"]
     entry: dict = {"address": address, "instruction": instruction}
     if to:
         entry["to"] = to

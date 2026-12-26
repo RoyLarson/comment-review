@@ -599,49 +599,124 @@ class TestAnAddAtAPlaceHoldingProseKeepsItsWords:
         assert _marks(copy)[-1] is placed
 
 
-class TestAnAddAtAnFPlaceKeepsThePagesProse:
-    """`mark-defects` T21. A role is handed no slot at an `f` place, so a
-    ruling there is seeded from the page -- its anchor and its `raw_text` --
-    and `decision-log.md Process: #132`'s check applies to the prose the page
-    holds. The page is `SAMPLE`, whose front matter `f0` is its interpreter
-    line."""
+class TestFSeriesAndStageScopeRefusals:
+    """In-place `f` edits and non-`ownership-context` `f` moves are refused,
+    and unseeded placements outside a stage's `series`/`cap` fail fast."""
 
     @pytest.fixture
     def front(self, tmp_path) -> Path:
         (tmp_path / "m.py").write_text(SAMPLE, encoding="utf-8", newline="")
         return tmp_path
 
-    def _add_at_f0(self, change: str, **overrides) -> dict:
+    @pytest.mark.parametrize("role", ["block-context", "ownership-context"])
+    def test_in_place_add_at_f0_is_refused(self, front, role):
+        copy = seed(binder_of(front), role)
+        before = json.dumps(copy)
+        added = "# runs as a script\n"
         entry = {
             "address": "m.py@f0",
             "instruction": "add",
             "claim": {"missing": "what runs the module", "anchor": "`python`"},
-            "reason": "the interpreter line is all the front matter says",
+            "reason": "the interpreter line is front matter",
             "sources": [{"cite": "m.py:1"}],
-            "change": change,
+            "change": added,
+            "raw_text": f"#!/usr/bin/env python\n{added}",
         }
-        entry.update(overrides)
-        return entry
-
-    def test_an_add_whose_raw_text_drops_the_prose_is_refused(self, front):
-        copy = seed(binder_of(front), "block-context")
-        assert "m.py@f0" not in {m["address"] for m in _marks(copy)}
-        before = json.dumps(copy)
-        added = "# runs as a script\n"
-        placed, why = fill(copy, self._add_at_f0(added, raw_text=added), front)
+        placed, why = fill(copy, entry, front)
         assert placed is None
-        assert len(why) == 1 and "m.py@f0" in why[0] and "'usr'" in why[0], why
+        assert any("f place" in one for one in why), why
         assert json.dumps(copy) == before
 
-    def test_an_add_whose_raw_text_keeps_the_pages_prose_is_placed(self, front):
+    def test_non_ownership_move_touching_f0_is_refused(self, front):
         copy = seed(binder_of(front), "block-context")
-        reads = "#!/usr/bin/env python\n# runs as a script\n"
-        entry = self._add_at_f0("# runs as a script\n", raw_text=reads)
-        placed, why = fill(copy, entry, front)
+        before = json.dumps(copy)
+        placed, why = fill(
+            copy,
+            {
+                "address": "m.py@f0",
+                "instruction": "move",
+                "claim": {"from": "m.py@f0", "to": "m.py@b3"},
+                "reason": "rehome",
+                "sources": [{"cite": "m.py:1"}],
+                "change": "#!/usr/bin/env python\n",
+                "raw_text": "#!/usr/bin/env python\n",
+            },
+            front,
+        )
+        assert placed is None
+        assert any("ownership-context" in one for one in why), why
+        assert json.dumps(copy) == before
+
+    def test_ownership_context_move_from_f0_is_placed(self, front):
+        copy = seed(binder_of(front), "ownership-context")
+        placed, why = fill(
+            copy,
+            {
+                "address": "m.py@f0",
+                "instruction": "move",
+                "claim": {"from": "m.py@f0", "to": "m.py@b3"},
+                "reason": "rehome",
+                "sources": [{"cite": "m.py:1"}],
+                "change": "#!/usr/bin/env python\n",
+                "raw_text": "#!/usr/bin/env python\n",
+            },
+            front,
+        )
         assert why == [] and placed is not None
-        assert placed["raw_text"] == reads
-        assert placed["anchor"] == "<module>"
-        assert _marks(copy)[-1] is placed
+        assert placed["address"] == "m.py@f0"
+
+    def test_build_entry_and_fill_refuse_unowed_change_and_raw_text(self, copy, root):
+        from comment_review.flows.fill import build_entry
+
+        _, why = build_entry("m.py@b1", "clean", {}, reason="ok", change="# nope")
+        assert why and "--change" in why[0], why
+        _, why = build_entry(
+            "m.py@b1",
+            "query",
+            {"shape": "unable-to-determine", "attempted": "a", "settles": "s"},
+            reason="ok",
+            change="# nope",
+        )
+        assert why and "--change" in why[0], why
+        _, why = build_entry("m.py@b1", "clean", {"false": ""}, reason="ok")
+        assert why and "--false" in why[0], why
+        _, why = build_entry(
+            "m.py@b1", "correct", {"false": "two", "true": "2"}, raw_text="# nope"
+        )
+        assert why and "--raw-text" in why[0], why
+        before = json.dumps(copy)
+        placed, why = fill(
+            copy,
+            {
+                "address": "m.py@b1",
+                "instruction": "correct",
+                "claim": {"false": "two", "true": "2"},
+                "reason": "r",
+                "sources": [{"cite": "m.py:1"}],
+                "raw_text": "# nope",
+            },
+            root,
+        )
+        assert placed is None and any("raw_text" in one for one in why), why
+        assert json.dumps(copy) == before
+
+    def test_unseeded_mark_outside_series_or_cap_fails_fast(self, front):
+        from comment_review.desk.stages import Kind, Stage
+
+        stage = Stage(
+            name="6",
+            kind=Kind.EDITORIAL,
+            cap=2,
+            series=("b", "c"),
+            admits=("patch", "drop", "clean", "query"),
+        )
+        copy = seed(binder_of(front), "compact", stage)
+        placed, why = fill(copy, {"address": "m.py@f0", "instruction": "clean"}, front)
+        assert placed is None
+        assert any("series b, c" in one for one in why), why
+        placed, why = fill(copy, {"address": "m.py@b3", "instruction": "clean"}, front)
+        assert placed is None
+        assert any("over 2 lines" in one for one in why), why
 
 
 class TestARefusalWritesNothing:

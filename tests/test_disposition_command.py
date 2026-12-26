@@ -563,7 +563,6 @@ class TestTheChiefRecastsAnAdd:
             pytest.param(
                 {
                     "instruction": "correct",
-                    "claim": {"false": "wants", "true": "needs"},
                     "change": ADDED.replace("wants", "needs"),
                     "reason": "the fixture says needs",
                     "sources": [{"cite": "m.py:1", "verbatim": "# one"}],
@@ -573,7 +572,6 @@ class TestTheChiefRecastsAnAdd:
             pytest.param(
                 {
                     "instruction": "patch",
-                    "claim": {"from": "wants", "to": "needs"},
                     "change": ADDED.replace("wants", "needs"),
                     "reason": "the fixture says needs",
                     "sources": [{"cite": "m.py:1", "verbatim": "# one"}],
@@ -727,6 +725,26 @@ class TestRefusals:
         assert "recast requires --prose" in capsys.readouterr().err
         assert not (tmp_path / "final.json").exists()
 
+    def test_a_recast_with_to_is_refused(self, tmp_path, monkeypatch, capsys):
+        held_open(tmp_path, monkeypatch, capsys)
+        with pytest.raises(SystemExit) as raised:
+            disposition(
+                tmp_path,
+                monkeypatch,
+                capsys,
+                [
+                    {
+                        "address": "m.py@b1",
+                        "to": "m.py@b2",
+                        "answer": "recast",
+                        "prose": "# x",
+                        "reason": "r",
+                    }
+                ],
+            )
+        assert raised.value.code == 2
+        assert "recast takes no --to" in capsys.readouterr().err
+
     def test_a_roles_answer_is_not_the_chiefs(self, tmp_path, monkeypatch, capsys):
         held_open(tmp_path, monkeypatch, capsys)
         with pytest.raises(SystemExit) as raised:
@@ -761,8 +779,8 @@ class TestRefusals:
         assert "Traceback" not in out
         assert not (tmp_path / "final.json").exists()
 
-    @pytest.mark.parametrize("field", ["address", "side", "prose", "reason", "to"])
-    def test_read_disposition_refuses_lone_surrogate_in_any_text_field(self, field):
+    @pytest.mark.parametrize("field", ["address", "side", "prose", "reason"])
+    def test_read_disposition_refuses_lone_surrogate_in_any_recast_field(self, field):
         from comment_review.desk.proof.disposition import read_disposition
 
         entry = {
@@ -770,6 +788,21 @@ class TestRefusals:
             "answer": "recast",
             "side": "copy-chief",
             "prose": "# ok",
+            "reason": "r",
+        }
+        entry[field] = "x\ud83d"
+        got, why = read_disposition("ruling 1", entry)
+        assert got is None
+        assert any(f"`{field}`" in one and "surrogate" in one for one in why), why
+
+    @pytest.mark.parametrize("field", ["address", "side", "reason", "to"])
+    def test_read_disposition_refuses_lone_surrogate_in_any_taken_in_field(self, field):
+        from comment_review.desk.proof.disposition import read_disposition
+
+        entry = {
+            "address": "m.py@b1",
+            "answer": "taken_in",
+            "side": "block-context",
             "reason": "r",
             "to": "m.py@b2",
         }

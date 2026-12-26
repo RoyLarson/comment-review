@@ -125,7 +125,7 @@ CORRECT: tuple[str, ...] = (
 #: What a compacting stage admits -- `decision-log.md Process: #193`, Roy:
 #: *"Then they only get to patch, drop, add, the edits"*, and `clean` for a
 #: dealt paragraph the role cannot condense without cutting evidence.
-ADMITTED = ("patch", "drop", "add", "clean")
+ADMITTED = ("patch", "drop", "clean", "query")
 
 
 class TestAStageAdmitsSomeInstructionsAndNotOthers:

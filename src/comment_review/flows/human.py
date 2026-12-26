@@ -27,16 +27,23 @@ import tomllib
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from comment_review.desk.answers.table import asks_human
+from comment_review.desk.answers.table import (
+    asks_human,
+    replacement_text,
+)
+from comment_review.desk.answers.table import (
+    query_settles as answer_query_settles,
+)
 from comment_review.desk.collator import Problem
+from comment_review.desk.dispositions.table import DISPOSITIONS, RECAST_NAME
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import Answer, QueryAnswer, Rewrite
-from comment_review.desk.proof.disposition import CHIEF, Disposition, RecastRuling
+from comment_review.desk.proof.answer import Answer
+from comment_review.desk.proof.disposition import CHIEF, Disposition
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import Amendment, QueryMark, Touch
+from comment_review.desk.proof.mark import Touch
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.machine.repo import sha_of
-from comment_review.reading.addresser import COVERS, cue_of
+from comment_review.reading.addresser import is_matter
 
 
 class HumanQuery(NamedTuple):
@@ -91,19 +98,13 @@ def queries_in_copies(copies: list[EditCopy]) -> list[HumanQuery]:
             copy.role,
             mark.address,
             mark.reason,
-            isinstance(mark, QueryMark) and _is_code_concern(mark.settles),
+            _is_code_concern(INSTRUCTIONS[mark.instruction].query_settles(mark)),
         )
         for copy in copies
         for sheet in copy.sheets
         for mark in sheet.marks
         if INSTRUCTIONS[mark.instruction].pairs(mark) is Stance.UNSETTLABLE
     ]
-
-
-def _in_matter(address: str) -> bool:
-    """Whether `address` names an `f` place, the file's own matter."""
-    addr = cue_of(address)
-    return bool(addr.cue) and addr.series == COVERS
 
 
 def corrections_to_matter(
@@ -125,14 +126,14 @@ def corrections_to_matter(
                 if row.pairs(mark) is not Stance.PROPOSES:
                     continue
                 places = row.places(mark)
-                if not any(_in_matter(where) for where, _ in places):
+                if not any(is_matter(where) for where, _ in places):
                     continue
                 destinations = [
                     where for where, touch in places if touch is Touch.DESTINATION
                 ]
                 to = "".join(f" -> {where}" for where in destinations)
                 name = f"{mark.instruction}{to}"
-                change = mark.change if isinstance(mark, Amendment) else ""
+                change = row.proposed_change(mark)
                 if destinations:
                     text = f"{change}\0{mark.raw_text}"
                 elif row.carries_raw_text:
@@ -161,10 +162,9 @@ def corrections_in_answers(
     out = []
     for role in sorted(given):
         for at, answer in sorted(given[role].items()):
-            if isinstance(answer, Rewrite) and _in_matter(at):
-                out.append(
-                    _approval(role, at, answer.name, answer.reason, answer.change)
-                )
+            change = replacement_text(answer)
+            if change is not None and is_matter(at):
+                out.append(_approval(role, at, answer.name, answer.reason, change))
     return _unapproved(out, human)
 
 
@@ -177,9 +177,15 @@ def corrections_in_rulings(
     an `f` place asked when the role proposed it.
     """
     out = [
-        _approval(CHIEF, ruling.address, ruling.name, ruling.reason, ruling.prose)
+        _approval(
+            CHIEF,
+            ruling.address,
+            ruling.name,
+            ruling.reason,
+            DISPOSITIONS[ruling.name].prose_of(ruling),
+        )
         for ruling in rulings
-        if isinstance(ruling, RecastRuling) and _in_matter(ruling.address)
+        if DISPOSITIONS[ruling.name].supplies_prose and is_matter(ruling.address)
     ]
     return _unapproved(out, human)
 
@@ -244,8 +250,7 @@ def queries_in_answers(given: dict[str, dict[str, Answer]]) -> list[HumanQuery]:
                         role,
                         at,
                         answer.reason,
-                        isinstance(answer, QueryAnswer)
-                        and _is_code_concern(answer.settles),
+                        _is_code_concern(answer_query_settles(answer)),
                     )
                 )
     return out
@@ -419,9 +424,9 @@ def queries_in_proof(proof: MasterProof) -> list[HumanQuery]:
 
 def recast_approval(at: str, reason: str, prose: str) -> tuple[HumanQuery | None, str]:
     """Build the chief's matter-approval question for a `recast` at `at`."""
-    if not _in_matter(at):
+    if not is_matter(at):
         return None, f"{at}: recast approval requires an f place"
-    return _approval(CHIEF, at, RecastRuling.name, reason, prose), ""
+    return _approval(CHIEF, at, RECAST_NAME, reason, prose), ""
 
 
 def kind_of_query(query: HumanQuery) -> str:

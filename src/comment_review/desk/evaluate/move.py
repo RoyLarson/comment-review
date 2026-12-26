@@ -23,12 +23,13 @@ from comment_review.desk.answers.table import (
     asks_human,
 )
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import QueryAnswer, Question
+from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL, Disposition
-from comment_review.desk.proof.mark import MoveMark, Touch
+from comment_review.desk.proof.mark import Touch
 from comment_review.desk.proof.move import FINAL, UNDECIDED, Move, Placement, key_of
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import State
+from comment_review.reading.addresser import is_matter
 
 
 def moves_in(
@@ -36,7 +37,7 @@ def moves_in(
 ) -> dict[str, Move]:
     """Every move filed on these places, carrying what the record holds of each.
 
-    A move is a `MoveMark` found at its origin, where it is filed with
+    A move is a placement mark found at its origin, where it is filed with
     `Touch.ORIGIN`, and named by its two addresses. A move the record holds
     and no place files any longer -- withdrawn -- keeps its record with no
     movers, so its final placement is still reported.
@@ -55,7 +56,8 @@ def moves_in(
     for place in places.values():
         for one in place.filed:
             mark = one.mark
-            if one.touch is not Touch.ORIGIN or not isinstance(mark, MoveMark):
+            move_mark = INSTRUCTIONS[mark.instruction].as_move(mark)
+            if one.touch is not Touch.ORIGIN or move_mark is None:
                 continue
             written = INSTRUCTIONS[mark.instruction].places(mark)
             destination = next(
@@ -65,7 +67,7 @@ def moves_in(
                 continue
             key = key_of(place.address, destination)
             move = out.setdefault(key, Move(place.address, destination))
-            move.filed[one.role] = mark
+            move.filed[one.role] = move_mark
     for move in out.values():
         ends = (places.get(move.origin), places.get(move.destination))
         move.readers = tuple(
@@ -122,7 +124,7 @@ def placement_pass(
         for at, answers in move.answers.items()
         if at <= turn
         for role, answer in answers.items()
-        if isinstance(answer, QueryAnswer) and asks_human(answer)
+        if asks_human(answer)
     ]
     if reasons:
         move.placement, move.reasons, move.owed = Placement.REFUSED, tuple(reasons), ()
@@ -189,11 +191,16 @@ def placement_pass(
         owed = set(move.readers) - set(movers) - deferring - accepted - withdrawn
         move.owed = tuple(sorted(owed))
         # A move no role but its one mover read is put to the chief, owed to
-        # no role, unless a later multi-role stage reads its result.
+        # no role, unless a later multi-role stage reads its result; moves
+        # touching `Series.COVERS` (`f`) stay open for human approval and chief
+        # ruling regardless of downstream stages.
+        touches_matter = any(
+            is_matter(addr) for addr in (move.origin, move.destination)
+        )
         unread = (
             len(movers) == 1
             and not (set(move.readers) - set(movers) - deferring - withdrawn)
-            and not downstream_readers
+            and (touches_matter or not downstream_readers)
         )
         move.placement = Placement.OPEN if owed or unread else Placement.AGREED
     if move.disposition is not None:

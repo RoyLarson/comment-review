@@ -43,14 +43,15 @@ from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page
 from comment_review.desk import report as events
 from comment_review.desk.collator import Cache, Problem, cited_problems
-from comment_review.desk.dispositions.table import DISPOSITIONS
+from comment_review.desk.dispositions.table import (
+    DISPOSITIONS,
+    TAKEN_IN_NAME,
+)
 from comment_review.desk.evaluate.move import moves_in
 from comment_review.desk.proof.answer import Answer, Question
 from comment_review.desk.proof.disposition import (
     CHIEF,
     Disposition,
-    RecastRuling,
-    TakenInRuling,
     read_disposition,
 )
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -234,6 +235,11 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         if message.wrap_width is not None
         else (copies[0].wrap_width if copies else DEFAULT_WRAP_WIDTH)
     )
+    effective_admits = (
+        tuple(message.topology.admits)
+        if message.topology is not None
+        else (tuple(copies[0].admits) if copies else ())
+    )
     proof = MasterProof(
         stage=message.stage,
         read_from={**read_from},
@@ -254,6 +260,7 @@ def _on_copies(message: CopiesReturned) -> tuple[list, Result | None]:
         returned=message.returned,
         downstream_readers=message.downstream_readers,
         wrap_width=effective_width,
+        admits=effective_admits,
     )
     return _commit(proof, admission.fold)
 
@@ -289,8 +296,8 @@ def turn_of(proof: MasterProof) -> int:
 
 
 #: Ruling wire names exported for `commands/disposition.py`.
-RULING_TAKEN_IN = TakenInRuling.name
-RULING_NAMES: tuple[str, ...] = (TakenInRuling.name, RecastRuling.name)
+RULING_TAKEN_IN = TAKEN_IN_NAME
+RULING_NAMES: tuple[str, ...] = tuple(DISPOSITIONS)
 
 
 def unclosed(proof: MasterProof) -> list[str]:
@@ -346,7 +353,11 @@ def _on_answers(message: AnswersReturned) -> tuple[list, Result | None]:
     carried = [place for place in places.values() if place.state in CARRIED]
     open_moves = [move for move in moves.values() if is_open(move)]
     slots = _turn_slots(
-        carried, open_moves, places, wrap_width=message.proof.wrap_width
+        carried,
+        open_moves,
+        places,
+        wrap_width=message.proof.wrap_width,
+        admits=message.proof.admits,
     )
     turn = turn_of(message.proof) + 1
     given: dict[str, dict[str, Answer]] = {}
@@ -495,10 +506,12 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                 why += " -- a place the roles decided takes only a recast"
             problems.append(Problem(CHIEF, disposition.address, why))
             continue
+        row = DISPOSITIONS[disposition.name]
         if (
             place.state in DECIDED
-            and isinstance(disposition, RecastRuling)
-            and disposition.prose == (place.base if place.text is None else place.text)
+            and row.supplies_prose
+            and row.prose_of(disposition)
+            == (place.base if place.text is None else place.text)
         ):
             problems.append(
                 Problem(
@@ -508,8 +521,9 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                 )
             )
             continue
-        if isinstance(disposition, RecastRuling):
-            if disposition.sources:
+        if row.supplies_prose:
+            sources = row.sources_of(disposition)
+            if sources:
                 if effective_root is None:
                     problems.append(
                         Problem(
@@ -520,7 +534,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
                     )
                     continue
                 cited = cited_problems(
-                    disposition.address, disposition.sources, effective_root, cache
+                    disposition.address, sources, effective_root, cache
                 )
                 if cited:
                     problems += [
@@ -646,7 +660,12 @@ def _commit(proof: MasterProof, fold: Fold) -> tuple[list, Result | None]:
     )
     return out, Result(
         next_proof,
-        _batch_or_none(fold, proof.read_from, wrap_width=proof.wrap_width),
+        _batch_or_none(
+            fold,
+            proof.read_from,
+            wrap_width=proof.wrap_width,
+            admits=proof.admits,
+        ),
     )
 
 
@@ -664,7 +683,11 @@ def _undecided(fold: Fold) -> list[Move]:
 
 
 def _batch_or_none(
-    fold: Fold, read_from: dict, *, wrap_width: int = DEFAULT_WRAP_WIDTH
+    fold: Fold,
+    read_from: dict,
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+    admits: tuple[str, ...] = (),
 ) -> dict[str, list[dict]] | None:
     """The committed fold's batch, or None where it carries nothing forward.
 
@@ -675,7 +698,14 @@ def _batch_or_none(
     moves = _undecided(fold)
     if not carried and not moves:
         return None
-    return _batch_of(carried, moves, fold.decided, read_from, wrap_width=wrap_width)
+    return _batch_of(
+        carried,
+        moves,
+        fold.decided,
+        read_from,
+        wrap_width=wrap_width,
+        admits=admits,
+    )
 
 
 def _moves_on(proof: MasterProof) -> dict[str, Move]:
@@ -690,6 +720,7 @@ def _batch_of(
     read_from: dict,
     *,
     wrap_width: int = DEFAULT_WRAP_WIDTH,
+    admits: tuple[str, ...] = (),
 ) -> dict[str, list[dict]]:
     """Role -> one slot per carried-forward place that role is asked about.
 
@@ -711,6 +742,7 @@ def _batch_of(
         places: the fold's places, where a move's origin anchor is read.
         read_from: the proof's own, copied onto each slot rather than aliased.
         wrap_width: column wrap width serialized onto each non-move slot.
+        admits: instructions admitted during this stage's turns.
 
     Returns:
         role -> its slots. A role nothing is asked of is absent.
@@ -718,7 +750,7 @@ def _batch_of(
     return {
         role: [slot.serialize(read_from) for slot in sent]
         for role, sent in _turn_slots(
-            carried, moves, places, wrap_width=wrap_width
+            carried, moves, places, wrap_width=wrap_width, admits=admits
         ).items()
     }
 
@@ -729,6 +761,7 @@ def _turn_slots(
     places: dict[str, Place],
     *,
     wrap_width: int = DEFAULT_WRAP_WIDTH,
+    admits: tuple[str, ...] = (),
 ) -> dict[str, list[Slot]]:
     """Build each question once and share it among the roles it was put to."""
     slots: dict[str, list[Slot]] = {}
@@ -746,6 +779,7 @@ def _turn_slots(
             sides=dict(place.sides),
             diff3=rendered_diff3,
             wrap_width=wrap_width,
+            admits=admits,
         )
         for role in asked(place):
             slots.setdefault(role, []).append(slot)
@@ -758,6 +792,7 @@ def _turn_slots(
             to=move.destination,
             movers=tuple(sorted(move.movers.items())),
             wrap_width=wrap_width,
+            admits=admits,
         )
         for role in move.owed:
             slots.setdefault(role, []).append(slot)

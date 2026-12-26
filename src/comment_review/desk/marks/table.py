@@ -16,13 +16,17 @@ from typing import Any
 
 from comment_review.desk.marks.rules import comment_at, first_word_dropped
 from comment_review.desk.proof.mark import (
+    Amendment,
     CorrectMark,
+    DropMark,
     Instruction,
     Mark,
+    MoveMark,
     QueryMark,
     Shape,
     Touch,
 )
+from comment_review.desk.proof.source import Source
 
 
 class Stance(StrEnum):
@@ -157,6 +161,25 @@ class Row:
     #: writes it, rather than the seeded paragraph as it stands. `flows.fill`
     #: takes it from the entry for these rows and from the page for every other.
     carries_raw_text: bool = False
+    #: True where this row seeds empty comments and docstrings during distribute.
+    seeds_empty: bool = False
+
+    @property
+    def is_move(self) -> bool:
+        """Whether this row touches a destination place."""
+        return Touch.DESTINATION in self.touches
+
+    def query_settles(self, mark: Mark) -> str:
+        """The `settles` clause of a query mark, or "" for any other mark."""
+        return mark.settles if isinstance(mark, QueryMark) else ""
+
+    def proposed_change(self, mark: Mark) -> str:
+        """The `change` text of an amendment mark, or "" for any other mark."""
+        return mark.change if isinstance(mark, Amendment) else ""
+
+    def as_move(self, mark: Mark) -> MoveMark | None:
+        """`mark` narrowed to `MoveMark` when this row moves text, else None."""
+        return mark if isinstance(mark, MoveMark) else None
 
     def places(self, mark: Mark) -> tuple[tuple[str, Touch], ...]:
         """Every place a mark of this row writes at, with which touch each is.
@@ -179,7 +202,7 @@ class Row:
 INSTRUCTIONS: dict[Instruction, Row] = {
     Instruction.CLEAN: Row(pairs=_abstains),
     Instruction.QUERY: Row(pairs=_query_stance),
-    Instruction.DROP: Row(sets=_the_change),
+    Instruction.DROP: Row(sets=_the_change, seeds_empty=True),
     Instruction.CORRECT: Row(sets=_the_change, notes=_correct_notes),
     Instruction.PATCH: Row(sets=_the_change),
     Instruction.ADD: Row(sets=_the_raw_text, reads=_add_reads, carries_raw_text=True),
@@ -190,3 +213,30 @@ INSTRUCTIONS: dict[Instruction, Row] = {
         carries_raw_text=True,
     ),
 }
+
+
+#: Instruction name used when seeding an empty comment or docstring.
+EMPTY_DROP_INSTRUCTION: str = str(
+    next(name for name, row in INSTRUCTIONS.items() if row.seeds_empty)
+)
+
+
+def make_empty_drop(
+    *,
+    address: str,
+    anchor: str,
+    raw_text: str,
+    reason: str,
+    sources: tuple[Source, ...],
+    drop: str,
+) -> dict:
+    """Serialize a seeded drop mark for a comment or docstring holding no prose."""
+    return DropMark(
+        address=address,
+        anchor=anchor,
+        raw_text=raw_text,
+        reason=reason,
+        sources=sources,
+        drop=drop,
+        change="",
+    ).serialize()

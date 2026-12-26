@@ -39,7 +39,7 @@ An `add` gives the snippet in `--change` and the paragraph as it will read in
 destination paragraph as it will read. `--raw-text` is owed on every `move`
 and on an `add` at a place that already holds prose; at an empty place the
 two are the same text and it may be left off. Every other instruction takes
-its paragraph from the page, and a `--raw-text` given to it is ignored.
+its paragraph from the page, and a `--raw-text` given to it is refused.
 
 Exits `OK` with the placed mark named on stdout, `BROKEN` with the flow's
 reasons on stdout and the copy untouched, and `UNREADABLE` on stderr when the

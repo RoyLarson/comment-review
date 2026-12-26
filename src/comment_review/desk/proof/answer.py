@@ -25,9 +25,20 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Any, ClassVar, Self
 
-from comment_review.desk.proof.mark import QUERY_SHAPES, Shape, as_text, filled
+from comment_review.desk.proof.mark import (
+    QUERY_SHAPES,
+    Shape,
+    a_type,
+    as_text,
+    filled,
+)
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.desk.proof.wire import surrogate_problems
+from comment_review.desk.proof.wire import (
+    claim_field_problems,
+    surrogate_problems,
+    unknown_field_problems,
+)
+from comment_review.reading.addresser import is_matter
 
 
 class Question(StrEnum):
@@ -81,8 +92,18 @@ class Answer:
     #: Whether at least one source is owed -- True on `correct`, `patch` and
     #: `clean`, as on their marks.
     owes_sources: ClassVar[bool] = False
-    #: Every key the wire `claim` must carry, filled.
-    claim_all: ClassVar[tuple[str, ...]] = ()
+    #: Top-level wire keys accepted by `read`.
+    FIELDS = (
+        "address",
+        "anchor",
+        "question",
+        "reason",
+        "change",
+        "claim",
+        "sources",
+        "instruction",
+        "to",
+    )
 
     def _change(self) -> str:
         """This answer's `change` as the wire carries it; "" where it takes none."""
@@ -111,9 +132,10 @@ class Answer:
     ) -> "tuple[Self | None, list[str]]":
         """One entry naming this answer, read as this type.
 
-        A field of the wrong type is read as absent, and a field this type does
-        not take is ignored, never refused. An answer its question does not
-        take is one message, and nothing else is asked of it.
+        Unknown top-level keys, non-object `claim`, stray `claim` keys, `to`
+        on non-placement questions, and non-empty `change` on answers that take
+        none are refused. An answer its question does not take is one message,
+        and nothing else is asked of it.
 
         Args:
             where: how to name this answer in a message -- its address.
@@ -125,6 +147,14 @@ class Answer:
         """
         if question not in cls.asked:
             return None, [not_an_answer(where, cls.name, question)]
+        from comment_review.desk.answers.table import ANSWERS
+
+        row = ANSWERS.get((question, cls.name))
+        claim_keys = row.claim_keys if row is not None else ()
+        owes_change = row.owes_change if row is not None else cls.owes_change
+        admitted_on_matter = (
+            row.admitted_on_matter if row is not None else (not owes_change)
+        )
         address = as_text(data.get("address"))
         anchor = as_text(data.get("anchor"))
         reason = as_text(data.get("reason"))
@@ -140,18 +170,34 @@ class Answer:
                 ("anchor", anchor),
                 ("reason", reason),
                 ("change", change),
-                *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
+                *((f"claim.{key}", claim.get(key)) for key in claim_keys),
             ),
         )
+        out += unknown_field_problems(where, cls.name, data, cls.FIELDS)
+        if (
+            question is not Question.PLACEMENT
+            and "to" in data
+            and data["to"]
+            not in (
+                None,
+                "",
+            )
+        ):
+            out.append(f"{where}: {cls.name} ({question}) takes no `to`")
+        out += claim_field_problems(where, cls.name, given, claim_keys, a_type(given))
+        if not owes_change and "change" in data and data["change"] not in (None, ""):
+            out.append(f"{where}: {cls.name} takes no `change`")
         if not filled(address):
             out.append(f"{where}: {cls.name} needs the `address`")
+        if not admitted_on_matter and is_matter(address):
+            out.append(f"{where}: {cls.name} is not admitted on an f place")
         if not filled(reason):
             out.append(f"{where}: {cls.name} needs a `reason`")
-        if cls.owes_change and not filled(change):
+        if owes_change and not filled(change):
             out.append(f"{where}: {cls.name} needs a `change`")
         out += [
             f"{where}: {cls.name} needs `claim.{key}`"
-            for key in cls.claim_all
+            for key in claim_keys
             if not filled(claim.get(key))
         ]
         out += cls._value_problems(where, claim)
@@ -262,7 +308,6 @@ class QueryAnswer(Answer):
 
     name: ClassVar[str] = "query"
     asked: ClassVar[tuple[Question, ...]] = (Question.COMPOSITION, Question.PLACEMENT)
-    claim_all: ClassVar[tuple[str, ...]] = ("shape", "attempted", "settles")
 
     def _claim(self) -> dict:
         return {
@@ -312,33 +357,8 @@ class AgreeAnswer(Answer):
         return {"side": self.side} if self.side else {}
 
     @classmethod
-    def read(
-        cls, where: str, data: dict, question: Question
-    ) -> "tuple[Self | None, list[str]]":
-        """Read an agreement, requiring `claim.side` only on an escalation."""
-        if question is not Question.ESCALATION:
-            return super().read(where, data, question)
-        given = data.get("claim")
-        claim: dict = dict(given) if isinstance(given, dict) else {}
-        side_value = claim.get("side")
-        extra = surrogate_problems(where, (("claim.side", side_value),))
-        if not filled(side_value):
-            extra.append(f"{where}: {cls.name} needs `claim.side`")
-        answer, problems = super().read(where, data, question)
-        if problems or extra:
-            return None, [*problems, *extra]
-        assert answer is not None
-        return (
-            cls(
-                address=answer.address,
-                anchor=answer.anchor,
-                question=answer.question,
-                reason=answer.reason,
-                sources=answer.sources,
-                side=as_text(side_value),
-            ),
-            [],
-        )
+    def _own(cls, claim: dict, change: str) -> dict[str, Any]:
+        return {"side": as_text(claim.get("side"))}
 
 
 @dataclass(frozen=True)

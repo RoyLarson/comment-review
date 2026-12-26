@@ -95,7 +95,7 @@ COMPACTING = Stage(
     reads="revise:4",
     cap=2,
     series=("b", "c"),
-    admits=("patch", "drop", "add", "clean"),
+    admits=("patch", "drop", "clean", "query"),
 )
 
 
@@ -155,3 +155,23 @@ def test_a_series_with_no_cap_asks_only_the_series():
     listed = Stage(name="6", kind=Kind.EDITORIAL, series=("c",))
     dealt = {cue for cue, place in _places().items() if deals(listed, place)}
     assert dealt == {"c2"}
+
+
+def test_stage_actors_include_compact_and_not_dealt_checks_series_and_cap():
+    from comment_review.desk.stages import (
+        COMPACT,
+        COPY_ACTORS,
+        STAGE_ACTORS,
+        not_dealt,
+    )
+
+    assert COMPACT == "compact"
+    assert len(ROLES) == 4
+    assert COMPACT not in ROLES
+    assert COMPACT in STAGE_ACTORS
+    assert "copy-chief" in COPY_ACTORS
+    assert not_dealt("6", ("b", "c"), 2, "m.py@a0", 5) != ""
+    assert not_dealt("6", ("b", "c"), 2, "m.py@b1", 2) != ""
+    assert not_dealt("6", ("b", "c"), 2, "m.py@b1", 3) == ""
+    assert not_dealt("4a", ("b", "c"), 0, "m.py@b2", 0) == ""
+    assert not_dealt("6", ("b", "c"), 2, "m.py@b2", 0) != ""

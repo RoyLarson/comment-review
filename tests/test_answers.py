@@ -136,7 +136,8 @@ def test_each_answer_writes_the_wire_entry_it_read(question, name):
         {"side": "x"}
         if (question, name) == (Question.ESCALATION, "agree")
         else {
-            key: "outside-my-role" if key == "shape" else "x" for key in kind.claim_all
+            key: "outside-my-role" if key == "shape" else "x"
+            for key in ANSWERS[(question, name)].claim_keys
         }
     )
     entry = {
@@ -347,22 +348,6 @@ def test_a_query_answer_whose_shape_is_not_one_of_the_three_is_refused(question)
         "m.py@b1: query needs `claim.shape` to be one of outside-my-role,"
         " unable-to-determine, human-review-necessary"
     ]
-
-
-def test_an_answer_whose_row_owes_no_claim_keys_takes_any_claim():
-    for claim in ({}, {"anything": "at all"}, "not an object"):
-        got, why = read_answer(
-            "m.py@b1",
-            {
-                "address": "m.py@b1",
-                "question": "escalation",
-                "instruction": "hold",
-                "reason": "r",
-                "claim": claim,
-            },
-        )
-        assert why == [], (claim, why)
-        assert got is not None
 
 
 def test_a_placement_and_a_composition_at_one_origin_are_two_answers(tmp_path):
@@ -709,13 +694,18 @@ def _rewrite_entry(question: str, name: str, sources: list) -> dict:
     ],
 )
 def test_an_answer_with_no_source_is_refused(question, name):
-    """A `correct` (#288), `patch` or `clean` (#306) answer owes sources, as
-    its mark does."""
-    got, why = read_answer("m.py@b1", _rewrite_entry(question, name, []))
+    """A `correct`, `patch` or `clean` answer owes sources, as its mark does."""
+    entry = _rewrite_entry(question, name, [])
+    if name == "clean":
+        entry.pop("change")
+    got, why = read_answer("m.py@b1", entry)
     assert got is None
     assert why == [f"m.py@b1: {name} needs at least one source"]
     cited = [{"cite": "m.py:1", "verbatim": "x = 1"}]
-    got, why = read_answer("m.py@b1", _rewrite_entry(question, name, cited))
+    valid = _rewrite_entry(question, name, cited)
+    if name == "clean":
+        valid.pop("change")
+    got, why = read_answer("m.py@b1", valid)
     assert why == [] and got is not None
 
 
@@ -751,22 +741,6 @@ def test_escalation_agree_refuses_lone_surrogate_side():
     )
     assert got is None
     assert any("`claim.side`" in one and "surrogate" in one for one in why), why
-
-
-def test_placement_agree_ignores_claim_side():
-    got, why = read_answer(
-        "m.py@b1",
-        {
-            "address": "m.py@b1",
-            "anchor": "x = 1",
-            "question": "placement",
-            "instruction": "agree",
-            "reason": "move fits",
-            "claim": {"side": "b"},
-        },
-    )
-    assert why == [] and got is not None
-    assert got.serialize()["claim"] == {}
 
 
 def test_answers_of_refuses_escalation_agree_naming_unknown_side(tmp_path):
@@ -981,3 +955,161 @@ def test_slot_carries_wrap_width_and_one_answer_composes_with_it(tmp_path):
     assert single.splitlines() == [
         "# Hold the retry queue ordered across worker restarts and transient timeouts."
     ]
+
+
+def test_read_answer_refuses_unknown_keys_bad_claim_to_and_unowed_change():
+    base_hold = {
+        "address": "m.py@b1",
+        "question": "escalation",
+        "instruction": "hold",
+        "reason": "r",
+    }
+    got, why = read_answer("m.py@b1", {**base_hold, "bogus": 1})
+    assert got is None and any("bogus" in one for one in why), why
+
+    got, why = read_answer("m.py@b1", {**base_hold, "claim": "bad"})
+    assert got is None and any("claim" in one for one in why), why
+
+    got, why = read_answer("m.py@b1", {**base_hold, "claim": {"side": "a"}})
+    assert got is None and any("side" in one for one in why), why
+
+    got, why = read_answer("m.py@b1", {**base_hold, "to": "m.py@b2"})
+    assert got is None and any("to" in one for one in why), why
+
+    got, why = read_answer("m.py@b1", {**base_hold, "change": "# edited"})
+    assert got is None and any("change" in one for one in why), why
+
+    placement_agree = {
+        "address": "m.py@b1",
+        "question": "placement",
+        "instruction": "agree",
+        "reason": "fits",
+        "claim": {"side": "b"},
+    }
+    got, why = read_answer("m.py@b1", placement_agree)
+    assert got is None and any("side" in one for one in why), why
+
+
+@pytest.mark.parametrize("instruction", ["correct", "patch"])
+def test_read_answer_refuses_rewrites_on_f_series(instruction):
+    entry = {
+        "address": "m.py@f0",
+        "question": "escalation",
+        "instruction": instruction,
+        "reason": "r",
+        "change": "# updated",
+        "sources": [FIRST],
+    }
+    got, why = read_answer("m.py@f0", entry)
+    assert got is None and any("f place" in one for one in why), why
+
+
+def test_answers_of_refuses_instruction_outside_slot_admits(tmp_path):
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    slot = Slot(
+        "m.py@b1",
+        "x = 1",
+        "composition",
+        raw_text="# a",
+        sides={"compact": "# b"},
+        admits=("patch", "drop", "clean", "query"),
+    )
+    assert slot.answer_context()["admits"] == ["patch", "drop", "clean", "query"]
+    bad = [
+        {
+            "address": "m.py@b1",
+            "instruction": "correct",
+            "reason": "rewrite",
+            "change": "# c",
+            "sources": [{"cite": "m.py:1", "verbatim": "x = 1"}],
+        }
+    ]
+    got, problems = answers_of(
+        "compact", {"m.py@b1": slot}, bad, lambda a: "not sent", tmp_path, {}
+    )
+    assert got == {}
+    assert problems and "correct" in problems[0].message, problems
+
+
+def test_answers_of_refuses_non_ownership_placement_redirect_to_f(tmp_path):
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    sent = {
+        "m.py@b1 -> m.py@b2": Slot(
+            "m.py@b1",
+            "x = 1",
+            "placement",
+            to="m.py@b2",
+        )
+    }
+    returned = [
+        {
+            "address": "m.py@b1",
+            "to": "m.py@f0",
+            "instruction": "agree",
+            "reason": "redirect",
+        }
+    ]
+    got, problems = answers_of(
+        "block-context", sent, returned, lambda _: "not sent", tmp_path, {}
+    )
+    assert got == {}
+    assert any(
+        "only ownership-context may redirect a placement to an f destination (m.py@f0)"
+        in one.message
+        for one in problems
+    ), problems
+
+
+def test_answers_of_strips_only_echoed_slot_metadata_and_fails_closed_admits(tmp_path):
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    slot = Slot(
+        "m.py@b1",
+        "x = 1",
+        "escalation",
+        raw_text="# original",
+        sides={"block-context": "# a", "function-context": "# b"},
+    )
+    echoed = [
+        {
+            **slot.serialize({"root": str(tmp_path)}),
+            "instruction": "hold",
+            "reason": "keep",
+        }
+    ]
+    got, problems = answers_of(
+        "block-context", {"m.py@b1": slot}, echoed, lambda _: "not sent", tmp_path, {}
+    )
+    assert problems == [] and "m.py@b1" in got
+
+    stray_raw = [
+        {
+            "address": "m.py@b1",
+            "instruction": "hold",
+            "reason": "keep",
+            "raw_text": "# mistaken",
+        }
+    ]
+    got, problems = answers_of(
+        "block-context",
+        {"m.py@b1": slot},
+        stray_raw,
+        lambda _: "not sent",
+        tmp_path,
+        {},
+    )
+    assert got == {}
+    assert any("raw_text" in one.message for one in problems), problems
+
+    malformed_admits_slot = {**slot.answer_context(), "admits": "patch"}
+    got, problems = answers_of(
+        "block-context",
+        {"m.py@b1": malformed_admits_slot},
+        [{"address": "m.py@b1", "instruction": "hold", "reason": "keep"}],
+        lambda _: "not sent",
+        tmp_path,
+        {},
+    )
+    assert got == {}
+    assert any("admits" in one.message and "list" in one.message for one in problems), (
+        problems
+    )

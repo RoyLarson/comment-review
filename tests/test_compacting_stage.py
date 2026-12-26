@@ -40,15 +40,15 @@ COMPACTING = Stage(
     reads="original",
     cap=2,
     series=("b", "c"),
-    admits=("patch", "drop", "add", "clean"),
+    admits=("patch", "drop", "clean", "query"),
     dispatches=(),
 )
 
 TOPOLOGY = (
     '[[stage]]\nname = "6"\nkind = "editorial"\nreads = "original"\n'
     'cap = 2\nseries = ["b", "c"]\n'
-    'admits = ["patch", "drop", "add", "clean"]\n'
-    '  [[stage.dispatch]]\n  role = "block-context"\n'
+    'admits = ["patch", "drop", "clean", "query"]\n'
+    '  [[stage.dispatch]]\n  role = "compact"\n'
 )
 
 #: A five-line paragraph over the cap, and a one-line paragraph under it.
@@ -73,7 +73,7 @@ def _run(tmp_path, monkeypatch, capsys, stage: Stage | None):
         json.dumps(binder.serialize()), encoding="utf-8"
     )
     copy = tmp_path / "copy.json"
-    copy.write_text(json.dumps(seed(binder, "block-context", stage)), encoding="utf-8")
+    copy.write_text(json.dumps(seed(binder, "compact", stage)), encoding="utf-8")
     return root, copy
 
 
@@ -258,7 +258,7 @@ def test_a_stage_6_copy_names_the_proof_pages_root_mark_and_check_read(
     assert code == 0, out
     binder, why = load_binder(Path("run/binder6.json"))
     assert binder is not None, why
-    wire = seed(binder, "block-context", COMPACTING)
+    wire = seed(binder, "compact", COMPACTING)
     assert (Path.cwd() / wire["read_from"]["root"]).resolve() == pages.resolve()
     copy = tmp_path / "copy.json"
     copy.write_text(json.dumps(wire), encoding="utf-8")

@@ -865,3 +865,47 @@ class TestFilingMode:
         assert problems == []
         single = composed_88["m.py@b1"].serialize()["change"]
         assert len(single.splitlines()) == 1
+
+
+def test_diff_mark_refuses_unowed_change_and_disallowed_admits(tmp_path):
+    from comment_review.flows.diff_mark import file_answer
+
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    ans = tmp_path / "ans.json"
+    esc_slot = {
+        "address": "m.py@b1",
+        "question": "escalation",
+        "anchor": "x = 1",
+        "raw_text": "# a",
+        "sides": {"compact": "# b"},
+        "admits": ["patch", "drop", "clean", "query"],
+        "read_from": {"root": str(tmp_path)},
+    }
+    done, broken, unreadable = file_answer(
+        slots=[esc_slot],
+        answers_path=ans,
+        role="compact",
+        address="m.py@b1",
+        to="",
+        instruction="hold",
+        claim_values={},
+        reason="keep",
+        change="# nope",
+    )
+    assert done is None and not unreadable
+    assert any("--change" in msg for msg in broken), broken
+
+    done, broken, unreadable = file_answer(
+        slots=[esc_slot],
+        answers_path=ans,
+        role="compact",
+        address="m.py@b1",
+        to="",
+        instruction="correct",
+        claim_values={},
+        reason="rewrite",
+        change="# c",
+        sources=[{"cite": "m.py:1", "verbatim": "x = 1"}],
+    )
+    assert done is None and not unreadable
+    assert any("correct" in msg for msg in broken), broken

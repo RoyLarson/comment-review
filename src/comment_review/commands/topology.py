@@ -7,8 +7,8 @@
     comment_review topology --build --binder B.json --run <run-dir>
         [--repo <checkout>] [--ref <pre-edit commit> <paths...>]
         --stage 4a=ownership-context --stage 4c=block-context,...
-        --stage 6=block-context --cap 6=<cap> --series 6=b,c
-        --admits 6=patch,drop,add,clean,query
+        --stage 6=compact --cap 6=<cap> --series 6=b,c
+        --admits 6=patch,drop,clean,query
 
 The work is `flows.topology`; this is only the console face of it.
 
