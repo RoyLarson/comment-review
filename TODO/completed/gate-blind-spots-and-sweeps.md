@@ -1,8 +1,8 @@
 # Close gate blind spots across shipped syntax, frontmatter, and sweeps
 
 ```
-Status:   open
-Progress: 15 of 16 tasks closed
+Status:   closed
+Progress: 16 of 16 tasks closed
 Owner:    systems
 Requires-Roy: false
 Raised:   2026-12-25 (intent-subversion audit (2026-12-25))
@@ -79,7 +79,8 @@ found eleven checks that pass green over defects they exist to catch:
 - [x] T14 | Extended check_vocabulary.py duplicate and retired checks across non-Retired vocabulary.md | a81e1665 | Extend
       check_vocabulary.py across all docs/vocabulary.md lines
         > 2026-12-25 Check: retired word below line 14 in vocabulary.md fails (P32)
-- [ ] T15 | Remove <script> placeholder alias in test_skill_commands.py
+- [x] T15 | Removed <script> alias in test_skill_commands and banned in backdoors gate | 554a0dc9 | Remove
+      <script> placeholder alias in test_skill_commands.py
         > 2026-12-25 Check: test_skill_commands drops compact.md <script> branch (A13)
 - [x] T16 | Migrated smoke_fixture.py, smoke_middle.ps1, and test_smoke_fixture.py to 0.2.4 partitioned bundles, ChiefCopy, 6=compact, CLI-only freeform, and anti-subversion gates | a976b193 | Update
       smoke scripts plus smoke gate for 0.2.4 bundle contracts

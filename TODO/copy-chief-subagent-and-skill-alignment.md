@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 7 of 18 tasks closed
+Progress: 11 of 18 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -54,14 +54,17 @@ attribution):
 - [x] T6 | Forwarded Stage 1 effective comment wrap width to stage open --wrap-width | 7927850e | Pass
       Stage 1 comment wrap width to stage open --wrap-width
         > 2026-12-25 Check: SKILL.md forwards measured wrap width to stage open (P21)
-- [ ] T7 | Update Stage 5 prose for HumanLedger, f-moves, style sweep
+- [x] T7 | Updated Stage 5 prose for HumanLedger, ownership-context f-moves, style sweep | 554a0dc9 | Update
+      Stage 5 prose for HumanLedger, f-moves, style sweep
         > 2026-12-25 Check: SKILL.md matches 3-table human.toml plus full sweep (P4)
 - [-] T8 | Reissued as T18 without ruling-triggering keyword | 19c952ee | Update
       Stage 5 ruling plus withdrawal terminology in SKILL.md
         > 2026-12-25 Check: SKILL.md distinguishes --ruling, --clear, withdraw (P28)
-- [ ] T9 | Set Stage 6 topology to 6=compact without add instruction
+- [x] T9 | Set Stage 6 topology to 6=compact without add instruction | 554a0dc9 | Set
+      Stage 6 topology to 6=compact without add instruction
         > 2026-12-25 Check: SKILL.md builds 6=compact plus copy-chief review (P7, P8)
-- [ ] T10 | Unify command plus root placeholders in references/compact.md
+- [x] T10 | Unified command and root placeholders in references/compact.md | 554a0dc9 | Unify
+      command plus root placeholders in references/compact.md
         > 2026-12-25 Check: compact.md drops <script> plus <proof pages root> (A13)
 - [ ] T11 | Route pre-7a Proofreader code-page repairs via stage reopen
         > 2026-12-25 Check: SKILL.md amends stage via copy-chief plus replay (#447)
@@ -77,5 +80,6 @@ attribution):
         > 2026-12-25 Check: comment-review-module-context.md:101 drops add --to (W10)
 - [ ] T17 | Update mark --anchor symbol guidance in reviewer-brief.md
         > 2026-12-25 Check: reviewer-brief.md states --anchor takes symbol name (P27)
-- [ ] T18 | Update Stage 5 disposition plus withdrawal terms in SKILL.md
+- [x] T18 | Distinguished mark --withdraw, diff_mark --clear/withdraw, and disposition | 554a0dc9 | Update
+      Stage 5 disposition plus withdrawal terms in SKILL.md
         > 2026-12-25 Check: SKILL.md distinguishes disposition, --clear, withdraw (P28)
