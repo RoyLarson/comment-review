@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 1 of 18 tasks closed
+Progress: 3 of 18 tasks closed
 Owner:    agents
 Requires-Roy: false
 Raised:   2026-12-25 (2026-12-25 broken review
@@ -36,9 +36,11 @@ attribution):
 
 ## Tasks
 
-- [ ] T1 | Create dedicated comment-review-copy-chief subagent file
+- [x] T1 | Created dedicated src/plugin/agents/comment-review-copy-chief.md owning Stage 5/6 disposition rulings, pre-close sweeps, and freeform adjudication | da3f4dcb | Create
+      dedicated comment-review-copy-chief subagent file
         > 2026-12-25 Check: agents/comment-review-copy-chief.md passes gates (#41)
-- [ ] T2 | Scope SKILL.md task-agent role strictly to routing paperwork
+- [x] T2 | Scoped SKILL.md strictly to managing-editor routing paperwork and enforced TASK_AGENT_FORBIDDEN across TASK_AGENT_FILES | da3f4dcb | Scope
+      SKILL.md task-agent role strictly to routing paperwork
         > 2026-12-25 Check: SKILL.md dispatches copy-chief for Stage 5 rulings (#41)
 - [ ] T3 | Rename ORIGINAL ROOT packet key to MANUSCRIPT ROOT in plugin
         > 2026-12-25 Check: git grep ORIGINAL ROOT -- src/plugin/ returns none (P29)
