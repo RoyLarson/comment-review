@@ -1067,3 +1067,63 @@ def test_diff_mark_refuses_unowed_change_and_disallowed_admits(tmp_path):
     )
     assert done is None and not unreadable
     assert any("correct" in msg for msg in broken), broken
+
+
+def test_file_answer_refuses_dangling_symlink(tmp_path):
+    import pytest
+
+    from comment_review.flows.diff_mark import file_answer
+
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    missing = tmp_path / "missing.json"
+    dangling = tmp_path / "dangling.json"
+    try:
+        dangling.symlink_to(missing)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    slot = {
+        "address": "m.py@b1",
+        "question": "escalation",
+        "anchor": "x = 1",
+        "raw_text": "# a",
+        "sides": {"block-context": "# b"},
+        "read_from": {"root": str(tmp_path)},
+    }
+    done, broken, unreadable = file_answer(
+        slots=[slot],
+        answers_path=dangling,
+        role="block-context",
+        address="m.py@b1",
+        to="",
+        instruction="hold",
+        claim_values={},
+        reason="keep",
+    )
+    assert done is None and broken == [] and unreadable
+    assert not missing.exists()
+
+
+def test_load_existing_refuses_dangling_symlink_via_is_symlink(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from comment_review.flows.diff_mark import _load_existing, clear_answer
+
+    target = tmp_path / "dangling.json"
+    real_is_symlink = Path.is_symlink
+
+    def fake_is_symlink(self: Path) -> bool:
+        if self == target:
+            return True
+        return real_is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", fake_is_symlink)
+    existing, broken, unreadable = _load_existing(target, "block-context")
+    assert existing is None and broken == [] and unreadable
+    cleared, clear_broken, clear_unreadable = clear_answer(
+        slots=[{"address": "m.py@b1"}],
+        answers_path=target,
+        role="block-context",
+        address="m.py@b1",
+        to="",
+    )
+    assert cleared is None and clear_broken == [] and clear_unreadable

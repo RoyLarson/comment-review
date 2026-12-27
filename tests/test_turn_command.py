@@ -718,6 +718,45 @@ class TestAHumanQuestion:
         assert code == report.OK, out
         assert (tmp_path / "proof1.json").exists()
 
+    def test_turn_refuses_bogus_unsent_untouched_template(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        deal(tmp_path, monkeypatch, capsys, contested("m.py@b1"))
+        batch = json.loads((tmp_path / "batch1.json").read_text(encoding="utf-8"))
+        bogus = tmp_path / "block_bogus.json"
+        bogus.write_text(
+            json.dumps(
+                {
+                    "block-context": [
+                        *[
+                            {**slot, "instruction": "hold", "reason": "stands"}
+                            for slot in batch["block-context"]
+                        ],
+                        {"address": "m.py@b99", "instruction": None},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, out = turn(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            1,
+            f"block-context={bogus}",
+            answer(
+                tmp_path,
+                1,
+                "function-context",
+                "m.py@b1",
+                instruction="hold",
+                reason="stands",
+            ),
+        )
+        assert code == report.BROKEN, out
+        assert "m.py@b99" in out
+        assert not (tmp_path / "proof1.json").exists()
+
 
 class TestTheGateSeesIt:
     def test_turn_is_in_COMMANDS(self):

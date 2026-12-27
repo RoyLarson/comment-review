@@ -155,7 +155,11 @@ def _ruling_entry(
         return entry, OK
     entry["prose"] = args.prose
     if args.sources:
-        lookup = proof_cue_lookup(proof, root) if proof is not None else None
+        lookup = None
+        if proof is not None:
+            lookup, admit_why = proof_cue_lookup(proof, root)
+            if admit_why:
+                return None, refused(admit_why)
         quoted, why = quoted_sources(root, args.sources, cue_lookup=lookup)
         if why or quoted is None:
             for line in why:

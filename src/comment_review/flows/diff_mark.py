@@ -150,7 +150,7 @@ def _load_existing(
     answers_path: Path, role: str
 ) -> tuple[list | None, list[str], list[str]]:
     """Load existing entries strictly; return `(entries, broken, unreadable)`."""
-    if not answers_path.exists():
+    if not answers_path.exists() and not answers_path.is_symlink():
         return [], [], []
     by_role, unreadable, broken = load_turn_answer_shards([(role, answers_path)])
     if unreadable:
@@ -305,12 +305,6 @@ def clear_answer(
         if isinstance(slot, dict) and slot.get("address")
     }
     target_key = key_of(address, to) if to else address
-    if not answers_path.exists():
-        return (
-            None,
-            [f"{target_key}: no answer placed for {role} in {answers_path}"],
-            [],
-        )
     existing, broken, unreadable = _load_existing(answers_path, role)
     if existing is None:
         return None, broken, unreadable

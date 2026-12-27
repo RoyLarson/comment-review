@@ -216,7 +216,9 @@ def _load_turn_source(
             None,
             (*default_read_froms, *(slot.get("read_from") for slot in sent.values())),
         ) or Path(".")
-        answers, problems = answers_of(role, sent, returned, _never_sent, root)
+        answers, problems = answers_of(
+            role, sent, returned, _never_sent, root, allow_unsent_templates=True
+        )
         given[role] = answers
         notes.extend(
             refusal_line(one.role, one.address or "(the batch)", one.message)

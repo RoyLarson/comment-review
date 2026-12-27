@@ -932,3 +932,48 @@ def test_recast_with_bare_path_at_cue_cite_completes_verbatim_and_succeeds(
     assert closed is not None and not why
     ruling = place_on(closed, "m.py@b1")["disposition"]
     assert ruling["sources"] == [{"cite": "m.py@b1", "verbatim": BASE.rstrip("\n")}]
+
+
+def test_recast_with_path_at_cue_cite_and_unadmitted_proof_exits_unreadable(
+    tmp_path, monkeypatch, capsys
+):
+    from conftest import install_another_reader, run_command
+
+    from comment_review.commands import disposition as disposition_command
+    from comment_review.flows.on_the_page import proof_cue_lookup
+
+    held_open(tmp_path, monkeypatch, capsys)
+    proof_path = tmp_path / "proof1.json"
+    install_another_reader(monkeypatch)
+
+    bad_proof, why = load_proof(proof_path)
+    assert bad_proof is not None and not why
+    lookup, admit_why = proof_cue_lookup(bad_proof, tmp_path / "repo")
+    assert lookup is None and any("reading context" in msg for msg in admit_why)
+
+    proof_out = tmp_path / "final.json"
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        disposition_command,
+        "--proof",
+        str(proof_path),
+        "--proof-out",
+        str(proof_out),
+        "--out",
+        str(tmp_path / "final_chief.json"),
+        "--address",
+        "m.py@b1",
+        "--ruling",
+        "recast",
+        "--prose",
+        RECAST,
+        "--reason",
+        "combining both readings",
+        "--cite",
+        "m.py@b1",
+        with_stderr=True,
+    )
+    assert code == report.UNREADABLE, out
+    assert "reading context" in out
+    assert not proof_out.exists()

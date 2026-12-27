@@ -730,3 +730,52 @@ def test_from_answers_skips_null_template_slots_and_refuses_duplicate_filled(
     )
     assert code == report.BROKEN, out
     assert "answered in both" in out
+
+
+def test_from_answers_single_shard_batch_skips_unsent_template_slot(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "repo"
+    binder = a_real_binder_over(root, {"m.py@b1": TYPOS, "m.py@b2": TYPOS})
+    marks = {
+        "block-context": {
+            **patched("m.py@b1")["block-context"],
+            **patched("m.py@b2")["block-context"],
+        },
+        "function-context": {
+            **patched("m.py@b1")["function-context"],
+            **patched("m.py@b2")["function-context"],
+        },
+    }
+    copies = [returned(wire) for wire in copies_over(binder, marks)]
+    out, result = handle(CopiesReturned("4c", copies, binder, root))
+    assert result is not None and result.batch, out
+    slots = result.batch["block-context"]
+    assert len(slots) == 2
+
+    shard1_batch = _write_json(
+        tmp_path / "shard1_batch.json", {"block-context": [slots[0]]}
+    )
+    filled_1 = {
+        **slots[0],
+        "instruction": "query",
+        "reason": "needs author",
+        "claim": {
+            "shape": str(Shape.HUMAN_REVIEW_NECESSARY),
+            "attempted": "checked",
+            "settles": "the author",
+        },
+    }
+    shard1 = _write_json(tmp_path / "s1.json", {"block-context": [filled_1, slots[1]]})
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--sent",
+        str(shard1_batch),
+        "--from-answers",
+        f"block-context={shard1}",
+        "--show",
+    )
+    assert code == report.OK, out
+    assert "needs author" in out

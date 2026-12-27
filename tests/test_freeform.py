@@ -700,6 +700,282 @@ class TestFreeformCLI:
         )
         assert code == 1 and err == "" and "missing.js" in out
 
+    def test_cue_lookup_for_and_writers_refuse_unadmitted_binder(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from comment_review.flows.freeform import (
+            _cue_lookup_for,
+            validate_stage_freeform_decisions,
+            validate_stage_freeform_report,
+        )
+        from comment_review.flows.proof_io import load_binder
+
+        repo, binder_path, copy_path = _copy_and_binder(tmp_path)
+        wire = json.loads(binder_path.read_text(encoding="utf-8"))
+        wire["pages"][0]["reading"]["reader"] = "another-reader"
+        binder_path.write_text(json.dumps(wire), encoding="utf-8")
+        bad_binder, why = load_binder(binder_path)
+        assert bad_binder is not None and not why
+
+        lookup, admit_why = _cue_lookup_for(bad_binder, repo)
+        assert lookup is None and any("reading context" in msg for msg in admit_why)
+
+        findings_path = tmp_path / "findings.json"
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "mark",
+            "--findings",
+            str(findings_path),
+            "--binder",
+            str(binder_path),
+            "--copy",
+            str(copy_path),
+            "--repo",
+            str(repo),
+            "--at",
+            "app.js:1",
+            "--instruction",
+            "correct",
+            "--reason",
+            "bad reading context",
+            "--cite",
+            "m.py@b1",
+        )
+        assert code == 2 and out == "" and "reading context" in err
+        assert not findings_path.exists()
+
+        report_obj = FreeformReport(
+            role="block-context",
+            stage="4a",
+            files=(
+                FreeformFile(
+                    path="app.js",
+                    swept=(1,),
+                    findings=(
+                        FreeformFinding(
+                            at="app.js:1",
+                            instruction="correct",
+                            reason="r",
+                            sources=({"cite": "m.py@b1", "verbatim": "x"},),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        rep_problems = validate_stage_freeform_report(
+            report_obj,
+            where="findings.json",
+            stage="4a",
+            role="block-context",
+            freeform_paths={"app.js"},
+            input_root=repo,
+            line_counts={"app.js": 3},
+            binder=bad_binder,
+        )
+        assert any("reading context" in msg for msg in rep_problems), rep_problems
+
+        dec_obj = FreeformDecisions(
+            stage="4a",
+            decisions=(
+                DecidedFreeformFinding(
+                    at="app.js:1",
+                    path="app.js",
+                    instruction="correct",
+                    roles=("block-context",),
+                    reason="r",
+                    sources=({"cite": "m.py@b1", "verbatim": "x"},),
+                ),
+            ),
+        )
+        dec_problems = validate_stage_freeform_decisions(
+            dec_obj,
+            where="decided.json",
+            stage="4a",
+            freeform_paths={"app.js"},
+            input_root=repo,
+            binder=bad_binder,
+        )
+        assert any("reading context" in msg for msg in dec_problems), dec_problems
+
+        stage_tmp = tmp_path / "stage_case"
+        stage_repo, run_dir, jacket_file = _freeform_run(stage_tmp)
+        _open_stage(stage_tmp, monkeypatch, capsys, "4a")
+        jacket, _ = load_jacket(jacket_file)
+        assert jacket is not None
+        stage_binder_path = resolved_path(jacket.stages["4a"].binder, jacket_file)
+        stage_wire = json.loads(stage_binder_path.read_text(encoding="utf-8"))
+        stage_wire["pages"][0]["reading"]["reader"] = "another-reader"
+        stage_binder_path.write_text(json.dumps(stage_wire), encoding="utf-8")
+        decided_path = run_dir / "freeform" / "decided_4a.json"
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "decide",
+            "--decided",
+            str(decided_path),
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--repo",
+            str(stage_repo),
+            "--at",
+            "app.js:1",
+            "--instruction",
+            "correct",
+            "--roles",
+            "block-context",
+            "--reason",
+            "bad reading context",
+            "--cite",
+            "m.py@b1",
+        )
+        assert code == 2 and out == "" and "reading context" in err
+        assert not decided_path.exists()
+
+    def test_clear_succeeds_after_freeform_file_shrinks(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        repo, binder_path, copy_path = _copy_and_binder(tmp_path)
+        findings_path = tmp_path / "findings.json"
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "mark",
+            "--findings",
+            str(findings_path),
+            "--binder",
+            str(binder_path),
+            "--copy",
+            str(copy_path),
+            "--repo",
+            str(repo),
+            "--at",
+            "app.js:3",
+            "--instruction",
+            "drop",
+            "--reason",
+            "old note",
+        )
+        assert code == 0 and err == "", (out, err)
+        (repo / "app.js").write_text("// only one line\n", encoding="utf-8")
+
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "mark",
+            "--findings",
+            str(findings_path),
+            "--binder",
+            str(binder_path),
+            "--copy",
+            str(copy_path),
+            "--repo",
+            str(repo),
+            "--at",
+            "app.js:3",
+            "--instruction",
+            "drop",
+            "--reason",
+            "too late",
+        )
+        assert code == 1 and "line 3 outside 1..1" in out
+
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "mark",
+            "--findings",
+            str(findings_path),
+            "--binder",
+            str(binder_path),
+            "--copy",
+            str(copy_path),
+            "--repo",
+            str(repo),
+            "--at",
+            "app.js:3",
+            "--clear",
+        )
+        assert code == 0 and err == "", (out, err)
+        assert (
+            json.loads(findings_path.read_text(encoding="utf-8"))["files"][0][
+                "findings"
+            ]
+            == []
+        )
+
+        stage_tmp = tmp_path / "stage_clear"
+        stage_repo, run_dir, jacket_file = _freeform_run(stage_tmp)
+        _open_stage(stage_tmp, monkeypatch, capsys, "4a")
+        decided_path = run_dir / "freeform" / "decided_4a.json"
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "decide",
+            "--decided",
+            str(decided_path),
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--repo",
+            str(stage_repo),
+            "--at",
+            "app.js:3",
+            "--instruction",
+            "drop",
+            "--roles",
+            "block-context",
+            "--reason",
+            "old decision",
+        )
+        assert code == 0 and err == "", (out, err)
+        (stage_repo / "app.js").write_text("// only one line\n", encoding="utf-8")
+
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "decide",
+            "--decided",
+            str(decided_path),
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--repo",
+            str(stage_repo),
+            "--at",
+            "app.js:3",
+            "--instruction",
+            "drop",
+            "--roles",
+            "block-context",
+            "--reason",
+            "too late",
+        )
+        assert code == 1 and "line 3 outside 1..1" in out
+
+        code, out, err = _run_freeform(
+            monkeypatch,
+            capsys,
+            "decide",
+            "--decided",
+            str(decided_path),
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--repo",
+            str(stage_repo),
+            "--at",
+            "app.js:3",
+            "--clear",
+        )
+        assert code == 0 and err == "", (out, err)
+        assert json.loads(decided_path.read_text(encoding="utf-8"))["decisions"] == []
+
 
 class TestFreeformStageLifecycle:
     def test_closed_wire_round_trip_and_validation(self):

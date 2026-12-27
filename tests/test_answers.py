@@ -1156,3 +1156,141 @@ def test_rewrite_refuses_anchor_line_in_change():
         },
     )
     assert sentinel is not None and sentinel_why == []
+
+
+def test_answers_of_rejects_mismatched_echoed_anchor_and_uses_slot_anchor(tmp_path):
+    (tmp_path / "m.py").write_text("v0 = 0\n", encoding="utf-8")
+    slot = Slot("m.py@b1", "v0 = 0", "composition", raw_text="# old")
+    src = [{"cite": "m.py:1", "verbatim": "v0 = 0"}]
+
+    spoofed = [
+        {
+            "address": "m.py@b1",
+            "anchor": "<module>",
+            "instruction": "patch",
+            "reason": "fix",
+            "sources": src,
+            "change": "# updated\nv0 = 0\n",
+        }
+    ]
+    got, problems = answers_of(
+        "block-context", {"m.py@b1": slot}, spoofed, lambda _: "not sent", tmp_path, {}
+    )
+    assert got == {}
+    assert any(
+        "anchor" in one.message and "does not match" in one.message for one in problems
+    ), problems
+
+    for omitted in ({}, {"anchor": ""}, {"anchor": None}):
+        entry = {
+            "address": "m.py@b1",
+            **omitted,
+            "instruction": "patch",
+            "reason": "fix",
+            "sources": src,
+            "change": "# updated\nv0 = 0\n",
+        }
+        got, problems = answers_of(
+            "block-context",
+            {"m.py@b1": slot},
+            [entry],
+            lambda _: "not sent",
+            tmp_path,
+            {},
+        )
+        assert got == {}
+        assert any("anchor's own line of code" in one.message for one in problems), (
+            problems
+        )
+
+    empty_slot = Slot("m.py@a0", "", "composition", raw_text='"""old"""')
+    got, problems = answers_of(
+        "block-context",
+        {"m.py@a0": empty_slot},
+        [
+            {
+                "address": "m.py@a0",
+                "anchor": "<module>",
+                "instruction": "patch",
+                "reason": "fix",
+                "sources": src,
+                "change": '"""new"""\n',
+            }
+        ],
+        lambda _: "not sent",
+        tmp_path,
+        {},
+    )
+    assert got == {}
+    assert any(
+        "anchor" in one.message and "does not match" in one.message for one in problems
+    ), problems
+
+    matching = [
+        {
+            "address": "m.py@b1",
+            "anchor": "v0 = 0",
+            "instruction": "patch",
+            "reason": "fix",
+            "sources": src,
+            "change": "# updated\n",
+        }
+    ]
+    got, problems = answers_of(
+        "block-context", {"m.py@b1": slot}, matching, lambda _: "not sent", tmp_path, {}
+    )
+    assert problems == []
+    assert got["m.py@b1"].anchor == "v0 = 0"
+
+
+def test_answers_of_refuses_unsent_untouched_template_unless_flagged(tmp_path):
+    (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
+    sent = {"m.py@b1": Slot("m.py@b1", "x = 1", "composition", raw_text="# a")}
+    returned = [
+        {
+            "address": "m.py@b1",
+            "instruction": "clean",
+            "reason": "fine",
+            "sources": [{"cite": "m.py:1", "verbatim": "x = 1"}],
+        },
+        {"address": "m.py@b99", "instruction": None},
+    ]
+
+    got, problems = answers_of(
+        "block-context", sent, returned, lambda a: f"unsent {a}", tmp_path, {}
+    )
+    assert any(
+        one.address == "m.py@b99" and one.message == "unsent m.py@b99"
+        for one in problems
+    ), problems
+    assert "m.py@b1" in got
+
+    got_allowed, problems_allowed = answers_of(
+        "block-context",
+        sent,
+        returned,
+        lambda a: f"unsent {a}",
+        tmp_path,
+        {},
+        allow_unsent_templates=True,
+    )
+    assert problems_allowed == []
+    assert "m.py@b1" in got_allowed
+
+    with_data = [
+        returned[0],
+        {"address": "m.py@b99", "instruction": None, "reason": "stray"},
+    ]
+    _got_data, problems_data = answers_of(
+        "block-context",
+        sent,
+        with_data,
+        lambda a: f"unsent {a}",
+        tmp_path,
+        {},
+        allow_unsent_templates=True,
+    )
+    assert any(
+        one.address == "m.py@b99" and one.message == "unsent m.py@b99"
+        for one in problems_data
+    ), problems_data

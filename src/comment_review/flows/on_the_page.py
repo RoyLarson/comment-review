@@ -284,14 +284,16 @@ def cue_lookup(
     return lookup
 
 
-def proof_cue_lookup(proof: MasterProof, root: Path | None) -> CueLookup | None:
-    """Return a `CueLookup` backed by `proof`'s admitted page imprints, if valid."""
-    if root is None:
-        return None
+def proof_cue_lookup(
+    proof: MasterProof, root: Path | None
+) -> tuple[CueLookup | None, list[str]]:
+    """Return `(CueLookup, [])` from admitted `proof` imprints, or `(None, reasons)`."""
     imprints, why = admit_proof(proof)
     if why:
-        return None
-    return cue_lookup(list(imprints), root, {}, imprints=imprints)
+        return None, [one.text for one in why]
+    if root is None:
+        return None, []
+    return cue_lookup(list(imprints), root, {}, imprints=imprints), []
 
 
 def no_page(real: str) -> str:

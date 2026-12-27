@@ -157,36 +157,40 @@ def _line_count(root: Path, rel: str) -> tuple[int | None, str]:
     return len(constants.text_lines(text)), ""
 
 
-def _cue_lookup_for(binder: Binder | None, root: Path):
-    """Build a `CueLookup` backed by `binder.pages` when their imprints admit."""
+def _cue_lookup_for(
+    binder: Binder | None, root: Path
+) -> tuple[CueLookup | None, list[str]]:
+    """Build a `CueLookup` from admitted `binder.pages`, or return refusal reasons."""
     cache: PageCache = {}
     if binder is None or not binder.pages:
-        return make_cue_lookup([], root, cache)
+        return make_cue_lookup([], root, cache), []
     imprints, bad = admit_pages(("binder", binder.pages))
     if bad:
-        return make_cue_lookup([], root, cache)
-    return make_cue_lookup(list(imprints), root, cache, imprints=imprints)
+        return None, [one.text for one in bad]
+    return make_cue_lookup(list(imprints), root, cache, imprints=imprints), []
 
 
 def _resolve_and_verify_sources(
     root: Path,
     raw_sources: list[dict] | None,
     binder: Binder | None,
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], list[str], list[str]]:
     """Complete omitted `verbatim` quotes and verify every source against `root`."""
     if not raw_sources:
-        return [], []
-    lookup = _cue_lookup_for(binder, root)
+        return [], [], []
+    lookup, admit_why = _cue_lookup_for(binder, root)
+    if lookup is None:
+        return [], [], admit_why
     cache: Cache = {}
     completed, why = quoted_sources(root, raw_sources, cache=cache, cue_lookup=lookup)
     if why or completed is None:
-        return [], why
+        return [], why, []
     problems = cited_problems(
         "sources", completed, line_reader(root, cache), cue_lookup=lookup
     )
     if problems:
-        return [], problems
-    return completed, []
+        return [], problems, []
+    return completed, [], []
 
 
 def _load_copy_identity(
@@ -253,14 +257,13 @@ def _save_validated(
     return []
 
 
-def _prepare_report_target(
+def _load_report_target(
     findings_path: Path,
     binder_path: Path,
     copy_path: Path,
-    repo: Path,
     rel: str,
-) -> tuple[tuple[Binder, FreeformReport, int] | None, list[str], list[str]]:
-    """Load binder/report, verify actor identity and scope, and count file lines."""
+) -> tuple[tuple[Binder, FreeformReport] | None, list[str], list[str]]:
+    """Load binder/report and verify actor identity and freeform scope."""
     binder, why = load_binder(binder_path)
     if binder is None:
         return None, [], why
@@ -270,13 +273,10 @@ def _prepare_report_target(
     role, stage = identity
     if rel not in binder.freeform:
         return None, [f"{rel}: not listed in {binder_path}'s `freeform` set"], []
-    total, line_why = _line_count(repo, rel)
-    if total is None:
-        return None, [line_why], []
     report, broken, unreadable = _load_or_init_report(findings_path, role, stage)
     if unreadable or broken or report is None:
         return None, broken, unreadable
-    return (binder, report, total), [], []
+    return (binder, report), [], []
 
 
 def record_sweep(
@@ -293,12 +293,15 @@ def record_sweep(
     swept, why = parse_swept_lines(swept_spec)
     if why:
         return None, why, []
-    target, broken, unreadable = _prepare_report_target(
-        findings_path, binder_path, copy_path, repo, rel
+    target, broken, unreadable = _load_report_target(
+        findings_path, binder_path, copy_path, rel
     )
     if unreadable or broken or target is None:
         return None, broken, unreadable
-    _binder, report, total = target
+    _binder, report = target
+    total, line_why = _line_count(repo, rel)
+    if total is None:
+        return None, [line_why], []
     out_of_range = [line for line in swept if line > total]
     if out_of_range:
         listed = ", ".join(str(line) for line in out_of_range)
@@ -342,14 +345,12 @@ def record_mark(
     if locator is None:
         return None, [f"{at!r}: expected repo-relative `REL:LINE`"], []
     rel, lineno = locator
-    target, broken, unreadable = _prepare_report_target(
-        findings_path, binder_path, copy_path, repo, rel
+    target, broken, unreadable = _load_report_target(
+        findings_path, binder_path, copy_path, rel
     )
     if unreadable or broken or target is None:
         return None, broken, unreadable
-    binder, report, total = target
-    if lineno > total:
-        return None, [f"{at}: line {lineno} outside 1..{total}"], []
+    binder, report = target
     existing = next((entry for entry in report.files if entry.path == rel), None)
     if clear:
         if existing is None or not any(f.at == at for f in existing.findings):
@@ -360,6 +361,11 @@ def record_mark(
         if problems:
             return None, problems, []
         return f"{at}: cleared from {findings_path}", [], []
+    total, line_why = _line_count(repo, rel)
+    if total is None:
+        return None, [line_why], []
+    if lineno > total:
+        return None, [f"{at}: line {lineno} outside 1..{total}"], []
     if not instruction or reason is None:
         return None, ["--instruction and --reason are required"], []
     if instruction not in REPORT_INSTRUCTIONS:
@@ -382,9 +388,11 @@ def record_mark(
             return None, [f"{QUERY_INSTRUCTION} needs --attempted and --settles"], []
     elif any(val is not None for val in (shape, attempted, settles)):
         return None, [f"{instruction} takes no --shape, --attempted, or --settles"], []
-    sources, source_why = _resolve_and_verify_sources(
+    sources, source_why, source_unreadable = _resolve_and_verify_sources(
         repo.resolve(), raw_sources, binder
     )
+    if source_unreadable:
+        return None, [], source_unreadable
     if source_why:
         return None, source_why, []
     finding_wire: dict[str, object] = {
@@ -467,14 +475,6 @@ def record_decision(
             [f"{rel}: not in stage {stage!r}'s freeform set"],
             [],
         )
-    repo_total, repo_why = _line_count(repo, rel)
-    draft_root = jacket_path.parent.resolve().joinpath(*FREEFORM_DRAFTS)
-    draft_total, _ = _line_count(draft_root, rel)
-    if repo_total is None and draft_total is None:
-        return None, [repo_why], []
-    upper = max(v for v in (repo_total, draft_total) if v is not None)
-    if lineno > upper:
-        return None, [f"{at}: line {lineno} outside 1..{upper}"], []
     if not decided_path.exists() and not decided_path.is_symlink():
         existing = FreeformDecisions(stage=stage, decisions=())
     else:
@@ -500,6 +500,14 @@ def record_decision(
         if problems:
             return None, problems, []
         return f"{at}: cleared from {decided_path}", [], []
+    repo_total, repo_why = _line_count(repo, rel)
+    draft_root = jacket_path.parent.resolve().joinpath(*FREEFORM_DRAFTS)
+    draft_total, _ = _line_count(draft_root, rel)
+    if repo_total is None and draft_total is None:
+        return None, [repo_why], []
+    upper = max(v for v in (repo_total, draft_total) if v is not None)
+    if lineno > upper:
+        return None, [f"{at}: line {lineno} outside 1..{upper}"], []
     if not instruction or roles_spec is None or reason is None:
         return None, ["--instruction, --roles, and --reason are required"], []
     if instruction not in DECISION_INSTRUCTIONS:
@@ -514,9 +522,11 @@ def record_decision(
     roles, roles_why = parse_roles(roles_spec)
     if roles_why:
         return None, roles_why, []
-    sources, source_why = _resolve_and_verify_sources(
+    sources, source_why, source_unreadable = _resolve_and_verify_sources(
         repo.resolve(), raw_sources, binder
     )
+    if source_unreadable:
+        return None, [], source_unreadable
     if source_why:
         return None, source_why, []
     decision_wire: dict[str, object] = {
@@ -588,7 +598,9 @@ def validate_stage_freeform_report(
                 )
             if finding.sources:
                 if active_lookup is None:
-                    active_lookup = _cue_lookup_for(binder, input_root)
+                    active_lookup, admit_why = _cue_lookup_for(binder, input_root)
+                    if active_lookup is None:
+                        return problems + admit_why
                 problems += cited_problems(
                     f"{where}: {finding.at}",
                     list(finding.sources),
@@ -624,7 +636,9 @@ def validate_stage_freeform_decisions(
             continue
         if decision.sources:
             if active_lookup is None:
-                active_lookup = _cue_lookup_for(binder, input_root)
+                active_lookup, admit_why = _cue_lookup_for(binder, input_root)
+                if active_lookup is None:
+                    return problems + admit_why
             problems += cited_problems(
                 f"{where}: {decision.at}",
                 list(decision.sources),

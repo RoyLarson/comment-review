@@ -340,6 +340,8 @@ def answers_of(
     root: Path,
     cache: Cache | None = None,
     cue_lookup: CueLookup | None = None,
+    *,
+    allow_unsent_templates: bool = False,
 ) -> tuple[dict[str, Answer], list[Problem]]:
     """One role's answers, paired to the slots it was sent, or the problems.
 
@@ -369,6 +371,9 @@ def answers_of(
         cache: path -> lines, shared across the roles of one turn so a file
             several answers cite is read once. Omit for a single-role check.
         cue_lookup: optional resolver for canonical `path@cue` citations.
+        allow_unsent_templates: when True, skip unfilled template entries whose
+            address is outside `sent` (for single-shard checks against a file
+            cloned from a multi-shard batch).
 
     Returns:
         `(slot key -> Answer, the problems)`, the problems in slot order after
@@ -385,7 +390,7 @@ def answers_of(
             problems.append(Problem(role, "", f"answer {i} names no address"))
             continue
         if address not in sent:
-            if _is_untouched_template(entry):
+            if allow_unsent_templates and _is_untouched_template(entry):
                 continue
             redirected = _redirected_to_matter(role, entry, sent)
             if redirected:
@@ -481,13 +486,23 @@ def _read_one(
     Each reason has the address taken off its front: the `Problem` it goes on
     carries the location in its own two fields.
     """
+    slot_anchor = slot.get("anchor") or ""
+    echoed_anchor = entry.get("anchor")
+    if echoed_anchor not in (None, "") and echoed_anchor != slot_anchor:
+        return (
+            None,
+            [
+                f"anchor {echoed_anchor!r} does not match sent slot anchor"
+                f" {slot_anchor!r}"
+            ],
+        )
     payload = _strip_echoed_slot(entry, slot)
     answer, why = read_answer(
         address,
         {
             **payload,
             "question": slot.get("question"),
-            "anchor": entry.get("anchor") or slot.get("anchor", ""),
+            "anchor": slot_anchor,
         },
     )
     if answer is not None:

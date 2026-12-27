@@ -248,7 +248,9 @@ def _check_answers(
     root = repo_root_of(
         repo, (slot.get("read_from") for slot in sent.values())
     ) or Path(".")
-    answers, problems = answers_of(role, sent, returned, _never_sent, root)
+    answers, problems = answers_of(
+        role, sent, returned, _never_sent, root, allow_unsent_templates=True
+    )
     given = {role: answers}
     resolved = resolve_round_prompts(TurnAnswersSource(given), human)
     problems += resolved.declined

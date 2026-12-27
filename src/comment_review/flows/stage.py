@@ -1288,7 +1288,9 @@ def _validate_and_account_freeform(
     def stage_lookup() -> CueLookup:
         nonlocal shared_lookup
         if shared_lookup is None:
-            shared_lookup = _cue_lookup_for(stage_binder, input_root)
+            shared_lookup, admit_why = _cue_lookup_for(stage_binder, input_root)
+            if shared_lookup is None:
+                raise UnreadableInput(admit_why)
         return shared_lookup
 
     problems: list[str] = []
