@@ -35,22 +35,18 @@ from pathlib import Path
 
 from comment_review.commands.report import (
     BROKEN,
-    OK,
     code_for,
     counted,
     human_ledger,
+    persist_round,
     print_report,
-    refresh_proof,
     refused,
-    save_next_batch,
-    write_chief_copy,
 )
 from comment_review.flows.answers import load_turn_answer_shards, parse_role_path_specs
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
     repo_root_of,
-    save_proof,
 )
 from comment_review.flows.report import refusal_line
 
@@ -138,19 +134,19 @@ def main() -> int:
 
     turn = turn_of(result.proof)
     code = code_for(out)
-    err = refresh_proof(code, args.proof_out, result.proof)
-    if err is not None:
-        return err
-    print_report(out)
-    if code == OK and args.chief_out:
-        err = write_chief_copy(args.chief_out, result.proof, root)
-        if err is not None:
-            return err
-    save_proof(Path(args.proof_out), result.proof)
-    print(
-        f"{args.proof_out}: the master proof after turn {turn} --"
-        f" {counted(result.proof.places)}"
+    return persist_round(
+        code,
+        out,
+        result.proof,
+        proof_out=args.proof_out,
+        chief_out=args.chief_out,
+        root=root,
+        batch_out=args.batch_out,
+        batch=result.batch,
+        next_turn=turn + 1,
+        edit_copies=result.proof.edit_copies,
+        summary=(
+            f"{args.proof_out}: the master proof after turn {turn} --"
+            f" {counted(result.proof.places)}"
+        ),
     )
-    save_next_batch(args.batch_out, result.batch, turn + 1, result.proof.edit_copies)
-
-    return code

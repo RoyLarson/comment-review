@@ -206,6 +206,7 @@ all = ["paragraph", "sentence", "move"]
   "style sheet",
   "template",
   "to come",
+  "topology",
   "width",
 ]
 
@@ -426,6 +427,7 @@ compact = [
   "clean",
   "comment run",
   "correct",
+  "cue",
   "drop",
   "edit copy",
   "instruction",

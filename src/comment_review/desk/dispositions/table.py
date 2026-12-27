@@ -14,6 +14,7 @@ from comment_review.desk.proof.disposition import (
     RecastRuling,
     TakenInRuling,
 )
+from comment_review.desk.proof.mark import paragraph_problems
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.source import Source
 from comment_review.desk.proof.state import CARRIED, DECIDED, State
@@ -76,6 +77,16 @@ class DispositionRow:
             is_matter(disposition.address) or is_matter(disposition.to)
         ):
             problems.append(f"{disposition.name} is not admitted on an f place")
+        if self.supplies_prose:
+            problems += paragraph_problems(
+                place.address,
+                disposition.name,
+                "prose",
+                self.prose_of(disposition),
+                place.anchor,
+                may_empty=True,
+                address=place.address,
+            )
         if (
             self.supplies_prose
             and place.state in DECIDED

@@ -1153,3 +1153,61 @@ class TestProseOnlyExpandArgsAndStderr:
         assert topology_command.main() == 2
         got = capsys.readouterr()
         assert got.out == "" and "usage:" in got.err
+
+    def test_sweep_accepts_none_and_empty_and_rejects_malformed(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        from comment_review.flows.freeform import parse_swept_lines
+
+        assert parse_swept_lines("none") == ((), [])
+        assert parse_swept_lines(" NONE ") == ((), [])
+        assert parse_swept_lines("") == ((), [])
+        assert parse_swept_lines("   ") == ((), [])
+        for bad in ("1,none", "1,,2", "0", "-1", "abc"):
+            lines, why = parse_swept_lines(bad)
+            assert lines == () and why, bad
+
+        repo, binder_path, copy_path = _copy_and_binder(tmp_path)
+        (repo / "app.js").write_text("const count = 1;\n", encoding="utf-8")
+        findings_path = tmp_path / "findings.json"
+        for spec in ("none", ""):
+            code, out, err = _run_freeform(
+                monkeypatch,
+                capsys,
+                "sweep",
+                "--findings",
+                str(findings_path),
+                "--binder",
+                str(binder_path),
+                "--copy",
+                str(copy_path),
+                "--repo",
+                str(repo),
+                "--file",
+                "app.js",
+                "--swept",
+                spec,
+            )
+            assert code == 0 and err == "", (spec, out, err)
+            saved = json.loads(findings_path.read_text(encoding="utf-8"))
+            assert saved["files"] == [{"path": "app.js", "swept": [], "findings": []}]
+
+        for bad in ("1,none", "1,,2"):
+            code, out, err = _run_freeform(
+                monkeypatch,
+                capsys,
+                "sweep",
+                "--findings",
+                str(findings_path),
+                "--binder",
+                str(binder_path),
+                "--copy",
+                str(copy_path),
+                "--repo",
+                str(repo),
+                "--file",
+                "app.js",
+                "--swept",
+                bad,
+            )
+            assert code == 1 and err == "" and out, (bad, out, err)

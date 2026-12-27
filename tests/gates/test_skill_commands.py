@@ -39,9 +39,9 @@ AGENT_FACING = (
 #: Commands present in `COMMANDS` before agent prose adopts them.
 DEV_ONLY: frozenset[str] = frozenset()
 
-#: `comment-review.py <name>` (quoted or unquoted) -- the name is the first
-#: token after the script, never a flag (starts with `-`).
-INVOCATION = re.compile(r'comment-review\.py"?\s+(\S+)')
+#: `comment-review.py <name>` or `-m comment_review <name>` -- the name is the
+#: first token after the launcher, never a flag (starts with `-`).
+INVOCATION = re.compile(r'(?:comment-review\.py"?|-m\s+comment_review)\s+(\S+)')
 
 #: The bare lowercase word after the name, continuation lines joined in: the
 #: subcommand of a command that has subcommands.
@@ -255,6 +255,18 @@ def test_a_subcommand_on_a_continuation_line_is_read(tmp_path):
     assert _unaccepted(found) == []
 
 
+def test_module_invocation_is_checked(tmp_path):
+    """`-m comment_review <cmd>` cannot bypass command or flag checks."""
+    prose = tmp_path / "prose.md"
+    prose.write_text(
+        "python -m comment_review gather --bogus-flag\n",
+        encoding="utf-8",
+    )
+    found = _invocations([prose])
+    assert [name for name, *_ in found] == ["gather"]
+    assert _unaccepted(found) == [("--bogus-flag", "gather", "prose.md", 1)]
+
+
 #: The files the task agent reads. Stage 7a sets pages from the run's jacket,
 #: the run record every stage's closed proof is named in, so every `proof` they
 #: run takes `--jacket`; `--copy` sets one role's own draft, which the brief
@@ -353,13 +365,13 @@ def test_an_editorial_command_in_skill_md_is_refused(tmp_path):
 def test_agent_facing_covers_skill_references_and_agents():
     """Every `references/*.md` and `src/plugin/agents/*.md` is in `AGENT_FACING`."""
     agent_mds = set(AGENTS_DIR.glob("*.md"))
-    assert len(agent_mds) >= 6
+    assert len(agent_mds) >= 7
     expected = {
         SKILL_DIR / "SKILL.md",
         *(SKILL_DIR / "references").glob("*.md"),
         *agent_mds,
     }
-    assert len(AGENT_FACING) >= 12
+    assert len(AGENT_FACING) >= 13
     assert set(AGENT_FACING) == expected
 
 

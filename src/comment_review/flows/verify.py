@@ -38,7 +38,7 @@ from comment_review.desk import report as events
 from comment_review.desk.collator import CueLookup, Problem, verify_report
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import Touch
+from comment_review.desk.proof.mark import Touch, paragraph_problems, without_location
 from comment_review.desk.stages import Role, Stage, deals, not_admitted, not_dealt
 from comment_review.desk.work.fold import Fold
 from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
@@ -253,6 +253,32 @@ def admit(
             ]
     else:
         places = places_of(folding, *held)
+        for copy in folding:
+            for sheet in copy.sheets:
+                for mark in sheet.marks:
+                    spec = INSTRUCTIONS[mark.instruction]
+                    for where, touch in spec.places(mark):
+                        if (
+                            touch is Touch.DESTINATION
+                            and mark.raw_text
+                            and (dest_place := places.get(where)) is not None
+                        ):
+                            for msg in paragraph_problems(
+                                mark.address,
+                                str(mark.instruction),
+                                "raw_text",
+                                mark.raw_text,
+                                dest_place.anchor,
+                                may_empty=True,
+                                address=where,
+                            ):
+                                problems.append(
+                                    Problem(
+                                        copy.role,
+                                        mark.address,
+                                        without_location(mark.address, msg),
+                                    )
+                                )
         if prior_settled:
             for address, place in places.items():
                 prior = prior_settled.get(address)

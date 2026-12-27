@@ -7,9 +7,10 @@
                                      `.diff3` (composed places) across stages
     save_views(out, transcription)   `save_copy`, removing `out` on `OSError`
 
-Each view is written beside its drafted source page at `<out>/<rel>.diff` and
-`<out>/<rel>.diff3`, after `revise.pull` or stage replay has succeeded, never
-inside `flows.revise.pull`.
+Each view is written directly under `out` at `<out>/<rel>.diff` and
+`<out>/<rel>.diff3` (callers pass `<bundle>/views` for `save_copy`/`save_views`
+or `views<stage>` for `save_replay`), after `revise.pull` or stage replay has
+succeeded, never inside `flows.revise.pull`.
 """
 
 from collections.abc import Mapping, Sequence

@@ -62,6 +62,10 @@ rest of the stages."*
 | the seeded row carries | `raw_text` -- the paragraph as it stands, verbatim |
 | the role returns | `change` -- the same paragraph as it should read |
 
+`add` and `move` are the two exceptions: `add` starts from an empty place, and `move` carries the
+origin post-subtraction paragraph in `change` and the destination post-arrival paragraph in
+`raw_text`.
+
 ! **THE TWO DIFF DIRECTLY, AND THAT IS THE WHOLE REASON.** Every stage downstream is a diff of one
 against the other: source-verification, the fold's composition of the roles' texts over one base
 (`differences.compose`, which takes `raw_text` as the base and each role's `change` as a
@@ -115,8 +119,9 @@ drop       drop             drop       --            yes      yes       an empty
                                                                         whole paragraph
 correct    false, true      false      --            yes      yes       --
 patch      from, to         from       --            yes      yes       --
-add        missing,         --         --            yes      yes       the anchor is named in
-           anchor                                                       backticks
+add        missing,         --         --            yes      yes       `claim.anchor` is the backticked
+           anchor                                                       code identifier (distinct from the
+                                                                        slot's `anchor` line or sentinel)
 move       from, to         --         to            yes      yes       the `to` must be ADDRESSABLE
 ```
 
@@ -202,7 +207,7 @@ only the filings a final placement no longer stands on.
 | **source-verification** | both ends are checked; a failure at either refuses the mark |
 | **the fold** | while the placement is undecided both places are `to-come` and decide no text (`desk.evaluate.move.hold_ends`); once agreed, each end is decided against the move filed there. The fold is one unit of work: any refusal -- at either end, or at the move -- rolls the whole round back, so neither end is saved without the other |
 | **the revise step** | a role answers a move's placement once, for the pair, in one slot. There is no half `hold` |
-| **the write chain** | a proof holding an undecided move is not closed (`flows.transcribe._open_moves`), so neither end is set; once agreed, each end is set as its own place, and the two are approved together: `proof --only` naming one end alone is refused (`flows.transcribe`, `Process: #283`) |
+| **the write chain** | a proof holding an undecided move is not closed (`flows.bus.unclosed` / `flows.chief_copy.synthesize_chief_copy`), so neither end is set; once agreed, each end is set as its own place, and the two are approved together: `proof --only` naming one end alone is refused (`flows.transcribe`, `Process: #283`) |
 
 ! **THIS IS WHAT [`collate-buckets-a-move-at-one-end`](../TODO/completed/collate-buckets-a-move-at-one-end.md)
 IS ABOUT**, and it is now a rule rather than a bug report: a `move` is grouped by every place it

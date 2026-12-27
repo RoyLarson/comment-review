@@ -32,7 +32,9 @@ from comment_review.desk.proof.place import Place
 from comment_review.docket.docket import Alteration, Docket, Schedule
 from comment_review.flows.human import HumanPrompt, prompts_from_asks
 from comment_review.flows.on_the_page import PageCache, no_page, page_named
+from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
+from comment_review.flows.source import source_of
 from comment_review.flows.verify import admit
 from comment_review.reading.addresser import cue_of, flatten
 from comment_review.reading.context import Imprint, ReadingContext
@@ -278,8 +280,7 @@ def transcribe_chief(
     if unreadable:
         raise CannotTranscribe(tuple(unreadable))
 
-    shas = {name: page.sha for name, (_rel, page) in pages.items()}
-    shas.update({flatten(sheet.path): sheet.sha for sheet in target_sheets})
+    shas = {flatten(sheet.path): sheet.sha for sheet in target_sheets}
     return ChiefTranscription(
         docket=Docket(schedules=_schedules_of(pages, changed_by_page, shas)),
         pages=pages,
@@ -287,7 +288,9 @@ def transcribe_chief(
     )
 
 
-def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
+def transcribe_copy(
+    copy: EditCopy, repo: Path, *, manuscript_root: Path | None = None
+) -> CopyTranscription:
     """Fold one single-role `edit_copy` into its docket for draft preview.
 
     Raises:
@@ -302,7 +305,7 @@ def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
                 " only; use transcribe_chief for a post-fold ChiefCopy",
             )
         )
-    admission = admit([copy], repo)
+    admission = admit([copy], repo, manuscript_root=manuscript_root)
     if admission.unadmitted:
         raise CannotAdmit(tuple(one.message for one in admission.unadmitted))
     refused = [
@@ -335,8 +338,27 @@ def transcribe_copy(copy: EditCopy, repo: Path) -> CopyTranscription:
     if unreadable:
         raise CannotTranscribe(tuple(unreadable))
 
-    shas = {name: page.sha for name, (_rel, page) in pages.items()}
-    shas.update({flatten(sheet.path): sheet.sha for sheet in copy.sheets})
+    copy_shas = {flatten(sheet.path): sheet.sha for sheet in copy.sheets}
+    resolved_ms = manuscript_root.resolve() if manuscript_root is not None else None
+    shas: dict[str, str] = {}
+    for name, (rel, page) in pages.items():
+        if name in copy_shas:
+            shas[name] = copy_shas[name]
+        elif resolved_ms is not None:
+            sha_path = (resolved_ms / rel).resolve()
+            if not sha_path.is_relative_to(resolved_ms):
+                raise CannotTranscribe(
+                    (f"{rel}: names a file outside the manuscript root under review",)
+                )
+            if sha_path.exists() or sha_path.is_symlink():
+                sha_held = source_of(sha_path)
+                if isinstance(sha_held, ReadFailure):
+                    raise CannotTranscribe((format_failure(sha_held, path=rel),))
+                shas[name] = sha_held.sha
+            else:
+                shas[name] = page.sha
+        else:
+            shas[name] = page.sha
     pending = tuple([*prompts_from_asks(admission.asks), *admission.approvals])
     return CopyTranscription(
         docket=Docket(schedules=_schedules_of(pages, decided, shas)),

@@ -132,8 +132,7 @@ def counted(places: tuple[Place, ...]) -> str:
         `"N places -- D decided, C carried forward, T to come"`.
 
     Decided is counted rather than subtracted, and `desk.proof.state.DECIDED`
-    is the one set of decided states both this and `flows.transcribe._unclosed`
-    read.
+    is the one set of decided states both this and `flows.bus.unclosed` read.
     """
     states = [str(place.state or "") for place in places]
     carried = sum(1 for state in states if state in CARRIED)

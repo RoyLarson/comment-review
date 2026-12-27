@@ -32,6 +32,10 @@ FORBIDDEN_BACKDOORS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ORIGINAL ROOT", re.compile(r"\bORIGINAL ROOT\b")),
     ("6=block-context", re.compile(r"\b6=block-context\b")),
     ("<script>", re.compile(r"<script>")),
+    ("[[answers]]", re.compile(r"\[\[\s*answers\s*\]\]")),
+    ("_check_declined_shas", re.compile(r"\b_check_declined_shas\b")),
+    ("WITHIN = 3", re.compile(r"\bWITHIN\s*=\s*3\b")),
+    ("--recast-prose", re.compile(r"--recast-prose\b")),
 )
 
 
@@ -104,6 +108,10 @@ class TestTheBackdoorGateItselfFires(unittest.TestCase):
             ("ORIGINAL ROOT", "Compare against ORIGINAL ROOT.\n"),
             ("6=block-context", "Build --stage 6=block-context --cap 6=5.\n"),
             ("<script>", 'Run "<python>" "<script>" check.\n'),
+            ("[[answers]]", "Record replies in [[answers]].\n"),
+            ("_check_declined_shas", "Call _check_declined_shas(tree).\n"),
+            ("WITHIN = 3", "WITHIN = 3\n"),
+            ("--recast-prose", "disposition --recast-prose foo\n"),
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

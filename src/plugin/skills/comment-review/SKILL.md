@@ -102,7 +102,7 @@ Each stage hands the next one of these; your vocabulary defines each one:
 | structure | made by | read by |
 |---|---|---|
 | **binder** | `gather`, `stage open` | `topology`, `check`, `collate` |
-| **jacket**, holding the topology | `topology --run`, `stage open`, `stage close` | `stage open`, `stage close`, `collate`, `human`, `proof`, `lost` |
+| **jacket**, holding the topology | `topology --run`, `stage open`, `stage reopen`, `stage close` | `stage open`, `stage reopen`, `stage close`, `stage cleanup`, `collate`, `human`, `proof`, `lost` |
 | **edit copy**, one per dispatch | `stage open`, filled with `mark` | `check`, `collate`, `human` |
 | **master proof** | `collate`, `turn`, the copy chief | `turn`, the copy chief, `human`, you when presenting |
 | **batch** (and per-dispatch shards `<stage>_batch<t>_<role>_<n>.json` when a role ran across multiple dispatches) | `collate`, `turn` | the roles, in a turn, `check --answers`, `human --sent` |
@@ -299,7 +299,7 @@ not separate pre-existing formatter rewrites from reviewer edits.
 
 Then build the topology into the jacket: two stages, and a third when a cap applies. Stage `4a`
 runs `ownership-context` alone, so that where each paragraph belongs is decided before the
-others read it. When `4c` follows `4a` on the same addressed series, `collate` auto-settles
+others read it. When `4c` follows `4a` on the same addressed series, `collate` auto-decides
 `4a`'s lone-proposer non-`drop` marks (including `move`s, whose landed text the three `4c` roles
 read), leaving only whole-paragraph `drop`s, `f`-place matter approvals, and human queries for
 stage 5 before `4c` opens. Stage `4c` runs the other three roles against that placement.
@@ -445,7 +445,8 @@ author declining all changes at stage 7a or 7b -- remove any remaining stage wor
 ```
 
 and remove any ad-hoc temporary worktree the run created (`"<run-dir>/freeform-precheck"`,
-`"<run-dir>/freeform-build"`, `"<run-dir>/build"`) with `git worktree remove --force "<worktree>"`.
+`"<run-dir>/freeform-build"`, `"<run-dir>/build"`) with `git worktree remove --force "<worktree>"`,
+and remove `"<run-dir>/reopen-backup-<stage>"` when present.
 
 ### Stage 5 -- collate, dispatch copy chief, and close
 
@@ -477,7 +478,7 @@ a change to it was read by a party besides its proposer: another role, or the co
 whose only marks there are `outside-my-role` or `unable-to-determine` queries does not count as that
 party. `collate` prints each decided place as `decided <place>: original` or `decided <place>:
 <roles>`. A change only its proposer read (except a lone-proposer mark other than a whole-paragraph
-`drop` at `4a` when `4c` follows on the same addressed series, which `collate` auto-settles) is put
+`drop` at `4a` when `4c` follows on the same addressed series, which `collate` auto-decides) is put
 to the copy chief: it prints as `composed <place>: copy-chief (composition)`, or for a move
 `open <origin> -> <destination>: copy-chief (placement)`, and takes no turn. The lines under
 `for the chief` name a `correct` whose change removes words its claim never quoted; pass them to
@@ -506,9 +507,13 @@ chief to apply directly in the freeform draft):
 "<python>" "<skill>/scripts/comment-review.py" human --jacket "<run-dir>/jacket.json" --stage <stage> \
   --human "<run-dir>/human.toml" --show
 "<python>" "<skill>/scripts/comment-review.py" human --jacket "<run-dir>/jacket.json" --stage <stage> \
-  --human "<run-dir>/human.toml" --at <place or move> --answer '<the human answer>' \
+  --human "<run-dir>/human.toml" --at <address|origin -> destination> --answer '<the human answer>' \
   [--kind question|code_concern|matter_approval] [--role <role>] [--question '<text>']
 ```
+
+`--at` takes `<address>` for `[[question]]`, `[[code_concern]]`, and `[[matter_approval]]`
+(naming the move's origin `<address>`), and `<origin> -> <destination>` only for turn placement
+queries.
 
 For questions raised in a turn, pass `--sent "<run-dir>/<stage>_batch<t>.json" --from-answers <role>="<file>"`
 (with optional `--from-proof "<last proof>"` for `read_from` fallback; `--from-answers` is
@@ -643,9 +648,12 @@ manuscript), `PROOF ROOT` (`<run-dir>/root6`), `PROOF VIEWS` (`<run-dir>/views6`
 (`<run-dir>/scratch/compact`, outside the repo root), `BINDER` (its received binder),
 `EDIT COPY` (its edit copy), `CAP` (the line cap), and `STYLE SHEET`. Check the returned copy
 against its received binder with `--repo "<run-dir>/root6"`, fold with
-`collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json" --chief-out "<run-dir>/6_chief.json"`,
+`collate --jacket "<run-dir>/jacket.json" --stage 6 --proof-out "<run-dir>/6_proof0.json" --chief-out "<run-dir>/6_chief.json"`
+(handling exit codes with Stage 5's table, including exit `1` mark correction and exit `5`
+human-query resumption via `human` and re-dispatching `compact` before the copy chief),
 and dispatch `comment-review:comment-review-copy-chief` as in stage 5 with `MASTER PROOF`
-(`"<run-dir>/6_proof0.json"`) and `CHIEF OUT` (`"<run-dir>/6_chief.json"`) before
+(`"<run-dir>/6_proof0.json"`) and `CHIEF OUT` (`"<run-dir>/6_chief.json"`), omitting the freeform
+keys (stage 6 runs over addressed `b,c` places only), before
 `stage close --jacket "<run-dir>/jacket.json" --stage 6 --chief "<run-dir>/6_chief.json" --repo .`:
 no other role reads the condenser's changes, so each one is put to the copy chief.
 
@@ -678,7 +686,7 @@ it.
    stage 1 check command in `"<run-dir>/freeform-build"` and keep its result as the baseline.
 3. Copy each draft over its `<path>` in `"<run-dir>/freeform-build"`, run the formatter on those
    paths, and run the check command again.
-4. Copy the formatted files back over the drafts.
+4. Copy the formatted files back over the drafts when a formatter ran.
 
 The check passes when the second run passes everything the baseline passed. When it fails
 something the baseline passed, hold the run at this stage and run **Stage 7a repair** below for the
@@ -711,7 +719,7 @@ Present the list with the proposal, so the author can give a sentence a home bef
 When `lost` reports dropped history sentences and stage 1's style sheet recorded a repository
 history home (not `none`), name the candidate target file (picking the appropriate file inside a
 directory-style history home) alongside `[lost]` and offer to append those removed history facts
-there on acceptance.
+there on acceptance (or file a work item).
 
 **Pre-presentation Proofreader read.** After `proof --jacket` sets `<run-dir>/proof` (pages under
 `<run-dir>/proof/pages`, including every copy-chief `recast`), the freeform check and audit finish
@@ -728,7 +736,7 @@ failures and Proofreader edit-introduced defects through `stage reopen`:
    or `freeform/decided_<stage>.json`.
 2. If the defect is an `f`-place move on `4a` (`f` places cannot take `recast`), run
    `stage reopen` on `4a` and re-run `4a` normally (`ownership-context` -> `collate` -> copy chief
-   -> `stage close`). Otherwise, back up `<stage>`'s latest master proof (`<stage>_ruling*.json` or
+   -> `stage close`, then continue at step 5). Otherwise, back up `<stage>`'s latest master proof (`<stage>_ruling*.json` or
    `<stage>_proof*.json`), `<run-dir>/proof_<stage>` (when present), and any `<stage>` freeform
    artifacts (`freeform/<stage>_*`, `freeform/decided_<stage>.json`, and
    `freeform/snapshots/<stage>/` when present) to `<run-dir>/reopen-backup-<stage>`.
@@ -743,11 +751,14 @@ failures and Proofreader edit-introduced defects through `stage reopen`:
 4. Restore the backed-up master proof, `proof_<stage>`, `freeform/<stage>_*`, and
    `freeform/decided_<stage>.json`, and set `<run-dir>/freeform/draft/` from backed-up
    `snapshots/<stage>/` (or clear `<stage>`'s freeform paths from `freeform/draft/` when
-   `snapshots/<stage>/` was absent). Dispatch `comment-review:comment-review-copy-chief` with the
-   Proofreader or build finding and target place or freeform path verbatim: for a set-page defect it
-   applies `recast` via `disposition` (leaving settled freeform files untouched); for a freeform
-   defect it updates the draft and records the change with `freeform decide`. Close `<stage>` with
-   `stage close` and remove `<run-dir>/reopen-backup-<stage>` (also remove it on any early exit).
+   `snapshots/<stage>/` was absent). Dispatch `comment-review:comment-review-copy-chief` with its
+   Stage 5 packet (`MASTER PROOF` set to the restored master proof) plus the Proofreader or build
+   finding and target place or freeform path verbatim: for a set-page defect it applies `recast`
+   via `disposition` (leaving already-decided freeform drafts untouched); for a freeform defect it
+   updates the draft, records the change with `freeform decide`, and re-emits `CHIEF OUT` from the
+   restored `MASTER PROOF` via `disposition` (passing `--proof` and `--out`, without
+   `--proof-out`). Close `<stage>` with `stage close` and remove
+   `<run-dir>/reopen-backup-<stage>` (also remove it on any early exit).
 5. Open and re-run any downstream stages cleared by `stage reopen` in topology order, then re-run
    `proof --jacket`, the stage 7a freeform check and audit (when freeform drafts exist), `lost`,
    and `comment-review:comment-review-review` before presenting.
@@ -768,7 +779,8 @@ Present directly to the author:
   defects listed separately
 - `lost`'s removed-sentences list and any external code concerns (`add a TODO`)
 - the count of places raised and places marked `clean`, and `N swept, M raised` per freeform file
-- which places the copy chief ruled, and how
+- which comments the copy chief ruled, and how, by file and comment without internal
+  `<stage>:<address>` identifiers unless the author asks
 - the longest paragraph that will remain
 - the scope source, the roles that ran, the language servers that answered, and CodeGraph availability
 - for freeform files: the check baseline and result, the formatter, the hunks audited, and each

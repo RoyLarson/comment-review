@@ -1,7 +1,7 @@
 """The `freeform` command: write and validate freeform findings and decisions.
 
     comment_review freeform sweep --findings PATH --binder BINDER --copy COPY \
-        --repo ROOT --file REL --swept LINE[,LINE...] [--replace]
+        --repo ROOT --file REL --swept LINE[,LINE...]|none [--replace]
     comment_review freeform mark --findings PATH --binder BINDER --copy COPY \
         --repo ROOT --at REL:LINE (--clear | --instruction INST \
         --reason TEXT_OR_AT_PATH [--shape SHAPE --attempted TEXT_OR_AT_PATH \
@@ -74,7 +74,12 @@ def _build_parser() -> argparse.ArgumentParser:
     sweep.add_argument("--copy", required=True, metavar="COPY")
     sweep.add_argument("--repo", required=True, metavar="ROOT")
     sweep.add_argument("--file", required=True, metavar="REL")
-    sweep.add_argument("--swept", required=True, metavar="LINE[,LINE...]")
+    sweep.add_argument(
+        "--swept",
+        required=True,
+        metavar="LINE[,LINE...]|none",
+        help="comma-separated positive comment lines, or `none` for zero comments",
+    )
     sweep.add_argument("--replace", action="store_true")
 
     mark = sub.add_parser("mark", help="record or clear one freeform finding")

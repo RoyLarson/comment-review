@@ -1,8 +1,8 @@
 """The docket: every alteration the write chain is asked to make.
 
-`Docket` is an in-memory container built by `flows.transcribe.transcribe_copy`
-and consumed by `flows.revise.pull` and `flows.proof_setter.run`. It is never
-written to disk.
+`Docket` is an in-memory container built by `flows.transcribe.transcribe_chief`
+and `flows.transcribe.transcribe_copy`, and consumed by `flows.revise.pull` and
+`flows.proof_setter.run`. It is never written to disk.
 
 Its three levels mirror the binder's:
 
@@ -55,10 +55,10 @@ class Alteration:
         cue: the place on the page -- `b1`, `c0`.
         text: the replacement, or None to delete.
         anchor: the page's anchor at this place, as the docket's writer took
-            it -- `flows.transcribe.transcribe_copy` takes a mark's own, and the
-            page's at a move's destination -- or None where a docket carries
-            none. The write end refuses one that is not the page's anchor
-            here, and refuses None.
+            it -- `flows.transcribe` (`transcribe_chief` and `transcribe_copy`)
+            takes a mark's or chief place's anchor, and the page's at a move's
+            destination -- or None where a docket carries none. The write end
+            refuses one that is not the page's anchor here, and refuses None.
 
     `None` is the delete and an empty patch is refused. Were `""` the delete, a
     key whose value failed to convert would arrive looking like a deliberate
@@ -106,8 +106,9 @@ class Schedule:
     def repeated(self) -> dict[str, tuple[Alteration, ...]]:
         """Each cue holding more than one alteration, with the alterations there.
 
-        `flows.transcribe.transcribe_copy` builds its schedules directly, so the
-        write end checks this before it sets a page.
+        `flows.transcribe` (`transcribe_chief` and `transcribe_copy`) builds
+        its schedules directly, so the write end checks this before it sets a
+        page.
         """
         at: dict[str, list[Alteration]] = {}
         for one in self.alterations:

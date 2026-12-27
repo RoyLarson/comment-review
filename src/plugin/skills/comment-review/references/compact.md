@@ -42,7 +42,7 @@ single-quoted so PowerShell does not treat `@` as splatting:
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<PROOF ROOT>" --address <address> --instruction patch \
   --from '@<file holding the paragraph>' --to '@<file holding the condensed text>' --reason '<why>' \
-  --cite <path>:<line>
+  --cite <path>:<line>|<path>@<cue>
 ```
 
 When every review place in your received binder has a ruling, check the copy;
@@ -83,7 +83,7 @@ code has no single owner for. Ask the author, naming the owner you can see:
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<PROOF ROOT>" --address <address> --instruction query \
   --shape human-review-necessary --attempted '<what you tried>' \
-  --settles '<the answer that would settle it>' --reason '<the question>' --cite <path>:<line>
+  --settles '<the answer that would settle it>' --reason '<the question>' --cite <path>:<line>|<path>@<cue>
 ```
 
 A clause you find false is a question for the author too; ask it the same way.

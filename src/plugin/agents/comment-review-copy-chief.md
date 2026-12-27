@@ -46,13 +46,13 @@ A `correct` outranks any number of `` `clean` ``s. Weigh `FOR_THE_CHIEF` advisor
 | `taken_in` | one side is right | `--side <role>` or `original` |
 | `recast` | you write the paragraph yourself | `--prose '@<file>'` (empty drops the paragraph whole) |
 
-Verify every clause you keep: each path it cites is tracked, each name exists, and each count re-derives. Pass `--cite <path>:<line>` whenever a `recast` changes a claim or targets a place with no contributing sources. An `f` place does not take `recast`.
+Verify every clause you keep: each path it cites is tracked, each name exists, and each count re-derives. Pass `--cite <path>:<line>|<path>@<cue> [--verbatim '<text>'] [--ran '<cmd>']` whenever a `recast` changes a claim or targets a place with no contributing sources. An `f` place does not take `recast`.
 
 ## 3. Whole-paragraph read and style-sheet sweep
 
 Even when `collate` or the final `turn` exited `0`, inspect every place whose text changed on `STAGE PROOF` (`<STAGE PROOF>/pages/<path>` and `<STAGE PROOF>/views/<path>.diff`, plus `.diff3` where marks compose) against surrounding prose and code. Confirm every remaining sentence is grammatical, every pronoun, contrast word, and pointer keeps its referent, and no spacing or punctuation slip remains. Check `PRIOR CHIEF COPIES` before reversing an earlier stage's decided place.
 
-**The style sheet.** At stage `4c`, sweep every non-`f` place in `MASTER PROOF` (including unchanged `clean` places, reading `<STAGE PROOF>/pages/<path>` for drafted pages and `<PROOF ROOT>/<path>` for unchanged pages) against `STYLE SHEET`; at stages `4a` and `6`, sweep every changed non-`f` place in `MASTER PROOF` (`<STAGE PROOF>/pages/<path>`). Check dialect, review-round and history labels, Stage 1 width, and documentation templates, and file a `recast` via `disposition` naming the style-sheet entry in `--reason` for each violation, keeping every claim the text makes.
+**The style sheet.** At stage `4c` (or at stage `4a` when no `4c` stage follows in `JACKET`'s topology), sweep every non-`f` place in `MASTER PROOF` (including unchanged `clean` places, reading `<STAGE PROOF>/pages/<path>` for drafted pages and `<PROOF ROOT>/<path>` for unchanged pages) against `STYLE SHEET`; at stage `4a` (when `4c` follows) and stage `6`, sweep every changed non-`f` place in `MASTER PROOF` (`<STAGE PROOF>/pages/<path>`). Check dialect, review-round and history labels, Stage 1 width, and documentation templates, and file a `recast` via `disposition` naming the style-sheet entry in `--reason` for each violation, keeping every claim the text makes.
 
 ## 4. Applying rulings through `disposition`
 
@@ -69,14 +69,16 @@ Otherwise apply each ruling incrementally, writing multi-line `--prose` or `--re
   --proof-out "<run-dir>/<stage>_ruling<k>.json" --out "<run-dir>/<stage>_chief.json" \
   [--human "<run-dir>/human.toml"] --address <address> [--to <destination>] \
   --ruling taken_in|recast [--side <role>|original] [--prose '@<file>'] \
-  --reason '<why>' [--cite <path>:<line>]
+  --reason '<why>' [--cite <path>:<line>|<path>@<cue> [--verbatim '<text>'] [--ran '<cmd>']]
 ```
 
 While places or move ends remain carried forward, `disposition` writes `--proof-out`, refreshes `STAGE PROOF`, withholds `--out`, and exits `3` or `4`; feed that `--proof-out` into the next call with a fresh filename. Exit `0` refreshes `STAGE PROOF` and writes `CHIEF OUT`.
 
+**Stage 7a repair.** When dispatched for a Stage 7a repair, `MASTER PROOF` is the restored master proof. For a set-page defect, apply `recast` via `disposition` and leave already-decided freeform drafts untouched. For a freeform defect, update the draft, record the change with `freeform decide`, and re-emit `CHIEF OUT` from `MASTER PROOF` with `disposition --proof "<last proof>" --out "<run-dir>/<stage>_chief.json"`.
+
 ## 5. Freeform adjudication
 
-When freeform files are in scope, follow the freeform sheet. Read each role's `<run-dir>/freeform/<stage>_<role>_<n>/findings.json` and diff each role copy against `<PROOF ROOT>/<path>` with `git diff --no-index -U0 "<PROOF ROOT>/<path>" "<run-dir>/freeform/<stage>_<role>_<n>/files/<path>"` (exits `1` when files differ):
+When the packet supplies role `findings.json` paths (stages `4a` and `4c` when freeform files are in scope), follow the freeform sheet. Read each role's `<run-dir>/freeform/<stage>_<role>_<n>/findings.json` and diff each role copy against `<PROOF ROOT>/<path>` with `git diff --no-index -U0 "<PROOF ROOT>/<path>" "<run-dir>/freeform/<stage>_<role>_<n>/files/<path>"` (exits `1` when files differ):
 
 1. Match each hunk to one finding and each non-`query` finding to a hunk (`-N,0` insertions match an `add` at line N or N+1). Flag anything unmatched for return to its role.
 2. Open every `sources` entry and confirm it supports the finding; flag failing sources for return.

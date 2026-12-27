@@ -1125,3 +1125,34 @@ def test_answers_of_strips_only_echoed_slot_metadata_and_fails_closed_admits(tmp
     assert any("admits" in one.message and "list" in one.message for one in problems), (
         problems
     )
+
+
+def test_rewrite_refuses_anchor_line_in_change():
+    got, why = read_answer(
+        "m.py@b1 turn 1 block-context",
+        {
+            "address": "m.py@b1",
+            "anchor": "v0 = 0",
+            "question": "composition",
+            "instruction": "patch",
+            "reason": "fix",
+            "sources": [{"cite": "m.py:1", "verbatim": "v0 = 0"}],
+            "change": "# updated\nv0 = 0\n",
+        },
+    )
+    assert got is None
+    assert any("anchor's own line of code" in one for one in why), why
+
+    sentinel, sentinel_why = read_answer(
+        "m.py@a0 turn 1 block-context",
+        {
+            "address": "m.py@a0",
+            "anchor": "<module>",
+            "question": "composition",
+            "instruction": "patch",
+            "reason": "fix",
+            "sources": [{"cite": "m.py:1", "verbatim": '"""old"""'}],
+            "change": '"""Describes <module> behavior."""\n',
+        },
+    )
+    assert sentinel is not None and sentinel_why == []

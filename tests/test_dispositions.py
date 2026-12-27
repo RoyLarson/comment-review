@@ -190,3 +190,63 @@ def test_disposition_refuses_unknown_keys_non_strings_cross_type_and_f_recast():
         },
     )
     assert why == [] and got is not None
+
+
+def test_recast_reads_refuses_anchor_line_and_allows_sentinel():
+    from comment_review.desk.proof.place import Place
+
+    recast = DISPOSITIONS["recast"]
+    ruling, why = read_disposition(
+        "m.py@a1",
+        {
+            "address": "m.py@a1",
+            "answer": "recast",
+            "prose": '"""Updated.\ndef foo():\n"""\n',
+            "reason": "fix",
+        },
+    )
+    assert ruling is not None and why == []
+    place = Place(
+        address="m.py@a1",
+        anchor="def foo():",
+        base='"""Old."""\n',
+        state=State.COMPOSED,
+    )
+    problems = recast.reads(ruling, place)
+    assert any("anchor's own line of code" in one for one in problems), problems
+
+    sentinel_ruling, s_why = read_disposition(
+        "m.py@a0",
+        {
+            "address": "m.py@a0",
+            "answer": "recast",
+            "prose": '"""Documents <module> invariants."""\n',
+            "reason": "clarify",
+        },
+    )
+    assert sentinel_ruling is not None and s_why == []
+    module_place = Place(
+        address="m.py@a0",
+        anchor="<module>",
+        base='"""Old."""\n',
+        state=State.COMPOSED,
+    )
+    assert recast.reads(sentinel_ruling, module_place) == []
+
+    eof_ruling, e_why = read_disposition(
+        "m.py@b1",
+        {
+            "address": "m.py@b1",
+            "answer": "recast",
+            "prose": "# before <eof>\n",
+            "reason": "clarify",
+        },
+    )
+    assert eof_ruling is not None and e_why == []
+    eof_place = Place(
+        address="m.py@b1",
+        anchor="<eof>",
+        base="# old\n",
+        state=State.COMPOSED,
+    )
+    assert recast.reads(eof_ruling, eof_place) == []

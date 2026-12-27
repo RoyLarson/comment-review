@@ -94,14 +94,29 @@ def load_freeform_decisions(
 
 
 def parse_swept_lines(spec: str) -> tuple[tuple[int, ...], list[str]]:
-    """Parse comma-separated 1-based ASCII line numbers."""
+    """Parse comma-separated 1-based ASCII line numbers, or `none`/empty for zero."""
+    stripped = spec.strip()
+    if not stripped or stripped.lower() == "none":
+        return (), []
     parts = [part.strip() for part in spec.split(",")]
-    if not parts or any(not part for part in parts):
-        return (), [f"--swept {spec!r}: expected comma-separated positive line numbers"]
+    if any(not part for part in parts):
+        return (
+            (),
+            [
+                f"--swept {spec!r}: expected comma-separated positive line numbers"
+                " or `none`"
+            ],
+        )
     lines: set[int] = set()
     for part in parts:
         if not (part.isascii() and part.isdigit()):
-            return (), [f"--swept {spec!r}: {part!r} is not a positive line number"]
+            return (
+                (),
+                [
+                    f"--swept {spec!r}: {part!r} is not a positive line number"
+                    " (pass `none` alone for a file with zero comments)"
+                ],
+            )
         number = int(part)
         if number < 1:
             return (), [f"--swept {spec!r}: line numbers must be >= 1"]

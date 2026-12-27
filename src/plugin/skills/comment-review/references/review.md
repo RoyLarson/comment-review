@@ -30,8 +30,9 @@ Of each page as a whole, that it reads as one page:
 ## Looking a place up
 
 A freeform draft has no address, so name a place in it by `path:line`. For a page, ask
-`addresses resolve`; it reads the set page in `PROOF DIR`, while `MANUSCRIPT ROOT` stays
-untouched:
+`addresses resolve` with `--repo "<PROOF DIR>"` for pages drafted in `PROOF DIR`
+(`<run-dir>/proof/pages` or `<run-dir>/accepted/pages`) and `--repo "<MANUSCRIPT ROOT>"` for
+unchanged pages; `MANUSCRIPT ROOT` stays untouched:
 
 ```bash
 "<python>" "<skill>/scripts/comment-review.py" addresses resolve <address> --repo "<PROOF DIR>"

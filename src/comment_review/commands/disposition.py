@@ -29,10 +29,9 @@ from comment_review.commands.report import (
     counted,
     expand_args,
     human_ledger,
+    persist_round,
     print_report,
-    refresh_proof,
     refused,
-    write_chief_copy,
 )
 from comment_review.flows.bus import (
     RULING_NAMES,
@@ -46,7 +45,6 @@ from comment_review.flows.on_the_page import proof_cue_lookup
 from comment_review.flows.proof_io import (
     load_proof,
     repo_root_of,
-    save_proof,
 )
 
 #: Prose-valued options whose `@path` values are resolved after `parse_args`.
@@ -189,19 +187,14 @@ def main() -> int:
         if result is None:
             print_report(out)
             return code_for(out)
-        code = code_for(out)
-        if args.proof_out:
-            err = refresh_proof(code, args.proof_out, result.proof)
-            if err is not None:
-                return err
-        print_report(out)
-        if code == OK and args.out:
-            err = write_chief_copy(args.out, result.proof, root)
-            if err is not None:
-                return err
-        if args.proof_out:
-            save_proof(Path(args.proof_out), result.proof)
-        return code
+        return persist_round(
+            code_for(out),
+            out,
+            result.proof,
+            proof_out=args.proof_out,
+            chief_out=args.out,
+            root=root,
+        )
 
     entry, status = _ruling_entry(args, root, proof)
     if entry is None:
@@ -213,21 +206,20 @@ def main() -> int:
         return code_for(out)
 
     code = code_for(out)
-    err = refresh_proof(code, args.proof_out, result.proof)
-    if err is not None:
-        return err
-    print_report(out)
-    if code == OK and args.out:
-        err = write_chief_copy(args.out, result.proof, root)
-        if err is not None:
-            return err
-    save_proof(Path(args.proof_out), result.proof)
     turn, held = turn_of(result.proof), counted(result.proof.places)
     if code == OK:
-        print(f"{args.proof_out}: the proof closed at turn {turn} -- {held}")
+        summary = f"{args.proof_out}: the proof closed at turn {turn} -- {held}"
     else:
-        print(
+        summary = (
             f"{args.proof_out}: the proof at turn {turn} is not closed -- {held};"
             " rule what it carries and run disposition again on it"
         )
-    return code
+    return persist_round(
+        code,
+        out,
+        result.proof,
+        proof_out=args.proof_out,
+        chief_out=args.out,
+        root=root,
+        summary=summary,
+    )

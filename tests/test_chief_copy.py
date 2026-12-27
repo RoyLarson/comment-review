@@ -1043,7 +1043,9 @@ def test_stage_close_builds_set_proof_and_open_writes_views_and_prints_roots(
     jacket_file = run_dir / JACKET_FILE
     lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
     assert reasons_4a == [], reasons_4a
-    assert f"original root {repo.resolve()}; proof root {repo.resolve()}" in lines_4a[0]
+    assert (
+        f"manuscript root {repo.resolve()}; proof root {repo.resolve()}" in lines_4a[0]
+    )
 
     jacket, _ = load_jacket(jacket_file)
     assert jacket is not None
@@ -1094,7 +1096,8 @@ def test_stage_close_builds_set_proof_and_open_writes_views_and_prints_roots(
     assert reasons_4c == [], reasons_4c
     root_4c = run_dir / "root4c"
     assert (
-        f"original root {repo.resolve()}; proof root {root_4c.resolve()}" in lines_4c[0]
+        f"manuscript root {repo.resolve()}; proof root {root_4c.resolve()}"
+        in lines_4c[0]
     )
     assert not (root_4c / "a.py.diff").exists()
     assert (run_dir / "views4c" / "a.py.diff").is_file()
@@ -1444,3 +1447,166 @@ def test_composed_sides_populated_when_bystander_patches_single_proposer(
         "block-context": "# ONE\n# two\n# three\n",
         "function-context": "# one\n# two\n# THREE\n",
     }
+
+
+def test_chief_place_set_refuses_anchor_line_and_allows_sentinel():
+    _, why = ChiefPlace.deserialize(
+        "chief.json:m.py@b1",
+        {
+            "address": "m.py@b1",
+            "anchor": "v0 = 0",
+            "outcome": "set",
+            "base": "# old\n",
+            "text": "# updated\nv0 = 0\n",
+            "roles": ["block-context"],
+            "reason": "fix",
+            "sources": [{"cite": "m.py:1", "verbatim": "v0 = 0"}],
+        },
+    )
+    assert any("anchor's own line of code" in one for one in why), why
+
+    ok, s_why = ChiefPlace.deserialize(
+        "chief.json:m.py@a0",
+        {
+            "address": "m.py@a0",
+            "anchor": "<module>",
+            "outcome": "set",
+            "base": '"""Old."""\n',
+            "text": '"""Documents <module> invariants."""\n',
+            "roles": ["module-context"],
+            "reason": "clarify",
+            "sources": [{"cite": "m.py:1", "verbatim": '"""Old."""'}],
+        },
+    )
+    assert ok is not None and s_why == []
+
+
+def test_persist_round_leaves_stage_proof_untouched_when_chief_synthesis_fails(
+    tmp_path: Path, capsys
+):
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"m.py@b1": BASE})
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder, {"block-context": {"m.py@b1": a_clean("m.py@b1")}}
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None, out
+
+    run_dir = tmp_path / "run"
+    stage_proof_dir = run_dir / "proof_4c"
+    sentinel_file = stage_proof_dir / "pages" / "m.py"
+    sentinel_file.parent.mkdir(parents=True)
+    sentinel_text = "# prior proof\n"
+    sentinel_file.write_text(sentinel_text, encoding="utf-8")
+
+    proof_out = run_dir / "4c_proof0.json"
+    chief_out = run_dir / "4c_chief.json"
+    batch_out = run_dir / "4c_batch1.json"
+    # Passing root=None forces chief synthesis refusal (UNREADABLE).
+    code = report.persist_round(
+        report.OK,
+        out,
+        collated.proof,
+        proof_out=str(proof_out),
+        chief_out=str(chief_out),
+        root=None,
+        batch_out=str(batch_out),
+        batch={"block-context": [{"address": "m.py@b1"}]},
+        summary="should not print",
+    )
+    got = capsys.readouterr()
+    assert code == report.UNREADABLE
+    assert sentinel_file.read_text(encoding="utf-8") == sentinel_text
+    assert not proof_out.exists()
+    assert not chief_out.exists()
+    assert not batch_out.exists()
+    assert got.out == ""
+    assert "no checkout root to synthesize chief copy" in got.err
+
+
+def test_transcribe_copy_uses_manuscript_sha_for_out_of_scope_move_arrival(
+    tmp_path: Path,
+):
+    from comment_review.machine.repo import read_source
+
+    manuscript = tmp_path / "manuscript"
+    stage_root = tmp_path / "stage_root"
+    stage_root.mkdir(parents=True)
+    binder = a_real_binder_over(manuscript, {"a.py@b1": BASE})
+    (manuscript / "b.py").write_text("# dest\ny = 1\n", encoding="utf-8")
+    (stage_root / "a.py").write_text(
+        (manuscript / "a.py").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (stage_root / "b.py").write_text("# stage mutated dest\ny = 1\n", encoding="utf-8")
+
+    move = a_move(
+        "a.py@b1",
+        "b.py@b1",
+        change=BASE,
+        reads="# stage mutated dest\n" + BASE,
+    )
+    first_line = (stage_root / "a.py").read_text(encoding="utf-8").splitlines()[0]
+    move["sources"] = [{"cite": "a.py:1", "verbatim": first_line}]
+    wire = copies_over(
+        binder,
+        {"ownership-context": {"a.py@b1": move}},
+    )[0]
+    copy, why = EditCopy.deserialize("copy.json", wire)
+    assert copy is not None and why == []
+
+    transcription = transcribe_copy(copy, stage_root, manuscript_root=manuscript)
+    by_path = {s.path: s.sha for s in transcription.docket.schedules}
+    assert by_path["b.py"] == read_source(manuscript / "b.py").sha
+    assert by_path["b.py"] != read_source(stage_root / "b.py").sha
+
+    # Corrupt UTF-8 in manuscript_root / "b.py" is converted to CannotTranscribe.
+    (manuscript / "b.py").write_bytes(b"\xff\xfeinvalid")
+    with pytest.raises(CannotTranscribe):
+        transcribe_copy(copy, stage_root, manuscript_root=manuscript)
+
+
+def test_add_and_move_raw_text_refuse_target_anchor_line_at_admission(
+    tmp_path: Path,
+):
+    from comment_review.desk.proof.mark import read_mark
+    from comment_review.flows.verify import admit
+
+    parsed_add, add_why = read_mark(
+        "m.py@a1",
+        {
+            "address": "m.py@a1",
+            "anchor": "def foo():",
+            "instruction": "add",
+            "claim": {"missing": "extra", "anchor": "`foo`"},
+            "reason": "document foo",
+            "sources": [{"cite": "m.py:1", "verbatim": "def foo():"}],
+            "change": '"""Extra."""',
+            "raw_text": '"""Old.\nExtra.\ndef foo():\n"""\n',
+        },
+    )
+    assert parsed_add is None
+    assert any("anchor's own line of code" in one for one in add_why), add_why
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(repo, {"a.py@b1": BASE})
+    (repo / "b.py").write_text(
+        'def foo():\n    """Old."""\n    return 1\n', encoding="utf-8"
+    )
+    move = a_move(
+        "a.py@b1",
+        "b.py@a1",
+        change=BASE,
+        reads='"""Old.\nMoved note.\ndef foo():\n"""\n',
+    )
+    first_line = (repo / "a.py").read_text(encoding="utf-8").splitlines()[0]
+    move["sources"] = [{"cite": "a.py:1", "verbatim": first_line}]
+    wire = copies_over(binder, {"ownership-context": {"a.py@b1": move}})[0]
+    copy, why = EditCopy.deserialize("copy.json", wire)
+    assert copy is not None and why == []
+    admission = admit([copy], repo)
+    assert any(
+        "anchor's own line of code" in one.message for one in admission.problems
+    ), admission.problems

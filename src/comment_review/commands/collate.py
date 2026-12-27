@@ -27,21 +27,17 @@ from pathlib import Path
 
 from comment_review.commands.report import (
     NOT_RETURNED,
-    OK,
     code_for,
     counted,
     human_ledger,
+    persist_round,
     print_report,
-    refresh_proof,
     refused,
-    save_next_batch,
-    write_chief_copy,
 )
 from comment_review.flows.bus import CopiesReturned, Result, handle
 from comment_review.flows.proof_io import (
     load_binder,
     load_copy,
-    save_proof,
 )
 from comment_review.flows.report import rollback_refusals
 from comment_review.flows.stage import UnreadableInput, stage_of
@@ -166,16 +162,19 @@ def _reported(
         return code_for(out)
 
     code = code_for(out)
-    err = refresh_proof(code, args.proof_out, result.proof, jacket_path=args.jacket)
-    if err is not None:
-        return err
-    print_report(out)
-    if code == OK and args.chief_out:
-        err = write_chief_copy(args.chief_out, result.proof, root)
-        if err is not None:
-            return err
-    save_proof(Path(args.proof_out), result.proof)
-    print(f"{args.proof_out}: the master proof -- {counted(result.proof.places)}")
-    save_next_batch(args.batch_out, result.batch, 1, result.proof.edit_copies)
-
-    return code
+    return persist_round(
+        code,
+        out,
+        result.proof,
+        proof_out=args.proof_out,
+        chief_out=args.chief_out,
+        root=root,
+        jacket_path=args.jacket,
+        batch_out=args.batch_out,
+        batch=result.batch,
+        next_turn=1,
+        edit_copies=result.proof.edit_copies,
+        summary=(
+            f"{args.proof_out}: the master proof -- {counted(result.proof.places)}"
+        ),
+    )

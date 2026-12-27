@@ -10,7 +10,7 @@ edit copy or `check`, read this procedure's finding, copy and return.
 ## Reviewing a file
 
 1. **Copy the file** into `FREEFORM DIR/files/<path>`, keeping its path, from `PROOF ROOT` (`MANUSCRIPT ROOT` holds the untouched manuscript for comparison). Your citations resolve against the file you copied.
-2. **List every comment in the file by line**, before you judge any. Record this list (`swept`) with `freeform sweep`.
+2. **List every comment in the file by line**, before you judge any. Record this list (`swept`) with `freeform sweep` (pass `--swept none` when a file holds zero comments).
 3. **Rule on each comment** with your role's remit. A comment with nothing to report takes no
    finding, and `swept` records that you read it.
 4. **Edit your copy.** Each change is the one full text of that comment.
@@ -23,7 +23,7 @@ edit copy or `check`, read this procedure's finding, copy and return.
 "<python>" "<skill>/scripts/comment-review.py" freeform sweep \
   --findings "<FREEFORM DIR>/findings.json" --binder "<BINDER>" \
   --copy "<EDIT COPY>" --repo "<PROOF ROOT>" --file "<path>" \
-  --swept <line[,line...]> [--replace]
+  --swept <line[,line...]|none> [--replace]
 
 "<python>" "<skill>/scripts/comment-review.py" freeform mark \
   --findings "<FREEFORM DIR>/findings.json" --binder "<BINDER>" \
@@ -56,7 +56,7 @@ The commands write this JSON shape:
 | --- | --- |
 | `stage` | the open stage name, taken from `--copy` |
 | `path` | the file, as your binder lists it |
-| `swept` | the line of every comment in the file |
+| `swept` | the line of every comment in the file (`[]` via `--swept none` when a file holds zero comments, reported as `0 swept, 0 raised`) |
 | `instruction` | what you did to the comment, below |
 | `at` | `path:line` in the file you copied: the comment's first line, or for an `add` the line of code it belongs to |
 | `reason` | what you derived |

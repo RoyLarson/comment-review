@@ -266,7 +266,7 @@ def _open(
         if problems:
             raise _Refused(problems)
     if not chain:
-        if (run_dir / ORIGINAL_BINDER).exists():
+        if (run_dir / ORIGINAL_BINDER).exists() or bool(jacket.stages):
             _verify_checkout_unchanged(repo, run_dir, jacket, jacket_file=jacket_file)
         return _gather_and_seed(
             jacket_file, jacket, stage, repo, repo, [], wrap_width=effective_width
@@ -725,7 +725,7 @@ def _gather_and_seed(
         raise _Refused([f"stage {stage.name!r}: {err}"]) from err
     places = sum(len(page["rows"]) for page in wire["pages"])
     return [
-        f"stage {stage.name!r} opened: original root {original_root};"
+        f"stage {stage.name!r} opened: manuscript root {original_root};"
         f" proof root {root}; binder {binder_path},"
         f" {places} places on {len(wire['pages'])} pages",
         *(line for _, line in copies),
@@ -907,7 +907,7 @@ def reopen_stage(
         effective_width = _resolve_open_wrap_width(jacket, wrap_width, reopening=True)
         resolved_repo = repo.resolve()
         run_dir = jacket_file.parent.resolve()
-        if name in jacket.stages and (run_dir / ORIGINAL_BINDER).exists():
+        if name in jacket.stages:
             _verify_checkout_unchanged(
                 resolved_repo, run_dir, jacket, jacket_file=jacket_file
             )

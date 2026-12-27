@@ -7909,6 +7909,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   checks and doctests run against a complete tree, overlay `<run-dir>/manuscript/` so untracked
   files are present, and remove temporary worktrees on every exit path;
   `agents-files-name-the-new-cli` T49 is superseded.
+  *(Untracked-file overlay path later unified with `MANUSCRIPT ROOT` per `Process: #453`.)*
 
 - **#433.** **Admitted and stored address path halves match exact; `.lower()` folding is used
   only for misspelling diagnostics, `addresses resolve`, and duplicate-target guards** (Roy,
@@ -7942,6 +7943,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   1. `diff-mark` writes and updates a role's turn answers file from `--sent <batch.json>` and
      `--prose` / `.txt` inputs, using one strict envelope in `flows/answers.py:slots_of` (retiring
      the three-shape fallback and `"or its file-write tool"` guidance).
+     *(CLI subcommand spelled `diff_mark` per `Vocabulary: #40`; `human.toml` split into three tables per `Process: #449`.)*
   2. `human` writes and updates `[[answer]]` rows in `human.toml` by looking up pending questions
      at `--at` from `--from-copy` or `--from-proof` without manual TOML formatting or `[<12-hex>]`
      copying.
@@ -8030,6 +8032,7 @@ doc that owns it -- [`addressing.md`](addressing.md), [`vocabulary.md`](vocabula
   2. Closing Stage 5 sets `<stage>_chief.json` into `<run-dir>/proof_<stage>/` (with `.diff` /
      `.diff3` views against `<repo>` and code-preservation verification) for the copy chief, and
      `stage close --chief` refuses unless that set proof verifies.
+     *(Pre-close refresh of `proof_<stage>/` clarified by `Process: #447`.)*
   3. Before Author presentation, the run's proof is set and code-proved in `<run-dir>/proof`, and
      the read-only Proofreader (`comment-review-review.md`, with `Write` and `Edit` tools removed)
      reads `<run-dir>/proof` beside `<repo>` (superseding `#276`'s post-write Stage 8 placement

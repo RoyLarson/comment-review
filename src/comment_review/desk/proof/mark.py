@@ -351,6 +351,7 @@ class Mark:
                     anchor,
                     may_empty=cls.may_empty,
                     address=address,
+                    check_anchor=False,
                 )
         dest = claim.get(cls.names_destination) if cls.names_destination else address
         raw_address = dest if isinstance(dest, str) else ""
@@ -364,6 +365,7 @@ class Mark:
                 raw_anchor,
                 may_empty=True,
                 address=raw_address,
+                check_anchor=(cls.instruction == Instruction.ADD),
             )
         if out:
             return None, out
@@ -963,6 +965,22 @@ def _source_problems(where: str, sources: tuple[object, ...]) -> list[str]:
     return source_entry_problems(where, sources)
 
 
+_SENTINEL_ANCHORS = ("<module>", "<eof>")
+
+
+def _carried_anchor_line(text: str, anchor: str) -> str | None:
+    """Return the first stripped line of `text` matching a non-sentinel `anchor`."""
+    if not anchor or anchor in _SENTINEL_ANCHORS:
+        return None
+    # splitlines also cuts one line of code at the non-line-ending separators
+    # constants.text_lines names; each piece is refused on its own.
+    anchored = {line.strip() for line in anchor.splitlines() if filled(line)}
+    return next(
+        (line.strip() for line in text.splitlines() if line.strip() in anchored),
+        None,
+    )
+
+
 def paragraph_problems(
     where: str,
     owner: str,
@@ -972,13 +990,16 @@ def paragraph_problems(
     *,
     may_empty: bool,
     address: str = "",
+    check_anchor: bool = True,
 ) -> list[str]:
     """Validate that `text` is a reader-parseable comment or docstring paragraph.
 
     An empty string is accepted only when `may_empty` is True; whitespace-only
-    text is always refused. When the target names a `path@cue` place, the
-    language reader must scan `text` with no `unparsed` fragment (catching
-    broken syntax and trailing code).
+    text is always refused. When `check_anchor` is True and `anchor` is not a
+    sentinel (`"<module>"` or `"<eof>"`), lines matching `anchor` are refused.
+    When the target names a `path@cue` place, the language reader must scan
+    `text` with no `unparsed` fragment (catching broken syntax and trailing
+    code).
     """
     if not filled(text):
         if may_empty and text == "":
@@ -987,6 +1008,13 @@ def paragraph_problems(
             f"{where}: {owner} needs a `{field_name}` -- must hold a comment or"
             " docstring paragraph"
         ]
+    if check_anchor:
+        carried = _carried_anchor_line(text, anchor)
+        if carried is not None:
+            return [
+                f"{where}: {owner}'s `{field_name}` carries the anchor's own line of"
+                f" code, {carried!r} -- `{field_name}` is the paragraph alone"
+            ]
     target = address or where
     if not names_a_place(target):
         return []
@@ -1025,13 +1053,7 @@ def _change_problems(
             f"{where}: {constants.EMPTY_PATCH}: {instruction} needs `change` to"
             " hold the new text"
         ]
-    # splitlines also cuts one line of code at the non-line-ending separators
-    # constants.text_lines names; each piece is refused on its own.
-    anchored = {line.strip() for line in anchor.splitlines() if filled(line)}
-    carried = next(
-        (line.strip() for line in change.splitlines() if line.strip() in anchored),
-        None,
-    )
+    carried = _carried_anchor_line(change, anchor)
     if carried is not None:
         return [
             f"{where}: {instruction}'s `change` carries the anchor's own line of "

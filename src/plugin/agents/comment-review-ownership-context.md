@@ -89,7 +89,7 @@ Your copy carries no `f` slot, so check both places yourself, on every file:
 ```
 
 `'<module>'` names the front matter and `'<eof>'` the back matter, the places no line number
-reaches; `addresses resolve <address>` gives the lines each covers. Read what each holds, and read
+reaches; `addresses resolve <address> --repo "<PROOF ROOT>"` gives the lines each covers. Read what each holds, and read
 the `b` place nearest each end of the file:
 
 - **A comment at an `f` place** -- prose about the code, like the example above -- is a `move`

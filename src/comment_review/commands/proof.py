@@ -130,7 +130,9 @@ def main() -> int:
         print(f"REFUSED: --out {why}", file=sys.stderr)
         return 2
     try:
-        transcription = transcribe.transcribe_copy(copy, repo)
+        transcription = transcribe.transcribe_copy(
+            copy, repo, manuscript_root=manuscript_root
+        )
     except transcribe.CannotAdmit as unread:
         return report.refused(list(unread.reasons))
     except transcribe.CannotTranscribe as refused:

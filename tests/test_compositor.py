@@ -554,7 +554,7 @@ class TestAWrappedTrailingCommentIsONEPlace:
     ! IT WAS IN NO TEST IN THIS SUITE UNTIL 2026-08-31. Every block-comment case
     above puts the comment on its OWN line, and the one fixture holding code
     before an opener (`tests/test_proof_setter.py`) never reaches `page_for` --
-    it is a fingerprint input for an UNPROVABLE file. So the field's own
+    it is a fingerprint input for an UNCHECKED file. So the field's own
     justifying case was untested, which is why nothing could notice it had
     stopped being needed.
     """

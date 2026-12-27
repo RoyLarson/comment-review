@@ -18,7 +18,7 @@ import sys
 from collections.abc import Callable, Sequence
 from contextlib import redirect_stdout
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from comment_review import constants
 from comment_review.flows.answers import shard_batches
@@ -29,6 +29,7 @@ from comment_review.flows.proof_io import (
     load_human_ledger,
     save_batch,
     save_json,
+    save_proof,
     save_text,
 )
 from comment_review.flows.report import (
@@ -112,6 +113,23 @@ def expand_args(args: argparse.Namespace, value_fields: Sequence[str]) -> list[s
     return problems
 
 
+def _synthesize_chief(
+    out_path: str, proof, root: Path | None
+) -> tuple[Any, int | None]:
+    """Synthesize a post-fold `ChiefCopy` in memory without touching disk."""
+    if root is None:
+        return None, refused([f"{out_path}: no checkout root to synthesize chief copy"])
+    try:
+        chief = synthesize_chief_copy(proof, root)
+    except CannotAdmit as unread:
+        return None, refused(list(unread.reasons))
+    except CannotTranscribe as stopped:
+        for line in stopped.reasons:
+            _safe_print(line)
+        return None, BROKEN
+    return chief, None
+
+
 def write_chief_copy(out_path: str | None, proof, root: Path | None) -> int | None:
     """Synthesize and save a post-fold `ChiefCopy` to `out_path` if given.
 
@@ -119,19 +137,55 @@ def write_chief_copy(out_path: str | None, proof, root: Path | None) -> int | No
     """
     if not out_path:
         return None
-    if root is None:
-        return refused([f"{out_path}: no checkout root to synthesize chief copy"])
-    try:
-        chief = synthesize_chief_copy(proof, root)
-    except CannotAdmit as unread:
-        return refused(list(unread.reasons))
-    except CannotTranscribe as stopped:
-        for line in stopped.reasons:
-            _safe_print(line)
-        return BROKEN
+    chief, err = _synthesize_chief(out_path, proof, root)
+    if err is not None:
+        return err
     save_json(Path(out_path), chief.serialize())
     print(f"{out_path}: the copy chief's edit copy")
     return None
+
+
+def persist_round(
+    code: int,
+    out: list,
+    proof,
+    *,
+    proof_out: str | None,
+    chief_out: str | None = None,
+    root: Path | None = None,
+    jacket_path: str | None = None,
+    batch_out: str | None = None,
+    batch: dict[str, list[dict]] | None = None,
+    next_turn: int = 1,
+    edit_copies: Sequence = (),
+    summary: str | None = None,
+) -> int:
+    """Persist a committed round after validating `ChiefCopy` synthesis in memory.
+
+    When `code == OK` and `chief_out` is set, `synthesize_chief_copy` runs before
+    `refresh_proof` modifies `proof_<stage>/`, so any synthesis refusal leaves
+    `proof_<stage>/`, `proof_out`, `chief_out`, and `batch_out` untouched.
+    """
+    chief = None
+    if code == OK and chief_out:
+        chief, err = _synthesize_chief(chief_out, proof, root)
+        if err is not None:
+            return err
+    if proof_out:
+        err = refresh_proof(code, proof_out, proof, jacket_path=jacket_path)
+        if err is not None:
+            return err
+    print_report(out)
+    if chief is not None and chief_out:
+        save_json(Path(chief_out), chief.serialize())
+        print(f"{chief_out}: the copy chief's edit copy")
+    if proof_out:
+        save_proof(Path(proof_out), proof)
+    if summary:
+        print(summary)
+    if batch_out:
+        save_next_batch(batch_out, batch, next_turn, edit_copies)
+    return code
 
 
 def refused(why: list[str]) -> int:

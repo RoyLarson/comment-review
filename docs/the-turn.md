@@ -598,13 +598,13 @@ moved text is read at the next stage. The binder's `read_from` carries `stage`, 
 seeded from the jacket's row into `<run-dir>/copies/`, one line printed per copy, and the
 jacket records the root, the binder and the copies dispatched.
 
-**A stage closes when it is open** and the proof is closed, stamped with its name, and its
-`returned` equals the copies the jacket records as dispatched. The stages form one chain and a
+**A stage closes when it is open** and its `ChiefCopy` is closed, stamped with its name, and its
+`dispatched` equals the copies the jacket records as dispatched. The stages form one chain and a
 stage opens only once the one before it closed, so one stage is open at a time; the jacket records
 `"closed": {"chief": ..., "sha256": ...}` (plus optional freeform fields), and a later `stage open`
 refuses a chief copy whose bytes changed since. Pre-close Stage 5 rounds refresh
 `<run-dir>/proof_<stage>/` via `refresh_stage_proof`. A refusal exits 1; a jacket or a closed
-proof that cannot be read as one exits 2.
+chief copy that cannot be read as one exits 2.
 
 **`stage reopen --jacket J --stage S` discards an open or closed stage and every
 downstream stage in reverse topology order, then opens `S` again** under the
@@ -616,15 +616,16 @@ entries last so a partial removal stays tracked, and opens `S` again. A stage
 not opened is refused, exit 1; an unreadable jacket exits 2.
 
 **`proof --jacket J --out D` sets the whole run, and `--only <stage>:<address>` is the author's
-approval over it** -- `decision-log.md Process: #405`. `flows.stage.replay` builds a tree as
+approval over it** -- `decision-log.md Process: #453`. `flows.stage.replay` builds a tree as
 `stage open` builds a root, without the freeform drafts, and sets every stage's closed `ChiefCopy`
 over it in topology order through `revise.pull`, each transcribed with that stage's accepted places
 alone when `--only` is given. `D` holds the bundle `{pages, views, imprimatur.json}` with one draft
 per page a proof set under `D/pages/<rel>`.
-Accepting every place sets the last stage's tree with its own proof over it. A later stage's
-place on a page whose replayed text differs from what that stage read is refused by the docket's
-page-sha refusal, and the refusal names each earlier `<stage>:<address>` on that page the author
-did not accept; one end of an agreed move is refused as `--only` refuses it on one proof. A stage
+Accepting every place sets the last stage's tree with its own proof over it. Under `--only`,
+`flows.stage._check_accepted_bases` checks each accepted place's `ChiefPlace.base` against the live
+replayed tree (`Process: #453`), allowing independent edits on the same page while refusing when an
+accepted edit depends on a declined earlier edit and naming the conflicting earlier
+`<stage>:<address>` edits; one end of an agreed move is refused as `--only` refuses it on one proof. A stage
 of the topology not closed is refused. The jacket holds only a topology that is one chain -- the
 first row reads `original`, each other row reads `revise:<the row above it>` -- and refuses any
 other, naming the stage that breaks it, since replay sets stages in one line. Refusals exit 1; a jacket, a closed proof or a page
