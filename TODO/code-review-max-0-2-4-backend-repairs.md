@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 10 of 21 tasks closed
+Progress: 13 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-26 (code-review max (2026-12-26))
@@ -39,11 +39,12 @@ shipped docstrings.
       reading-context admission errors from freeform cue lookups
 - [x] T10 | freeform --clear runs before line bounds; diff_mark checks symlinks | 66996a2b | Clear
       freeform entries before line bounds while guarding symlinks
-- [ ] T11 | Thread checkout root with jacket path into refresh_stage_proof
-- [ ] T12 | Guard stage discard rollback ordering with directory scope
-      containment
-- [ ] T13 | Refuse corrupted ancestor ChiefCopy files with manuscript out
-      overlap
+- [x] T11 | root and jacket_file forwarded; partial markers and missing root refused | 75440cc1 | Thread
+      checkout root with jacket path into refresh_stage_proof
+- [x] T12 | discard checks left early; original_binder guarded; dir scope contained | 75440cc1 | Guard
+      stage discard rollback ordering with directory scope containment
+- [x] T13 | Corrupt ancestor ChiefCopy and manuscript --out refused in proof --copy | 75440cc1 | Refuse
+      corrupted ancestor ChiefCopy files with manuscript out overlap
 - [ ] T14 | Report UnreadableOverlay on unparsed page drafts in lost_sentences
 - [ ] T15 | Scope freeform move survival in lost_sentences to moved origin prose
 - [ ] T16 | Refuse missing checkout roots across turn answer commands
