@@ -189,10 +189,12 @@ def _validate_chief_only(chief: ChiefCopy, only: tuple[str, ...]) -> set[str]:
         for address in named
         if address not in carried
     ]
-    for move in chief.moves:
-        if len(wanted.intersection((move.origin, move.destination))) == 1:
+    for origin, destination in dict.fromkeys(
+        (move.origin, move.destination) for move in chief.moves
+    ):
+        if len(wanted.intersection((origin, destination))) == 1:
             problems.append(
-                f"{CHIEF} {key_of(move.origin, move.destination)}: approve both"
+                f"{CHIEF} {key_of(origin, destination)}: approve both"
                 " ends of this move together"
             )
     if problems:

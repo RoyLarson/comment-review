@@ -165,7 +165,7 @@ def _chief_place(place: Place) -> ChiefPlace:
 
 
 def _chief_moves(proof: MasterProof) -> tuple[ChiefMove, ...]:
-    """Project every agreed move from `proof`, preserving edited/recast ends."""
+    """Project agreed moves from `proof`, emitting one entry per distinct snippet."""
     places = {place.address: place for place in proof.places}
     recorded: dict[str, Move] = {move.key: deepcopy(move) for move in proof.moves}
     hydrated = moves_in(places, recorded)
@@ -189,22 +189,25 @@ def _chief_moves(proof: MasterProof) -> tuple[ChiefMove, ...]:
             roles = (origin_place.disposition.taken_side,)
         else:
             roles = tuple(sorted(move.filed))
-        mark = move.filed[roles[0]]
-        snippet = mark.change
-        reason = (
-            _combined_reason(move.disposition.reason, mark.reason)
-            if move.disposition is not None
-            else mark.reason
-        )
-        out.append(
-            ChiefMove(
-                origin=move.origin,
-                destination=move.destination,
-                snippet=snippet,
-                roles=roles,
-                reason=reason,
+        by_snippet: dict[str, list[str]] = {}
+        for role in roles:
+            by_snippet.setdefault(move.filed[role].change, []).append(role)
+        for snippet, group_roles in by_snippet.items():
+            mark = move.filed[group_roles[0]]
+            reason = (
+                _combined_reason(move.disposition.reason, mark.reason)
+                if move.disposition is not None
+                else mark.reason
             )
-        )
+            out.append(
+                ChiefMove(
+                    origin=move.origin,
+                    destination=move.destination,
+                    snippet=snippet,
+                    roles=tuple(group_roles),
+                    reason=reason,
+                )
+            )
     return tuple(out)
 
 

@@ -448,7 +448,7 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
     revised in `message.dispositions`. Re-folding from `(baseline_places,
     baseline_moves)` allows revising an earlier `taken_in`, `recast`, or move
     placement ruling; flipping a move's `taken_side` clears stale endpoint
-    dispositions not replaced in the same message.
+    dispositions and refuses endpoint rulings in the same message.
     """
     imprints, why = admit_proof(message.proof)
     if why:
@@ -548,15 +548,27 @@ def _on_dispositions(message: DispositionsWritten) -> tuple[list, Result | None]
         pre_msg_places = baseline_places
         pre_msg_moves = baseline_moves
 
+    flipped_endpoints: set[str] = set()
     for key, ruling in new_move_rulings.items():
         move_dispositions[key] = ruling
         move = baseline_moves[key]
         if key in prior_move_sides and ruling.taken_side != prior_move_sides[key]:
+            flipped_endpoints.update((move.origin, move.destination))
             for endpoint in (move.origin, move.destination):
-                if endpoint not in new_place_rulings:
-                    place_dispositions.pop(endpoint, None)
+                place_dispositions.pop(endpoint, None)
 
     for address, disposition in new_place_rulings.items():
+        if address in flipped_endpoints:
+            problems.append(
+                Problem(
+                    CHIEF,
+                    address,
+                    "an end of a move whose placement changes in this message --"
+                    " rule the move's placement first, and this end's words"
+                    " once it is placed",
+                )
+            )
+            continue
         place = pre_msg_places.get(address)
         if place is not None and place.state is State.TO_COME:
             problems.append(

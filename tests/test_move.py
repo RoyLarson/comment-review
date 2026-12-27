@@ -404,6 +404,46 @@ def test_an_answer_at_a_turn_that_is_not_a_number_is_named():
     ]
 
 
+@pytest.mark.parametrize(
+    "side,expected", [("a", Placement.AGREED), ("original", Placement.WITHDRAWN)]
+)
+def test_a_cross_stage_move_with_concurring_movers_closes_on_ruling(side, expected):
+    places = _ends()
+    second = _move()
+    places[ORIGIN].prior_stage = "4a"
+    places[ORIGIN].prior_reason = "settled in 4a"
+    places[ORIGIN].filed.append(Filed("b", second, Touch.ORIGIN))
+    places[DESTINATION].filed.append(Filed("b", second, Touch.DESTINATION))
+    (move,) = moves_in(places).values()
+    unruled = placement_pass(move, places, 0)
+    assert unruled.placement is Placement.CONTESTED and unruled.owed == ()
+
+    unruled.disposition = _placement_ruling(side)
+    closed = placement_pass(unruled, places, 0)
+    assert closed.placement is expected
+    assert closed.owed == ()
+    assert set(closed.movers) == ({"a"} if side == "a" else set())
+
+
+@pytest.mark.parametrize(
+    "side,expected", [("a", Placement.AGREED), ("original", Placement.WITHDRAWN)]
+)
+def test_a_cross_stage_move_accepted_in_turn_one_closes_on_ruling(side, expected):
+    places = _ends()
+    places[ORIGIN].prior_stage = "4a"
+    places[ORIGIN].prior_reason = "settled in 4a"
+    (move,) = moves_in(places).values()
+    move.answers[1] = {"b": _answer("agree")}
+    unruled = placement_pass(move, places, 1)
+    assert unruled.placement is Placement.CONTESTED and unruled.owed == ()
+
+    unruled.disposition = _placement_ruling(side)
+    closed = placement_pass(unruled, places, 1)
+    assert closed.placement is expected
+    assert closed.owed == ()
+    assert set(closed.movers) == ({"a"} if side == "a" else set())
+
+
 def test_is_undecided_replaces_is_open():
     from comment_review.desk.proof import move as move_mod
 

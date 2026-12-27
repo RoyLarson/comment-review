@@ -2921,3 +2921,157 @@ class TestExactAddressMatchingOnBus:
             addr == "M.py@b1" and "not carried forward" in why
             for _, addr, why in reasons
         ), reasons
+
+
+class TestCrossStageAndMoveFlipDispositions:
+    @pytest.mark.parametrize(
+        "side,expected",
+        [("block-context", "agreed"), ("original", "withdrawn")],
+    )
+    def test_cross_stage_move_closes_on_dispositions_written(
+        self, tmp_path, side, expected
+    ):
+        root = tmp_path / "repo"
+        binder = a_real_binder_over(root, {"m.py@b1": MOVED_FROM, "m.py@b2": OTHER})
+        move = a_move("m.py@b1", "m.py@b2", change="# two\n", reads=ARRIVAL)
+        copies = [
+            returned(wire)
+            for wire in copies_over(
+                binder,
+                {
+                    "block-context": {
+                        "m.py@b1": move,
+                        "m.py@b2": a_clean("m.py@b2"),
+                    },
+                    "function-context": {
+                        "m.py@b1": move,
+                        "m.py@b2": a_clean("m.py@b2"),
+                    },
+                },
+            )
+        ]
+        out, collated = handle(
+            CopiesReturned(
+                "4c",
+                copies,
+                binder,
+                root,
+                prior_settled={"m.py@b1": ("4a", "ownership settled")},
+            )
+        )
+        assert collated is not None, out
+        assert [m.placement for m in collated.proof.moves] == ["contested"]
+        assert collated.proof.moves[0].owed == ()
+
+        out, closed = handle(
+            DispositionsWritten(
+                collated.proof,
+                [
+                    _ruling("m.py@b1", "taken_in", to="m.py@b2", side=side),
+                ],
+            )
+        )
+        assert closed is not None, out
+        assert [m.placement for m in closed.proof.moves] == [expected]
+        if side == "block-context":
+            by_addr = {p.address: p for p in closed.proof.places}
+            assert by_addr["m.py@b1"].state is State.COMPOSED
+            assert by_addr["m.py@b2"].state is State.COMPOSED
+            assert by_addr["m.py@b1"].owed == ("function-context",)
+            assert by_addr["m.py@b2"].owed == ("function-context",)
+        else:
+            by_addr = {p.address: p for p in closed.proof.places}
+            assert by_addr["m.py@b1"].state is State.STANDS
+            assert by_addr["m.py@b2"].state is State.STANDS
+
+    def test_same_message_move_flip_and_endpoint_ruling_is_refused(self, tmp_path):
+        root = tmp_path / "repo"
+        binder = a_real_binder_over(
+            root,
+            {"m.py@b1": BASE, "m.py@b2": OTHER, "n.py@b1": "# dest"},
+        )
+        copies = [
+            returned(wire)
+            for wire in copies_over(
+                binder,
+                {
+                    "block-context": {
+                        "m.py@b1": a_move(
+                            "m.py@b1",
+                            "n.py@b1",
+                            change="# two",
+                            reads="# dest\n# two",
+                        ),
+                        "m.py@b2": a_clean("m.py@b2"),
+                        "n.py@b1": a_patch("n.py@b1", "dest", "DEST", "# DEST\n"),
+                    },
+                    "function-context": {
+                        "m.py@b1": a_clean("m.py@b1"),
+                        "m.py@b2": a_correct_setting(
+                            "m.py@b2", "five", "# four\n# FIVE\n# six"
+                        ),
+                        "n.py@b1": a_clean("n.py@b1"),
+                    },
+                },
+            )
+        ]
+        out, collated = handle(CopiesReturned("4c", copies, binder, root))
+        assert collated is not None, out
+        out, placed = handle(
+            DispositionsWritten(
+                collated.proof,
+                [_ruling("m.py@b1", "taken_in", to="n.py@b1", side="block-context")],
+            )
+        )
+        assert placed is not None, out
+
+        # Flipping the move to `original` while ruling either endpoint in the
+        # same message must be refused before `row.reads` runs on stale state.
+        out, refused_flip = handle(
+            DispositionsWritten(
+                placed.proof,
+                [
+                    _ruling("m.py@b1", "taken_in", to="n.py@b1", side="original"),
+                    _ruling("n.py@b1", "recast", prose="# dest\n"),
+                    _ruling("m.py@b1", "taken_in", side="original"),
+                ],
+                root=root,
+            )
+        )
+        assert refused_flip is None
+        reasons = _refusals(out)
+        for endpoint in ("m.py@b1", "n.py@b1"):
+            assert any(
+                addr == endpoint and "placement changes in this message" in why
+                for _, addr, why in reasons
+            ), reasons
+        assert not any("nothing to recast" in why for _, _, why in reasons), reasons
+
+        # Restating the same `taken_side` is not a flip and permits ruling ends.
+        out, ok_same_side = handle(
+            DispositionsWritten(
+                placed.proof,
+                [
+                    _ruling("m.py@b1", "taken_in", to="n.py@b1", side="block-context"),
+                    _ruling("n.py@b1", "taken_in", side="block-context"),
+                ],
+            )
+        )
+        assert ok_same_side is not None, out
+        assert [m.placement for m in ok_same_side.proof.moves] == ["agreed"]
+
+        # Flipping from `ok_same_side.proof` alongside an unrelated place ruling
+        # commits and clears the now-stale `n.py@b1` endpoint disposition.
+        out, ok_unrelated = handle(
+            DispositionsWritten(
+                ok_same_side.proof,
+                [
+                    _ruling("m.py@b1", "taken_in", to="n.py@b1", side="original"),
+                    _ruling("m.py@b2", "taken_in", side="function-context"),
+                ],
+            )
+        )
+        assert ok_unrelated is not None, out
+        assert [m.placement for m in ok_unrelated.proof.moves] == ["withdrawn"]
+        by_addr = {p.address: p for p in ok_unrelated.proof.places}
+        assert by_addr["n.py@b1"].disposition is None

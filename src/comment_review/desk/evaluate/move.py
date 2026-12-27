@@ -214,7 +214,7 @@ def placement_pass(
         prior_ends = [end for end in ends if end.prior_stage]
         if owed:
             move.placement = Placement.OPEN
-        elif prior_ends and move.disposition is None:
+        elif prior_ends:
             move.placement = Placement.CONTESTED
         elif unread:
             move.placement = Placement.OPEN

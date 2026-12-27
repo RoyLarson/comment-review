@@ -1568,6 +1568,114 @@ def test_transcribe_copy_uses_manuscript_sha_for_out_of_scope_move_arrival(
         transcribe_copy(copy, stage_root, manuscript_root=manuscript)
 
 
+def test_multi_mover_differing_snippets_emit_one_chief_move_each_and_preserve_lost(
+    tmp_path: Path,
+):
+    from comment_review.flows.chief_copy import synthesize_chief_copy
+
+    repo = tmp_path / "repo"
+    binder = a_real_binder_over(
+        repo,
+        {
+            "m.py@b1": "# Keep.\n# First moved.\n# Second moved.\n",
+            "n.py@b1": "# Dest.\n",
+        },
+    )
+    move_a = a_move(
+        "m.py@b1",
+        "n.py@b1",
+        change="# First moved.",
+        reads="# First moved.\n# Dest.\n",
+    )
+    move_a["reason"] = "move first sentence"
+    move_b = a_move(
+        "m.py@b1",
+        "n.py@b1",
+        change="# Second moved.",
+        reads="# Dest.\n# Second moved.\n",
+    )
+    move_b["reason"] = "move second sentence"
+    copies = [
+        returned(wire)
+        for wire in copies_over(
+            binder,
+            {
+                "block-context": {"m.py@b1": move_a, "n.py@b1": a_clean("n.py@b1")},
+                "function-context": {"m.py@b1": move_b, "n.py@b1": a_clean("n.py@b1")},
+            },
+        )
+    ]
+    out, collated = handle(CopiesReturned("4c", copies, binder, repo))
+    assert collated is not None and collated.batch is not None, out
+    cite = _cite(repo, "m.py")
+    answers = {
+        role: [
+            {
+                "address": slot["address"],
+                "anchor": slot["anchor"],
+                "question": slot["question"],
+                "instruction": "clean",
+                "reason": "accept composed",
+                "sources": cite,
+            }
+            for slot in slots
+        ]
+        for role, slots in collated.batch.items()
+    }
+    out, closed = handle(AnswersReturned(collated.proof, answers, repo))
+    assert closed is not None and closed.batch is None, out
+
+    chief = synthesize_chief_copy(closed.proof, repo)
+    assert [
+        (m.origin, m.destination, m.snippet, m.roles, m.reason) for m in chief.moves
+    ] == [
+        (
+            "m.py@b1",
+            "n.py@b1",
+            "# First moved.",
+            ("block-context",),
+            "move first sentence",
+        ),
+        (
+            "m.py@b1",
+            "n.py@b1",
+            "# Second moved.",
+            ("function-context",),
+            "move second sentence",
+        ),
+    ]
+    back, problems = ChiefCopy.deserialize("chief", chief.serialize())
+    assert back == chief and problems == []
+
+    with pytest.raises(CannotApprove, match="both ends") as exc_orig:
+        transcribe_chief(chief, repo, only=("m.py@b1",))
+    assert len(exc_orig.value.reasons) == 1
+    with pytest.raises(CannotApprove, match="both ends") as exc_dest:
+        transcribe_chief(chief, repo, only=("n.py@b1",))
+    assert len(exc_dest.value.reasons) == 1
+    whole = transcribe_chief(chief, repo, only=("m.py@b1", "n.py@b1"))
+    assert len(whole.docket.schedules) == 2
+
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    (drafts / "m.py").write_text(
+        "v0 = 0\n# Keep.\nv1 = 1\n", encoding="utf-8", newline="\n"
+    )
+    (drafts / "n.py").write_text(
+        "v0 = 0\n# First moved.\n# Dest.\n# Second moved.\nv1 = 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert lost_sentences(repo, [drafts], [chief]) == []
+
+    (drafts / "n.py").write_text(
+        "v0 = 0\n# First moved.\n# Dest.\nv1 = 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert lost_sentences(repo, [drafts], [chief]) == [("m.py", "Second moved.")]
+
+
 def test_add_and_move_raw_text_refuse_target_anchor_line_at_admission(
     tmp_path: Path,
 ):
