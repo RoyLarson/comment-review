@@ -21,32 +21,31 @@ again, delete it -- a TODO is not an archive.
 `eight-terms-have-no-definition-and-angle-means-five-things.md`, not `vocabulary-cleanup.md`. The
 name is what shows in the table below, so it does the work of a summary.
 
-**The BOXES are the source of truth; `Progress:` is Roy's read-out and is what he assigns work
-from.** Tick the box and bump the count **in the same edit, every time** -- and the `N/M` cell in
-the table below with it. A stale-low count does not look untidy; it manufactures a wrong
-instruction, because he asks for work already done and the session burns context discovering that.
+**Task marks are the source of truth; `Progress:` and the index table's `done`
+column are derived from them.** Do not edit task marks, `Progress:`, ruling
+flags, or index rows by hand. Change task state through the installed board CLI,
+which recomputes `Progress:`, `Requires-Roy:`, and the `done` cell on every
+write and reconciles derived index drift after a merge.
 
-! **`scripts/todo_tool.py` checks that arithmetic, which is why the counts are not written by
-hand.** Every command recomputes `Progress:` and this table's `N/M` cell from the boxes it just
-wrote, and `resync` repairs drift after a merge.
+**Integrity mismatches refuse rather than guess.** When a file's header, marks,
+or archive state disagree, board reconciliation and audit report the mismatch
+instead of overwriting or dropping rows; preview board-wide reconciliation
+before applying it and verify with the board audit check.
 
-! **It REFUSES rather than guessing when the two disagree.** MEASURED 2026-08-23: a README row
-whose file is no longer in `TODO/` stops `resync` with the mismatch named, and it fixes nothing
-else in that run. Removing the row by hand and re-running is what recomputes the section count --
-`### decision-needed (6) -> (5)`.
-
-**`completed/`** will hold finished work when there is any, kept as the record. A file named
-`*-SUPERSEDED.md` was **not implemented and is no longer necessary** -- the reason goes in the file.
+**`completed/`** holds archived TODOs once every task in the file is finished or
+superseded, kept as the record. Older files named `*-SUPERSEDED.md` record work
+retired without implementation, with the reason inside the file.
 
 **Status values in use here:**
 
 | value | means |
 | --- | --- |
-| `open` | nobody has started it |
-| `in-progress` | work has genuinely started -- some boxes ticked, not blocked, not waiting on a decision |
-| `decision-needed` | waiting on Roy; the file names what he has to rule on |
-| `blocked` | the task is real, it is not done, and doing it now is wrong because a named change must land first. The `Status:` line names what it waits on |
-| `done` | every box ticked; the file moves to `completed/` |
+| `open` | no task has started |
+| `in-progress` | work has started -- some tasks underway, finished, or superseded while open work remains, not blocked and waiting on no decision |
+| `in flight` | claimed by an active plan |
+| `decision-needed` | waiting on Roy's ruling (`[?]`); the file names what he has to rule on |
+| `blocked` | a named prerequisite must land first; the `Status:` line names what it waits on |
+| `closed` | every task is finished (`[x]`) or superseded (`[-]`); the file archives to `completed/` |
 
 **Owner** is `Roy` or `session`. This repo has no lane split -- there is one codebase and one
 shipped plugin, so the only distinction that changes what happens next is whether a task needs a
