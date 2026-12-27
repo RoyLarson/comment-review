@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 7 of 21 tasks closed
+Progress: 10 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-26 (code-review max (2026-12-26))
@@ -33,9 +33,12 @@ shipped docstrings.
       lines with constants.line_spans in _compose_tokens
 - [x] T7 | unified splits solely on LINE_BREAK via lines_keepends | aa87e430 | Split
       lines with constants.line_spans in unified
-- [ ] T8 | Take turn answer anchors from sent slots while scoping template skips
-- [ ] T9 | Return reading-context admission errors from freeform cue lookups
-- [ ] T10 | Clear freeform entries before line bounds while guarding symlinks
+- [x] T8 | slot_anchor enforced; allow_unsent_templates scoped to check/human | 66996a2b | Take
+      turn answer anchors from sent slots while scoping template skips
+- [x] T9 | _cue_lookup_for and proof_cue_lookup propagate admission refusals | 66996a2b | Return
+      reading-context admission errors from freeform cue lookups
+- [x] T10 | freeform --clear runs before line bounds; diff_mark checks symlinks | 66996a2b | Clear
+      freeform entries before line bounds while guarding symlinks
 - [ ] T11 | Thread checkout root with jacket path into refresh_stage_proof
 - [ ] T12 | Guard stage discard rollback ordering with directory scope
       containment
