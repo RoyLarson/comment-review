@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 0 of 21 tasks closed
+Progress: 3 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-26 (code-review max (2026-12-26))
@@ -19,9 +19,12 @@ shipped docstrings.
 
 ## Tasks
 
-- [ ] T1 | Fix prior-stage move contestation under move disposition
-- [ ] T2 | Flag multi-mover moves subtracting distinct origin snippets
-- [ ] T3 | Refuse same-batch endpoint rulings when a move taken_side flips
+- [x] T1 | prior_ends keeps Placement.CONTESTED into _ruled; 6 tests pass | 1719caa0 | Fix
+      prior-stage move contestation under move disposition
+- [x] T2 | _chief_moves emits one ChiefMove per distinct mover snippet | 1719caa0 | Flag
+      multi-mover moves subtracting distinct origin snippets
+- [x] T3 | _on_dispositions refuses same-batch endpoint rulings on move flips | 1719caa0 | Refuse
+      same-batch endpoint rulings when a move taken_side flips
 - [ ] T4 | Hoist unparsed side fallback above envelope comparison in
       compose_comment
 - [ ] T5 | Route mixed VERBATIM prose runs to line compose in compose_comment
