@@ -3563,3 +3563,37 @@ def write_freeform_plant(repo: Path, run_dir: Path) -> dict[str, Path]:
     draft = run_dir / "freeform-guide-draft.txt"
     draft.write_text(FREEFORM_GUIDE_DRAFT, encoding="utf-8", newline="\n")
     return {"helper": helper, "guide": guide, "draft": draft}
+
+
+CROSS_STAGE_A_FIXTURE = (
+    "x = 0\n"
+    "# Vacated note.\n"
+    "x = 1\n"
+    "# Kept first.\n"
+    "\n"
+    "# Movable second.\n"
+    "def target():\n"
+    "    return x\n"
+)
+
+CROSS_STAGE_B_FIXTURE = "z = 9\n"
+
+
+def write_cross_stage_plant(repo: Path, run_dir: Path) -> dict[str, Path]:
+    """Write the `.py` fixtures and `.txt` inputs for the `cross_stage` section."""
+    cross_a = repo / "cross_a.py"
+    cross_a.write_text(CROSS_STAGE_A_FIXTURE, encoding="utf-8", newline="\n")
+    cross_b = repo / "cross_b.py"
+    cross_b.write_text(CROSS_STAGE_B_FIXTURE, encoding="utf-8", newline="\n")
+    texts = {
+        "b1_move": ("cross-b1-move.txt", "# Vacated note."),
+        "b2_move": ("cross-b2-move.txt", "# Movable second."),
+        "a1_doc": ("cross-a1-doc.txt", '    """Movable second."""'),
+        "b1_add": ("cross-b1-add.txt", "# Replacement note on x."),
+    }
+    out = {"cross_a": cross_a, "cross_b": cross_b}
+    for key, (name, body) in texts.items():
+        path = run_dir / name
+        path.write_text(body, encoding="utf-8", newline="\n")
+        out[key] = path
+    return out

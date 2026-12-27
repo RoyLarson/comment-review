@@ -319,6 +319,14 @@ $FreeformJacket = Join-Path $FreeformRun 'jacket.json'
 $FreeformChief4 = Join-Path $FreeformRun 'chief-4.json'
 $FreeformDraftOnlyDir = Join-Path $Run 'freeform-draft-only'
 
+# Cross-stage 4a -> 4c vacated address, partial move, advisory note, and --only dependency section.
+$CrossRepo = Join-Path $Run 'cross-stage-repo'
+$CrossBinder = Join-Path $Run 'cross-stage-binder.json'
+$CrossRun = Join-Path $Run 'cross-stage-run'
+$CrossJacket = Join-Path $CrossRun 'jacket.json'
+$CrossOut = Join-Path $Run 'cross-stage-out'
+$CrossSelectiveOut = Join-Path $Run 'cross-stage-selective-out'
+
 # The one-liner that writes the four fixture files into a directory, used by
 # the fixture stage and by the second tree the root refusal sub-plant gathers.
 $WriteFixtures = 'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_fixture, write_rate_fixture, write_store_fixture, write_tally_fixture; root = Path(sys.argv[1]); write_fixture(root); write_rate_fixture(root); write_store_fixture(root); write_tally_fixture(root)'
@@ -3194,6 +3202,230 @@ $Stages = [ordered]@{
             $ffProve | Out-Host
             exit 1
         }
+    }
+    cross_stage = {
+        New-Item -ItemType Directory -Path $CrossRepo | Out-Null
+        New-Item -ItemType Directory -Path $CrossRun | Out-Null
+        Invoke-Checked -Stage 'cross_stage plant' -CommandLine @(
+            'uv', 'run', 'python', '-c',
+            'import sys; sys.path.insert(0, "scripts"); from pathlib import Path; from smoke_fixture import write_cross_stage_plant; write_cross_stage_plant(Path(sys.argv[1]), Path(sys.argv[2]))',
+            $CrossRepo, $CrossRun
+        )
+        Initialize-Checkout -Stage 'cross_stage fixture' -Dir $CrossRepo
+        $crossHashes = Get-FileHashes -Dir $CrossRepo
+        $crossAPath = Join-Path $CrossRepo 'cross_a.py'
+        $b1MoveTxt = Join-Path $CrossRun 'cross-b1-move.txt'
+        $b2MoveTxt = Join-Path $CrossRun 'cross-b2-move.txt'
+        $a1DocTxt = Join-Path $CrossRun 'cross-a1-doc.txt'
+        $b1AddTxt = Join-Path $CrossRun 'cross-b1-add.txt'
+        $crossProof4a = Join-Path $Run 'cross-4a-proof0.json'
+        $crossChief4a = Join-Path $CrossRun '4a_chief.json'
+        $crossProof4c = Join-Path $Run 'cross-4c-proof0.json'
+        $crossBatch4c = Join-Path $CrossRun '4c_batch1.json'
+        $crossTurn1Proof4c = Join-Path $Run 'cross-4c-proof1.json'
+        $crossChief4c = Join-Path $CrossRun '4c_chief.json'
+        Invoke-Checked -Stage 'cross_stage gather' -CommandLine ($Launcher + @(
+            $Cmd.gather, '--repo', $CrossRepo, '--out', $CrossBinder,
+            $crossAPath
+        ))
+        Invoke-Checked -Stage 'cross_stage topology' -CommandLine ($Launcher + @(
+            $Cmd.topology, '--build', '--binder', $CrossBinder, '--run', $CrossRun,
+            '--ref', 'HEAD', '--repo', $CrossRepo, 'cross_a.py',
+            '--stage', '4a=ownership-context',
+            '--stage', '4c=block-context,function-context,module-context'
+        ))
+        # Stage 4a: auto-decided whole-paragraph move to unscoped cross_b.py@b0
+        # and partial-gap move out of cross_a.py@b2 onto undocumented cross_a.py@a1.
+        Invoke-Checked -Stage 'cross_stage open 4a' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $CrossJacket, '--stage', '4a',
+            '--repo', $CrossRepo
+        ))
+        $csEntry4a = Get-StageEntry -Name '4a' -Jacket $CrossJacket
+        $csCopy4a = $csEntry4a.Copies[0]
+        Invoke-Checked -Stage 'cross_stage 4a move b1 to unscoped cross_b' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $csCopy4a, '--address', 'cross_a.py@b1',
+            '--instruction', 'move', '--from', 'cross_a.py@b1', '--to', 'cross_b.py@b0',
+            '--change', "@$b1MoveTxt", '--raw-text', "@$b1MoveTxt",
+            '--reason', 'note describes z in cross_b',
+            '--cite', 'cross_b.py:1', '--repo', $CrossRepo
+        ))
+        Invoke-Checked -Stage 'cross_stage 4a partial move b2 to a1' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $csCopy4a, '--address', 'cross_a.py@b2',
+            '--instruction', 'move', '--from', 'Movable second.', '--to', 'cross_a.py@a1',
+            '--change', "@$b2MoveTxt", '--raw-text', "@$a1DocTxt",
+            '--reason', 'second paragraph documents target',
+            '--cite', 'cross_a.py:7', '--repo', $CrossRepo
+        ))
+        Invoke-Checked -Stage 'cross_stage check 4a' -CommandLine ($Launcher + @(
+            $Cmd.check, '--edit-copy', $csCopy4a, '--binder', $csEntry4a.Received[0]
+        ))
+        Invoke-Checked -Stage 'cross_stage collate 4a auto-decided' -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $CrossJacket, '--stage', '4a',
+            '--proof-out', $crossProof4a, '--chief-out', $crossChief4a
+        ))
+        Assert-Exists -Stage 'cross_stage collate 4a chief' -Path $crossChief4a
+        Invoke-Checked -Stage 'cross_stage close 4a' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $CrossJacket, '--stage', '4a',
+            '--chief', $crossChief4a
+        ))
+        # Stage 4c: unscoped cross_b.py joins binder4c.json, vacated cross_a.py@b1
+        # stays addressable, and cross-stage edits raise stage 4a advisory notes.
+        Invoke-Checked -Stage 'cross_stage open 4c' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'open', '--jacket', $CrossJacket, '--stage', '4c',
+            '--repo', $CrossRepo
+        ))
+        $csEntry4c = Get-StageEntry -Name '4c' -Jacket $CrossJacket
+        $crossRoot4c = $csEntry4c.Root
+        $csBinder4cPages = @((Get-Content -LiteralPath $csEntry4c.Binder -Raw | ConvertFrom-Json).pages | ForEach-Object { $_.path })
+        if ($csBinder4cPages -notcontains 'cross_b.py') {
+            Write-Host 'stage failed: cross_stage open 4c'
+            Write-Host "expected cross_b.py in binder4c.json; got: $($csBinder4cPages -join ', ')"
+            exit 1
+        }
+        $csFindOut = Invoke-Checked -Stage 'cross_stage addresses find vacated b1' -Capture -CommandLine ($Launcher + @(
+            $Cmd.addresses, 'find', '--file', 'cross_a.py', '--repo', $crossRoot4c,
+            '--line', '2', '--series', 'b'
+        ))
+        Assert-ContainsAll -Stage 'cross_stage addresses find vacated b1' -Text ($csFindOut -join "`n") -Needles @('cross_a.py@b1')
+        $csCopy4c = @{}
+        $csRecv4c = @{}
+        for ($i = 0; $i -lt $csEntry4c.Copies.Count; $i++) {
+            $csRole = (Get-Content -LiteralPath $csEntry4c.Copies[$i] -Raw | ConvertFrom-Json).role
+            $csCopy4c[$csRole] = $csEntry4c.Copies[$i]
+            $csRecv4c[$csRole] = $csEntry4c.Received[$i]
+        }
+        Invoke-Checked -Stage 'cross_stage 4c bc add vacated b1' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $csCopy4c['block-context'], '--address', 'cross_a.py@b1',
+            '--instruction', 'add', '--missing', 'note on x reassignment',
+            '--anchor', '`x = 1`', '--change', "@$b1AddTxt",
+            '--reason', 'state x reassignment at b1',
+            '--cite', 'cross_a.py:2', '--repo', $crossRoot4c
+        ))
+        Invoke-Checked -Stage 'cross_stage 4c bc correct remaining b2' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $csCopy4c['block-context'], '--address', 'cross_a.py@b2',
+            '--instruction', 'correct', '--false', 'Kept first.', '--true', 'Kept first updated.',
+            '--reason', 'update remaining gap paragraph',
+            '--cite', 'cross_a.py:4', '--repo', $crossRoot4c
+        ))
+        Invoke-Checked -Stage 'cross_stage 4c bc patch arrived a1' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $csCopy4c['block-context'], '--address', 'cross_a.py@a1',
+            '--instruction', 'patch', '--from', 'Movable second.', '--to', 'Return x from target.',
+            '--reason', 'describe target return value',
+            '--cite', 'cross_a.py:6', '--repo', $crossRoot4c
+        ))
+        Invoke-Checked -Stage 'cross_stage 4c bc clean cross_b b0' -CommandLine ($Launcher + @(
+            $Cmd.mark, '--edit-copy', $csCopy4c['block-context'], '--address', 'cross_b.py@b0',
+            '--instruction', 'clean', '--cite', 'cross_b.py:3', '--repo', $crossRoot4c
+        ))
+        foreach ($peer in @('function-context', 'module-context')) {
+            foreach ($spec in @(
+                @('cross_a.py@b2', 'cross_a.py:4'),
+                @('cross_a.py@a1', 'cross_a.py:6'),
+                @('cross_b.py@b0', 'cross_b.py:3')
+            )) {
+                Invoke-Checked -Stage "cross_stage 4c $peer clean $($spec[0])" -CommandLine ($Launcher + @(
+                    $Cmd.mark, '--edit-copy', $csCopy4c[$peer], '--address', $spec[0],
+                    '--instruction', 'clean', '--cite', $spec[1], '--repo', $crossRoot4c
+                ))
+            }
+        }
+        foreach ($role in @('block-context', 'function-context', 'module-context')) {
+            Invoke-Checked -Stage "cross_stage check 4c $role" -CommandLine ($Launcher + @(
+                $Cmd.check, '--edit-copy', $csCopy4c[$role], '--binder', $csRecv4c[$role]
+            ))
+        }
+        Invoke-Checked -Stage 'cross_stage collate 4c' -Expect 3 -CommandLine ($Launcher + @(
+            $Cmd.collate, '--jacket', $CrossJacket, '--stage', '4c',
+            '--proof-out', $crossProof4c, '--batch-out', $crossBatch4c
+        ))
+        $csAns = @{
+            'function-context' = Join-Path $CrossRun '4c_ans_fc.json'
+            'module-context' = Join-Path $CrossRun '4c_ans_mc.json'
+        }
+        foreach ($peer in @('function-context', 'module-context')) {
+            foreach ($addr in @('cross_a.py@b1', 'cross_a.py@b2', 'cross_a.py@a1')) {
+                Invoke-Checked -Stage "cross_stage diff_mark $peer $addr" -CommandLine ($Launcher + @(
+                    $Cmd.diff_mark, '--sent', $crossBatch4c, '--answers', $csAns[$peer],
+                    '--role', $peer, '--address', $addr,
+                    '--instruction', 'clean', '--reason', 'adopted block-context proposal',
+                    '--cite', 'cross_a.py:4', '--repo', $crossRoot4c
+                ))
+            }
+        }
+        $csTurnOut = Invoke-Checked -Stage 'cross_stage turn 4c' -Expect 4 -Capture -CommandLine ($Launcher + @(
+            $Cmd.turn, '--proof', $crossProof4c,
+            '--answers', "function-context=$($csAns['function-context'])",
+            '--answers', "module-context=$($csAns['module-context'])",
+            '--proof-out', $crossTurn1Proof4c
+        ))
+        Assert-ContainsAll -Stage 'cross_stage turn 4c' -Text ($csTurnOut -join "`n") -Needles @(
+            'for the chief -- advisory notes:', 'cross_a.py@b1: stage 4a:'
+        )
+        $prevProof = $crossTurn1Proof4c
+        $dispSpecs = @(
+            @('cross_a.py@a1', 'accept reworded docstring on target'),
+            @('cross_a.py@b1', 'accept replacement note at vacated b1'),
+            @('cross_a.py@b2', 'accept updated remaining gap paragraph')
+        )
+        for ($idx = 0; $idx -lt $dispSpecs.Count; $idx++) {
+            $nextProof = Join-Path $Run "cross-4c-disp$($idx + 1).json"
+            $isLast = ($idx -eq ($dispSpecs.Count - 1))
+            $expectRc = if ($isLast) { 0 } else { 4 }
+            $outArgs = if ($isLast) { @('--out', $crossChief4c) } else { @() }
+            Invoke-Checked -Stage "cross_stage disposition 4c $($dispSpecs[$idx][0])" -Expect $expectRc -CommandLine ($Launcher + @(
+                $Cmd.disposition, '--proof', $prevProof, '--proof-out', $nextProof
+            ) + $outArgs + @(
+                '--address', $dispSpecs[$idx][0], '--ruling', 'taken_in',
+                '--side', 'block-context', '--reason', $dispSpecs[$idx][1]
+            ))
+            $prevProof = $nextProof
+        }
+        Assert-Exists -Stage 'cross_stage disposition 4c chief' -Path $crossChief4c
+        Invoke-Checked -Stage 'cross_stage close 4c' -CommandLine ($Launcher + @(
+            $Cmd.stage, 'close', '--jacket', $CrossJacket, '--stage', '4c',
+            '--chief', $crossChief4c
+        ))
+        # Stage 7a / 7b: full proof, prove_unchanged, lost, selective --only refusal.
+        Invoke-Checked -Stage 'cross_stage proof' -CommandLine ($Launcher + @(
+            $Cmd.proof, '--jacket', $CrossJacket, '--repo', $CrossRepo,
+            '--out', $CrossOut
+        ))
+        $crossPages = Join-Path $CrossOut 'pages'
+        $draftedCrossA = Get-Content -LiteralPath (Join-Path $crossPages 'cross_a.py') -Raw
+        Assert-ContainsAll -Stage 'cross_stage proof cross_a.py' -Text $draftedCrossA -Needles @(
+            '# Replacement note on x.',
+            '# Kept first updated.',
+            '"""Return x from target."""'
+        )
+        $draftedCrossB = Get-Content -LiteralPath (Join-Path $crossPages 'cross_b.py') -Raw
+        Assert-ContainsAll -Stage 'cross_stage proof cross_b.py' -Text $draftedCrossB -Needles @('# Vacated note.')
+        $csProveOut = Invoke-Checked -Stage 'cross_stage prove_unchanged' -Capture -CommandLine ($Launcher + @(
+            $Cmd.prove_unchanged, '--drafts', $crossPages, '--repo', $CrossRepo,
+            '--imprimatur', (Join-Path $CrossOut 'imprimatur.json'),
+            'cross_a.py', 'cross_b.py'
+        ))
+        Assert-ContainsAll -Stage 'cross_stage prove_unchanged' -Text ($csProveOut -join "`n") -Needles @('2 proven.')
+        $csLostOut = Invoke-Checked -Stage 'cross_stage lost' -Capture -CommandLine ($Launcher + @(
+            $Cmd.lost, '--repo', $CrossRepo, '--jacket', $CrossJacket,
+            $crossPages
+        ))
+        $csLostText = $csLostOut -join "`n"
+        if ($csLostText.Contains('Vacated note.')) {
+            Write-Host 'stage failed: cross_stage lost'
+            Write-Host 'moved Vacated note. should not be reported lost:'
+            $csLostOut | Out-Host
+            exit 1
+        }
+        Assert-ContainsAll -Stage 'cross_stage lost' -Text $csLostText -Needles @('Kept first.', 'Movable second.')
+        $csSelectiveOut = Invoke-Checked -Stage 'cross_stage selective proof refused' -Expect 1 -Capture -AndErrors -CommandLine ($Launcher + @(
+            $Cmd.proof, '--jacket', $CrossJacket, '--repo', $CrossRepo,
+            '--only', '4c:cross_a.py@b1', '--out', $CrossSelectiveOut
+        ))
+        Assert-ContainsAll -Stage 'cross_stage selective proof refused' -Text ($csSelectiveOut -join "`n") -Needles @(
+            'depends on omitted', '4a:cross_a.py@b1'
+        )
+        Assert-NotWritten -Stage 'cross_stage selective proof refused' -Paths @($CrossSelectiveOut)
+        Assert-SameHashes -Stage 'cross_stage repo unchanged' -Dir $CrossRepo -Expected $crossHashes
     }
 }
 

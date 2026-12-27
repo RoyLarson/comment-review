@@ -17,9 +17,17 @@ from helpers import (
     taken_in_as_filed,
 )
 
+from comment_review.commands import addresses as addresses_command
 from comment_review.commands import check as check_command
 from comment_review.commands import collate as collate_command
+from comment_review.commands import diff_mark as diff_mark_command
+from comment_review.commands import disposition as disposition_command
+from comment_review.commands import lost as lost_command
+from comment_review.commands import mark as mark_command
+from comment_review.commands import proof as proof_command
+from comment_review.commands import prove_unchanged as prove_unchanged_command
 from comment_review.commands import report
+from comment_review.commands import turn as turn_command
 from comment_review.flows.chief_copy import synthesize_chief_copy
 from comment_review.flows.fan_out import received_binder_of
 from comment_review.flows.gather import gather
@@ -36,6 +44,7 @@ from comment_review.flows.stage import (
     ORIGINAL_BINDER,
     _Refused,
     _verify_checkout_unchanged,
+    cleanup_worktrees,
     close_stage,
     open_stage,
     reopen_stage,
@@ -1782,3 +1791,608 @@ def test_gather_and_seed_keeps_file_under_directory_scope_out_of_arrivals(
     assert lines
     assert seen_arrivals == [frozenset({"other/b.py"})]
     assert seen_targets == [repo / "src", repo / "other/b.py"]
+
+
+def _setup_4a_4c_run(
+    tmp_path: Path,
+    files: dict[str, str],
+    scope: tuple[str, ...],
+    roles_4c: tuple[str, ...],
+) -> tuple[Path, Path, Path, Path]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for rel, body in files.items():
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8", newline="\n")
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / rel for rel in scope])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose(
+        [
+            ("4a", [("ownership-context", 1)]),
+            ("4c", [(role, 1) for role in roles_4c]),
+        ],
+        initial.binder,
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", scope, repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines_4a, reasons_4a = open_stage(jacket_file, "4a", repo)
+    assert reasons_4a == [] and lines_4a
+    jacket, problems = load_jacket(jacket_file)
+    assert jacket is not None, problems
+    copy_4a = resolved_path(jacket.stages["4a"].dispatched[0], jacket_file)
+    return repo, run_dir, jacket_file, copy_4a
+
+
+def _open_4c_and_find_b1(
+    monkeypatch, capsys, jacket_file: Path, repo: Path, main_file: str
+) -> tuple[Path, dict[str, Path]]:
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    entry_4c = jacket.stages["4c"]
+    root_4c = resolved_path(entry_4c.root, jacket_file)
+
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        addresses_command,
+        "find",
+        "--file",
+        main_file,
+        "--repo",
+        str(root_4c),
+        "--line",
+        "2",
+        "--series",
+        "b",
+        with_stderr=True,
+    )
+    assert code == report.OK and f"{main_file}@b1" in out, out
+
+    copies_4c: dict[str, Path] = {}
+    for stored in entry_4c.dispatched:
+        p = resolved_path(stored, jacket_file)
+        role = json.loads(p.read_text(encoding="utf-8"))["role"]
+        copies_4c[role] = p
+    return root_4c, copies_4c
+
+
+def _finish_4c_and_verify_only_refusal(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    *,
+    repo: Path,
+    run_dir: Path,
+    jacket_file: Path,
+    root_4c: Path,
+    copies_4c: dict[str, Path],
+    peer_roles: tuple[str, ...],
+    composed_addrs: tuple[str, ...],
+    chief_order: tuple[str, ...],
+    pages_to_prove: tuple[str, ...],
+    main_file: str,
+    cite: str,
+) -> Path:
+    def cli(mod, *argv: str) -> tuple[int, str]:
+        return run_command(monkeypatch, capsys, mod, *argv, with_stderr=True)
+
+    for role, copy_path in copies_4c.items():
+        code, out = cli(
+            check_command,
+            "--edit-copy",
+            str(copy_path),
+            "--binder",
+            str(received_binder_of(copy_path)),
+        )
+        assert code == report.OK, (role, out)
+
+    # Keep intermediate proofs outside run_dir so intermediate steps do not
+    # rebuild proof_4c before close_stage builds the closed stage proof.
+    proof_4c = tmp_path / "4c_proof0.json"
+    batch_4c = run_dir / "4c_batch1.json"
+    code, out = cli(
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(proof_4c),
+        "--batch-out",
+        str(batch_4c),
+    )
+    assert code == report.REREADS, out
+
+    ans_args: list[str] = []
+    for peer in peer_roles:
+        ans_path = run_dir / f"4c_ans_{peer}.json"
+        ans_args.extend(["--answers", f"{peer}={ans_path}"])
+        for addr in composed_addrs:
+            code, out = cli(
+                diff_mark_command,
+                "--sent",
+                str(batch_4c),
+                "--answers",
+                str(ans_path),
+                "--role",
+                peer,
+                "--address",
+                addr,
+                "--instruction",
+                "clean",
+                "--reason",
+                "adopted block-context proposal",
+                "--cite",
+                cite,
+                "--repo",
+                str(root_4c),
+            )
+            assert code == report.OK, (peer, addr, out)
+
+    turn1_4c = tmp_path / "4c_proof1.json"
+    code, out = cli(
+        turn_command,
+        "--proof",
+        str(proof_4c),
+        *ans_args,
+        "--proof-out",
+        str(turn1_4c),
+    )
+    assert code == report.ESCALATIONS, out
+    assert "for the chief -- advisory notes:" in out, out
+    for addr in chief_order:
+        assert f"{addr}: stage 4a:" in out, (addr, out)
+
+    chief_4c = run_dir / "4c_chief.json"
+    prev_proof = turn1_4c
+    for idx, addr in enumerate(chief_order, start=1):
+        next_proof = tmp_path / f"4c_disp{idx}.json"
+        is_last = idx == len(chief_order)
+        extra = ("--out", str(chief_4c)) if is_last else ()
+        expected_rc = report.OK if is_last else report.ESCALATIONS
+        code, out = cli(
+            disposition_command,
+            "--proof",
+            str(prev_proof),
+            "--proof-out",
+            str(next_proof),
+            *extra,
+            "--address",
+            addr,
+            "--ruling",
+            "taken_in",
+            "--side",
+            "block-context",
+            "--reason",
+            f"accept {addr} proposal",
+        )
+        assert code == expected_rc, (addr, out)
+        prev_proof = next_proof
+
+    assert chief_4c.is_file()
+    assert close_stage(jacket_file, "4c", chief_4c, repo) == []
+
+    out_full = tmp_path / "out_full"
+    code, out = cli(
+        proof_command,
+        "--jacket",
+        str(jacket_file),
+        "--repo",
+        str(repo),
+        "--out",
+        str(out_full),
+    )
+    assert code == report.OK, out
+
+    pages_dir = out_full / "pages"
+    code, out = cli(
+        prove_unchanged_command,
+        "--drafts",
+        str(pages_dir),
+        "--repo",
+        str(repo),
+        "--imprimatur",
+        str(out_full / "imprimatur.json"),
+        *pages_to_prove,
+    )
+    assert code == report.OK and f"{len(pages_to_prove)} proven." in out, out
+
+    out_selective = tmp_path / "out_selective"
+    code, out = cli(
+        proof_command,
+        "--jacket",
+        str(jacket_file),
+        "--repo",
+        str(repo),
+        "--only",
+        f"4c:{main_file}@b1",
+        "--out",
+        str(out_selective),
+    )
+    assert code == report.BROKEN, out
+    assert f"depends on omitted 4a:{main_file}@b1" in out, out
+    assert not out_selective.exists()
+    return pages_dir
+
+
+def test_4a_whole_paragraph_drop_then_4c_add_at_vacated_address(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo, run_dir, jacket_file, copy_4a = _setup_4a_4c_run(
+        tmp_path,
+        {"m.py": "v0 = 0\n# Old block note.\nv1 = 1\n"},
+        ("m.py",),
+        ("block-context", "function-context"),
+    )
+    try:
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            mark_command,
+            "--edit-copy",
+            str(copy_4a),
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "drop",
+            "--drop",
+            "# Old block note.",
+            "--reason",
+            "obsolete note on v1",
+            "--cite",
+            "m.py:3",
+            "--repo",
+            str(repo),
+            with_stderr=True,
+        )
+        assert code == report.OK, out
+
+        proof_4a = tmp_path / "4a_proof0.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            collate_command,
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--proof-out",
+            str(proof_4a),
+            with_stderr=True,
+        )
+        assert code == report.REREADS, out
+
+        chief_4a = run_dir / "4a_chief.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            disposition_command,
+            "--proof",
+            str(proof_4a),
+            "--proof-out",
+            str(tmp_path / "4a_final.json"),
+            "--out",
+            str(chief_4a),
+            "--address",
+            "m.py@b1",
+            "--ruling",
+            "taken_in",
+            "--side",
+            "ownership-context",
+            "--reason",
+            "confirm whole-paragraph drop at b1",
+            with_stderr=True,
+        )
+        assert code == report.OK, out
+        assert close_stage(jacket_file, "4a", chief_4a, repo) == []
+
+        root_4c, copies_4c = _open_4c_and_find_b1(
+            monkeypatch, capsys, jacket_file, repo, "m.py"
+        )
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            mark_command,
+            "--edit-copy",
+            str(copies_4c["block-context"]),
+            "--address",
+            "m.py@b1",
+            "--instruction",
+            "add",
+            "--missing",
+            "note on v1 assignment",
+            "--anchor",
+            "`v1 = 1`",
+            "--change",
+            "# Replacement note on v1.",
+            "--reason",
+            "document v1 assignment",
+            "--cite",
+            "m.py:2",
+            "--repo",
+            str(root_4c),
+            with_stderr=True,
+        )
+        assert code == report.OK, out
+
+        pages_dir = _finish_4c_and_verify_only_refusal(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            repo=repo,
+            run_dir=run_dir,
+            jacket_file=jacket_file,
+            root_4c=root_4c,
+            copies_4c=copies_4c,
+            peer_roles=("function-context",),
+            composed_addrs=("m.py@b1",),
+            chief_order=("m.py@b1",),
+            pages_to_prove=("m.py",),
+            main_file="m.py",
+            cite="m.py:2",
+        )
+        drafted_m = (pages_dir / "m.py").read_text(encoding="utf-8")
+        assert "# Replacement note on v1." in drafted_m
+        assert "# Old block note." not in drafted_m
+    finally:
+        cleanup_worktrees(jacket_file, repo)
+
+
+def test_4a_auto_decided_moves_then_4c_edits_vacated_remaining_and_arrived(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo, run_dir, jacket_file, copy_4a = _setup_4a_4c_run(
+        tmp_path,
+        {
+            "a.py": (
+                "x = 0\n"
+                "# Vacated note.\n"
+                "x = 1\n"
+                "# Kept first.\n"
+                "\n"
+                "# Movable second.\n"
+                "def target():\n"
+                "    return x\n"
+            ),
+            "b.py": "z = 9\n",
+        },
+        ("a.py",),
+        ("block-context", "function-context", "module-context"),
+    )
+    try:
+        for argv in (
+            (
+                "--address",
+                "a.py@b1",
+                "--instruction",
+                "move",
+                "--from",
+                "a.py@b1",
+                "--to",
+                "b.py@b0",
+                "--change",
+                "# Vacated note.",
+                "--raw-text",
+                "# Vacated note.",
+                "--reason",
+                "note describes z in b.py",
+                "--cite",
+                "b.py:1",
+            ),
+            (
+                "--address",
+                "a.py@b2",
+                "--instruction",
+                "move",
+                "--from",
+                "Movable second.",
+                "--to",
+                "a.py@a1",
+                "--change",
+                "# Movable second.",
+                "--raw-text",
+                '    """Movable second."""',
+                "--reason",
+                "second paragraph documents target",
+                "--cite",
+                "a.py:7",
+            ),
+        ):
+            code, out = run_command(
+                monkeypatch,
+                capsys,
+                mark_command,
+                "--edit-copy",
+                str(copy_4a),
+                *argv,
+                "--repo",
+                str(repo),
+                with_stderr=True,
+            )
+            assert code == report.OK, out
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            check_command,
+            "--edit-copy",
+            str(copy_4a),
+            "--binder",
+            str(received_binder_of(copy_4a)),
+            with_stderr=True,
+        )
+        assert code == report.OK, out
+
+        chief_4a = run_dir / "4a_chief.json"
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            collate_command,
+            "--jacket",
+            str(jacket_file),
+            "--stage",
+            "4a",
+            "--proof-out",
+            str(tmp_path / "4a_proof0.json"),
+            "--chief-out",
+            str(chief_4a),
+            with_stderr=True,
+        )
+        assert code == report.OK, out
+        assert chief_4a.is_file()
+        assert close_stage(jacket_file, "4a", chief_4a, repo) == []
+
+        root_4c, copies_4c = _open_4c_and_find_b1(
+            monkeypatch, capsys, jacket_file, repo, "a.py"
+        )
+        jacket, _ = load_jacket(jacket_file)
+        assert jacket is not None
+        binder_4c, binder_why = load_binder(
+            resolved_path(jacket.stages["4c"].binder, jacket_file)
+        )
+        assert binder_4c is not None, binder_why
+        assert sorted(p.path for p in binder_4c.pages) == ["a.py", "b.py"]
+
+        bc_copy = copies_4c["block-context"]
+        for argv in (
+            (
+                "--address",
+                "a.py@b1",
+                "--instruction",
+                "add",
+                "--missing",
+                "note on x reassignment",
+                "--anchor",
+                "`x = 1`",
+                "--change",
+                "# Replacement note on x.",
+                "--reason",
+                "state x reassignment at b1",
+                "--cite",
+                "a.py:2",
+            ),
+            (
+                "--address",
+                "a.py@b2",
+                "--instruction",
+                "correct",
+                "--false",
+                "Kept first.",
+                "--true",
+                "Kept first updated.",
+                "--reason",
+                "update remaining gap paragraph",
+                "--cite",
+                "a.py:4",
+            ),
+            (
+                "--address",
+                "a.py@a1",
+                "--instruction",
+                "patch",
+                "--from",
+                "Movable second.",
+                "--to",
+                "Return x from target.",
+                "--reason",
+                "describe target return value",
+                "--cite",
+                "a.py:6",
+            ),
+            (
+                "--address",
+                "b.py@b0",
+                "--instruction",
+                "clean",
+                "--cite",
+                "b.py:3",
+            ),
+        ):
+            code, out = run_command(
+                monkeypatch,
+                capsys,
+                mark_command,
+                "--edit-copy",
+                str(bc_copy),
+                *argv,
+                "--repo",
+                str(root_4c),
+                with_stderr=True,
+            )
+            assert code == report.OK, out
+
+        for peer in ("function-context", "module-context"):
+            peer_copy = copies_4c[peer]
+            for addr, cite in (
+                ("a.py@b2", "a.py:4"),
+                ("a.py@a1", "a.py:6"),
+                ("b.py@b0", "b.py:3"),
+            ):
+                code, out = run_command(
+                    monkeypatch,
+                    capsys,
+                    mark_command,
+                    "--edit-copy",
+                    str(peer_copy),
+                    "--address",
+                    addr,
+                    "--instruction",
+                    "clean",
+                    "--cite",
+                    cite,
+                    "--repo",
+                    str(root_4c),
+                    with_stderr=True,
+                )
+                assert code == report.OK, (peer, addr, out)
+
+        pages_dir = _finish_4c_and_verify_only_refusal(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            repo=repo,
+            run_dir=run_dir,
+            jacket_file=jacket_file,
+            root_4c=root_4c,
+            copies_4c=copies_4c,
+            peer_roles=("function-context", "module-context"),
+            composed_addrs=("a.py@b1", "a.py@b2", "a.py@a1"),
+            chief_order=("a.py@a1", "a.py@b1", "a.py@b2"),
+            pages_to_prove=("a.py", "b.py"),
+            main_file="a.py",
+            cite="a.py:4",
+        )
+        drafted_a = (pages_dir / "a.py").read_text(encoding="utf-8")
+        assert "# Replacement note on x." in drafted_a
+        assert "# Kept first updated." in drafted_a
+        assert '"""Return x from target."""' in drafted_a
+        drafted_b = (pages_dir / "b.py").read_text(encoding="utf-8")
+        assert "# Vacated note." in drafted_b
+
+        code, out = run_command(
+            monkeypatch,
+            capsys,
+            lost_command,
+            "--repo",
+            str(repo),
+            "--jacket",
+            str(jacket_file),
+            str(pages_dir),
+            with_stderr=True,
+        )
+        assert code == report.OK, out
+        assert "Vacated note." not in out, out
+        assert "Kept first." in out, out
+        assert "Movable second." in out, out
+    finally:
+        cleanup_worktrees(jacket_file, repo)

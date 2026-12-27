@@ -563,6 +563,7 @@ class TestTheWholeSmokeRuns(unittest.TestCase):
         "set_proof",
         "multi_concern",
         "freeform",
+        "cross_stage",
     )
 
     def test_every_section_runs_and_the_run_exits_0(self):
@@ -720,6 +721,7 @@ class TestWriteTextsWritesWhatTheScriptReads(unittest.TestCase):
             *smoke_fixture.write_set_proof_plant(repo_dir, run_out).values(),
             *smoke_fixture.write_multi_concern_plant(repo_dir).values(),
             *smoke_fixture.write_freeform_plant(repo_dir, run_out).values(),
+            *smoke_fixture.write_cross_stage_plant(repo_dir, run_out).values(),
         ]
         self.assertTrue(written)
         for path in written:
