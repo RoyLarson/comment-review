@@ -1,8 +1,8 @@
 # Repair 0.2.4 backend defects from code-review max
 
 ```
-Status:   open
-Progress: 16 of 21 tasks closed
+Status:   closed
+Progress: 21 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-26 (code-review max (2026-12-26))
@@ -51,8 +51,13 @@ shipped docstrings.
       freeform move survival in lost_sentences to moved origin prose
 - [x] T16 | Missing checkout roots refused across turn, human, check, diff_mark | 961d117e | Refuse
       missing checkout roots across turn answer commands
-- [ ] T17 | Read git stdout as raw UTF-8 bytes without universal newlines
-- [ ] T18 | Guard PureWindowsPath drive paths in path escape helpers
-- [ ] T19 | Refuse boolean compose caps in topology parsing
-- [ ] T20 | Remove shipped mark citation from desk docstrings
-- [ ] T21 | Update ChiefCopy prose in desk docstrings
+- [x] T17 | machine.repo.git decodes raw bytes strictly with text=False | 04c0d937 | Read
+      git stdout as raw UTF-8 bytes without universal newlines
+- [x] T18 | can_escape and jacket._stored enforce PureWindowsPath checks | 04c0d937 | Guard
+      PureWindowsPath drive paths in path escape helpers
+- [x] T19 | topology.compose refuses bool values with ValueError | 04c0d937 | Refuse
+      boolean compose caps in topology parsing
+- [x] T20 | Removed decision-log citation from MoveMark refusal message | 04c0d937 | Remove
+      shipped mark citation from desk docstrings
+- [x] T21 | Updated ChiefCopy and transcribe_chief docstrings in desk | 04c0d937 | Update
+      ChiefCopy prose in desk docstrings
