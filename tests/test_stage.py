@@ -1375,3 +1375,361 @@ def test_refresh_stage_proof_ignores_sibling_jacket_with_mismatched_root(
     )
     assert refresh_stage_proof(proof_out, matching_proof) == []
     assert (run_dir / "proof_4a").is_dir()
+
+
+@pytest.mark.parametrize(
+    "present",
+    [
+        ("manuscript",),
+        ("manuscript-deleted.json",),
+        ("original_binder.json",),
+        ("manuscript", "manuscript-deleted.json"),
+    ],
+    ids=["manuscript-only", "deleted-only", "binder-only", "no-original-binder"],
+)
+def test_refresh_stage_proof_noop_without_markers_and_refuses_partial(
+    tmp_path: Path, present: tuple[str, ...]
+) -> None:
+    import shutil
+
+    from comment_review.desk.proof.master_proof import MasterProof
+    from comment_review.flows.jacket import MANUSCRIPT_DELETED
+    from comment_review.flows.stage import refresh_stage_proof
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose([("4a", [("block-context", 1)])], initial.binder)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines, reasons = open_stage(jacket_file, "4a", repo)
+    assert reasons == [] and lines
+
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    for name in (MANUSCRIPT, MANUSCRIPT_DELETED, ORIGINAL_BINDER):
+        shutil.move(str(run_dir / name), str(backup / name))
+
+    proof_out = run_dir / "proof0.json"
+    proof = MasterProof(
+        stage="4a",
+        read_from={"root": str(repo.resolve())},
+        edit_copies=(),
+        page_readings={},
+    )
+    assert refresh_stage_proof(proof_out, proof) == []
+    assert not (run_dir / "proof_4a").exists()
+
+    for name in present:
+        shutil.move(str(backup / name), str(run_dir / name))
+
+    problems = refresh_stage_proof(proof_out, proof)
+    assert problems
+    expected_missing = {MANUSCRIPT, MANUSCRIPT_DELETED, ORIGINAL_BINDER} - set(present)
+    for name in expected_missing:
+        assert any(name in line for line in problems), (expected_missing, problems)
+
+
+def test_original_repo_for_close_and_callers_use_explicit_jacket_file(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from comment_review.desk.proof.master_proof import MasterProof
+    from comment_review.flows.stage import (
+        _original_repo_for_close,
+        cleanup_worktrees,
+        refresh_stage_proof,
+    )
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+    assert (run_dir / "root4c").is_dir()
+
+    custom_jacket = run_dir / "custom_jacket.json"
+    jacket_file.rename(custom_jacket)
+    orig_path = run_dir / ORIGINAL_BINDER
+    saved_orig = orig_path.read_bytes()
+    orig_wire = json.loads(saved_orig.decode("utf-8"))
+    orig_wire["read_from"] = {
+        **orig_wire.get("read_from", {}),
+        "root": str(tmp_path / "wrong_root"),
+    }
+    orig_path.write_text(json.dumps(orig_wire), encoding="utf-8")
+
+    assert (
+        _original_repo_for_close(run_dir, None, jacket_file=custom_jacket)
+        == repo.resolve()
+    )
+
+    proof_4c = MasterProof(
+        stage="4c",
+        read_from={"root": str((run_dir / "root4c").resolve())},
+        edit_copies=(),
+        page_readings={},
+    )
+    assert (
+        refresh_stage_proof(
+            run_dir / "proof4c.json", proof_4c, jacket_path=custom_jacket
+        )
+        == []
+    )
+    assert (run_dir / "proof_4c").is_dir()
+
+    removed, problems = cleanup_worktrees(custom_jacket)
+    assert problems == []
+    assert any("root4c" in line for line in removed)
+    assert not (run_dir / "root4c").exists()
+
+
+def test_validate_and_account_freeform_refuses_missing_entry_root(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from comment_review.desk.topology import read
+    from comment_review.flows.stage import _validate_and_account_freeform
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    topology = compose([("4a", [("block-context", 1)])], initial.binder)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    lines, reasons = open_stage(jacket_file, "4a", repo)
+    assert reasons == [] and lines
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    rows, _ = read(jacket.topology)
+    missing_entry = replace(jacket.stages["4a"], root="missing_root")
+    with pytest.raises(_Refused, match="stage root .* does not exist"):
+        _validate_and_account_freeform(
+            jacket_file=jacket_file,
+            run_dir=run_dir,
+            stage=rows[0],
+            entry=missing_entry,
+            prev_snapshot={},
+            freeform_decided=None,
+        )
+
+
+def test_discard_refuses_before_touching_shared_dirs_or_freeform_drafts(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from comment_review.flows import stage as stage_mod
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+
+    sentinels = [
+        run_dir / "proof" / "keep.txt",
+        run_dir / "accepted" / "keep.txt",
+        run_dir / "scratch" / "keep.txt",
+        run_dir / "freeform" / "draft" / "keep.js",
+    ]
+    for path in sentinels:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("keep", encoding="utf-8")
+
+    jacket_before = jacket_file.read_bytes()
+
+    def leave_worktree(_repo: Path, _target: Path) -> None:
+        return None
+
+    monkeypatch.setattr(stage_mod, "git_worktree_remove", leave_worktree)
+    _lines, problems = reopen_stage(jacket_file, "4c", repo)
+    assert problems and any("root4c" in line for line in problems), problems
+    for path in sentinels:
+        assert path.read_text(encoding="utf-8") == "keep", path
+    assert jacket_file.read_bytes() == jacket_before
+
+
+@pytest.mark.parametrize("had_prior", [True, False])
+def test_open_and_close_restore_original_binder_on_failure_after_persist(
+    tmp_path: Path, monkeypatch, capsys, had_prior: bool
+) -> None:
+    from comment_review import exceptions
+    from comment_review.flows import stage as stage_mod
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE, "b.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "b.py")
+    )
+    orig_path = run_dir / ORIGINAL_BINDER
+    saved_orig = orig_path.read_bytes()
+    prior_bytes = saved_orig if had_prior else None
+    if not had_prior:
+        orig_path.unlink()
+
+    def mutate_original(_repo, target_run_dir: Path, _known, _newly_seen) -> None:
+        (target_run_dir / ORIGINAL_BINDER).write_bytes(b'{"mutated": true}')
+
+    def fail_seed(*args, **kwargs):
+        raise _Refused(["seed failed"])
+
+    real_persist = stage_mod._persist_unseen
+    real_seed = stage_mod._gather_and_seed
+    monkeypatch.setattr(stage_mod, "_persist_unseen", mutate_original)
+    monkeypatch.setattr(stage_mod, "_gather_and_seed", fail_seed)
+    _lines, problems = open_stage(jacket_file, "4c", repo)
+    assert problems == ["seed failed"]
+    if had_prior:
+        assert orig_path.read_bytes() == prior_bytes
+    else:
+        assert not orig_path.exists()
+
+    monkeypatch.setattr(stage_mod, "_gather_and_seed", real_seed)
+    monkeypatch.setattr(stage_mod, "_persist_unseen", real_persist)
+    if not had_prior:
+        orig_path.write_bytes(saved_orig)
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    for stored in jacket.stages["4c"].dispatched:
+        copy_path = resolved_path(stored, jacket_file)
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        marks = {
+            mark["address"]: a_clean(mark["address"])
+            for sheet in copy["sheets"]
+            for mark in sheet["marks"]
+        }
+        _overlaid(copy, marks)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+    proof_4c = tmp_path / "proof4c.json"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(proof_4c),
+        with_stderr=True,
+    )
+    assert code == report.OK, printed
+    loaded_4c, why = load_proof(proof_4c)
+    assert loaded_4c is not None, why
+    chief_4c = tmp_path / "chief4c.json"
+    stage_root = resolved_path(jacket.stages["4c"].root, jacket_file)
+    save_json(chief_4c, synthesize_chief_copy(loaded_4c, stage_root).serialize())
+
+    real_publish = stage_mod._publish_replayed_bundle
+
+    def publish_and_mutate(*args, **kwargs):
+        res = real_publish(*args, **kwargs)
+        (run_dir / ORIGINAL_BINDER).write_bytes(b'{"mutated": true}')
+        return res
+
+    def fail_save(*args, **kwargs):
+        raise exceptions.Refused("save failed")
+
+    monkeypatch.setattr(stage_mod, "_publish_replayed_bundle", publish_and_mutate)
+    monkeypatch.setattr(stage_mod, "save_jacket", fail_save)
+    if not had_prior:
+        orig_path.unlink()
+    else:
+        orig_path.write_bytes(prior_bytes or b"")
+    close_problems = close_stage(jacket_file, "4c", chief_4c, repo)
+    assert close_problems and any("save failed" in p for p in close_problems)
+    if had_prior:
+        assert orig_path.read_bytes() == prior_bytes
+    else:
+        assert not orig_path.exists()
+
+
+def test_gather_and_seed_keeps_file_under_directory_scope_out_of_arrivals(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from comment_review.desk.topology import read
+    from comment_review.flows import stage as stage_mod
+
+    repo = tmp_path / "repo"
+    (repo / "src" / "z").mkdir(parents=True)
+    (repo / "other").mkdir(parents=True)
+    (repo / "src" / "z" / "a.py").write_text(
+        f"v0 = 0\n{BASE}v1 = 1\n", encoding="utf-8"
+    )
+    (repo / "other" / "b.py").write_text(f"v0 = 0\n{BASE}v1 = 1\n", encoding="utf-8")
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "src"])
+    assert not initial.unreadable, initial.unreadable
+    topology = compose([("4c", [("block-context", 1)])], initial.binder)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("src",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    rows, _ = read(jacket.topology)
+
+    seen_targets: list[Path] = []
+    seen_arrivals: list[frozenset[str]] = []
+    real_gather = stage_mod.gather
+    real_write_dealt = stage_mod.write_dealt
+
+    def spy_gather(root, targets, **kwargs):
+        seen_targets.extend(targets)
+        return real_gather(root, targets, **kwargs)
+
+    def spy_write_dealt(*args, arrivals=frozenset(), **kwargs):
+        seen_arrivals.append(arrivals)
+        return real_write_dealt(*args, arrivals=arrivals, **kwargs)
+
+    monkeypatch.setattr(stage_mod, "gather", spy_gather)
+    monkeypatch.setattr(stage_mod, "write_dealt", spy_write_dealt)
+    lines = stage_mod._gather_and_seed(
+        jacket_file,
+        jacket,
+        rows[0],
+        repo,
+        repo,
+        ["src/z/a.py", "other/b.py"],
+        wrap_width=88,
+    )
+    assert lines
+    assert seen_arrivals == [frozenset({"other/b.py"})]
+    assert seen_targets == [repo / "src", repo / "other/b.py"]

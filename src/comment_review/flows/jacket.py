@@ -484,6 +484,7 @@ def _ancestor_documented(
         chain.insert(0, earlier)
         reads = earlier.reads
     cues_by_path: dict[str, set[str]] = {}
+    problems_found: list[str] = []
     for prev in chain:
         entry = jacket.stages.get(prev.name)
         if entry is None or entry.closed is None:
@@ -491,12 +492,25 @@ def _ancestor_documented(
         path = resolved_path(entry.closed.chief, jacket_file)
         try:
             raw = path.read_bytes()
-        except OSError:
+        except OSError as err:
+            problems_found.append(
+                f"stage {prev.name!r}'s closed chief copy {path}: {err}"
+            )
             continue
         if sha256_hex(raw) != entry.closed.sha256:
+            problems_found.append(
+                f"stage {prev.name!r}'s closed chief copy {path}"
+                " changed since it closed"
+            )
             continue
         chief, problems = decode_chief_copy(path, raw)
         if chief is None or problems:
+            detail = (
+                "; ".join(problems) if problems else "could not be decoded as ChiefCopy"
+            )
+            problems_found.append(
+                f"stage {prev.name!r}'s closed chief copy {path}: {detail}"
+            )
             continue
         for sheet in chief.sheets:
             for place in sheet.places:
@@ -505,6 +519,8 @@ def _ancestor_documented(
                 cue = cue_of(place.address).cue
                 if Series.of(cue) is Series.DECLARED or cue == f"{COVERS}0":
                     cues_by_path.setdefault(sheet.path, set()).add(cue)
+    if problems_found:
+        raise exceptions.Refused("; ".join(problems_found))
     return {path: tuple(sorted(cues)) for path, cues in sorted(cues_by_path.items())}
 
 

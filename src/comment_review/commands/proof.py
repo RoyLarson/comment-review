@@ -21,6 +21,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from comment_review import exceptions
 from comment_review.commands import report
 from comment_review.flows import revise, set_proof, transcribe
 from comment_review.flows.jacket import discover_run_roots
@@ -115,20 +116,34 @@ def main() -> int:
     copy_path = Path(args.copy)
     stage_name = copy.stage
     explicit_repo = Path(args.repo) if args.repo else None
-    discovered_stage_root, manuscript_root, ancestor_documented = discover_run_roots(
-        copy_path,
-        repo=explicit_repo,
-        stage_name=stage_name,
-    )
-    repo = (
-        explicit_repo.resolve()
-        if explicit_repo is not None
-        else (discovered_stage_root or Path(".").resolve())
-    )
-    out, why = revise.validate_revise_out(Path(args.out), repo)
-    if out is None:
-        print(f"REFUSED: --out {why}", file=sys.stderr)
-        return 2
+    try:
+        discovered_stage_root, manuscript_root, ancestor_documented = (
+            discover_run_roots(
+                copy_path,
+                repo=explicit_repo,
+                stage_name=stage_name,
+            )
+        )
+    except exceptions.Refused as refused:
+        print(f"REFUSED: {refused}")
+        return 1
+    if explicit_repo is not None:
+        repo = explicit_repo.resolve()
+    elif discovered_stage_root is not None:
+        repo = discovered_stage_root
+    elif manuscript_root is not None:
+        print(f"REFUSED: stage {stage_name!r} root no longer exists")
+        return 1
+    else:
+        repo = Path(".").resolve()
+    protected_roots = [repo]
+    if manuscript_root is not None:
+        protected_roots.append(manuscript_root.resolve())
+    for protected in protected_roots:
+        out, why = revise.validate_revise_out(Path(args.out), protected)
+        if out is None:
+            print(f"REFUSED: --out {why}", file=sys.stderr)
+            return 2
     try:
         transcription = transcribe.transcribe_copy(
             copy, repo, manuscript_root=manuscript_root

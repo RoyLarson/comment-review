@@ -763,3 +763,113 @@ class TestTheGateSeesIt:
         from comment_review.__main__ import COMMANDS
 
         assert "turn" in COMMANDS
+
+
+def test_turn_with_explicit_repo_from_other_cwd_refreshes_stage_proof(
+    tmp_path, monkeypatch, capsys
+):
+    import shutil
+    from pathlib import Path
+
+    from helpers import _overlaid, a_correct_setting, a_real_binder_over, git_in
+
+    from comment_review.commands import collate as collate_command
+    from comment_review.flows.gather import gather
+    from comment_review.flows.jacket import JACKET_FILE, load_jacket, put_topology
+    from comment_review.flows.stage import open_stage
+    from comment_review.flows.topology import compose
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"m.py@b1": BASE})
+    git_in(repo, "init", "-q")
+    git_in(repo, "config", "core.autocrlf", "false")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    initial = gather(repo.resolve(), [repo / "m.py"])
+    topology = compose(
+        [("4c", [("block-context", 1), ("function-context", 1)])], initial.binder
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    assert put_topology(run_dir, topology, "HEAD", ("m.py",), repo) == []
+    jacket_file = run_dir / JACKET_FILE
+    monkeypatch.chdir(repo)
+    lines, reasons = open_stage(jacket_file, "4c", Path("."))
+    assert reasons == [] and lines
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    by_role = {
+        "block-context": {
+            "m.py@b1": a_correct_setting("m.py@b1", "two", "# one\n# UNO\n# three")
+        },
+        "function-context": {"m.py@b1": a_correct_setting("m.py@b1", "two", DOS)},
+    }
+    for stored in jacket.stages["4c"].dispatched:
+        copy_path = run_dir / stored
+        copy = json.loads(copy_path.read_text(encoding="utf-8"))
+        _overlaid(copy, by_role[copy["role"]])
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+
+    proof0 = run_dir / "proof0.json"
+    batch1 = run_dir / "batch1.json"
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        collate_command,
+        "--jacket",
+        str(jacket_file),
+        "--stage",
+        "4c",
+        "--proof-out",
+        str(proof0),
+        "--batch-out",
+        str(batch1),
+        with_stderr=True,
+    )
+    assert code == report.ESCALATIONS, out
+    proof_wire = json.loads(proof0.read_text(encoding="utf-8"))
+    assert proof_wire["read_from"]["root"] == "."
+
+    shutil.rmtree(run_dir / "proof_4c")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    spec_b = answer(
+        run_dir,
+        1,
+        "block-context",
+        "m.py@b1",
+        instruction="correct",
+        reason="met",
+        sources=CITED,
+        change=DOS,
+    )
+    spec_f = answer(
+        run_dir,
+        1,
+        "function-context",
+        "m.py@b1",
+        instruction="hold",
+        reason="stands",
+    )
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        turn_command,
+        "--proof",
+        str(proof0),
+        "--proof-out",
+        str(run_dir / "proof1.json"),
+        "--answers",
+        spec_b,
+        "--answers",
+        spec_f,
+        "--repo",
+        str(repo),
+        with_stderr=True,
+    )
+    assert code == report.OK, out
+    drafted = (run_dir / "proof_4c" / "pages" / "m.py").read_text(encoding="utf-8")
+    assert DOS.rstrip("\n") in drafted

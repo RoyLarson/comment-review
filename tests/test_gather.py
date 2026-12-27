@@ -146,3 +146,50 @@ def test_name_corpus_returns_relative_separated_gaps_without_symbol_set(tmp_path
     assert unread == ["bad.py (SyntaxError)"]
     assert unharvested == ["lib.rs (no name harvester for rust)"]
     assert not hasattr(flow, "names_in")
+
+
+def test_admitted_files_in_scope_skips_paths_resolving_outside_repo(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    ok = repo / "pkg" / "ok.py"
+    ok.write_text("x = 1\n", encoding="utf-8")
+    escape = repo / "pkg" / "escape.py"
+    escape.write_text("y = 2\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside_target = outside / "secret.py"
+    outside_target.write_text("secret = 3\n", encoding="utf-8")
+
+    real_resolve = Path.resolve
+
+    def fake_resolve(self: Path, strict: bool = False) -> Path:
+        if self == escape:
+            return real_resolve(outside_target, strict=strict)
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", fake_resolve)
+    admitted = flow.admitted_files_in_scope(repo, ("pkg",))
+    assert list(admitted) == ["pkg/ok.py"]
+
+
+def test_admitted_files_in_scope_skips_escaping_symlink(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    ok = repo / "pkg" / "ok.py"
+    ok.write_text("x = 1\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside_target = outside / "secret.py"
+    outside_target.write_text("secret = 3\n", encoding="utf-8")
+    link = repo / "pkg" / "link.py"
+    try:
+        link.symlink_to(outside_target)
+    except OSError as err:
+        pytest.skip(f"symlinks unavailable: {err}")
+
+    admitted = flow.admitted_files_in_scope(repo, ("pkg",))
+    assert list(admitted) == ["pkg/ok.py"]

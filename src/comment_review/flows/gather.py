@@ -122,7 +122,8 @@ def admitted_files_in_scope(
 
     Admits files under `scope` with an installed reader, freeform source files,
     and explicitly named files. Unrecorded files found only by walking a
-    directory and paths resolving inside `exclude` are skipped.
+    directory, paths resolving outside `repo`, and paths resolving inside
+    `exclude` are skipped.
     """
     repo_resolved = repo.resolve()
     exclude_resolved = exclude.resolve() if exclude is not None else None
@@ -132,6 +133,8 @@ def admitted_files_in_scope(
     admitted: dict[str, Path] = {}
     for path in sorted({f for found in by_target.values() for f in found}):
         resolved = path.resolve()
+        if not resolved.is_relative_to(repo_resolved):
+            continue
         if exclude_resolved is not None and resolved.is_relative_to(exclude_resolved):
             continue
         if _classify_walked(path, resolved, named) != "no_record":

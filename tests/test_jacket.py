@@ -457,3 +457,61 @@ def test_a_scope_path_that_matches_nothing_is_refused(tmp_path):
     copied, problems = snapshot_manuscript(repo, ("nope",), tmp_path / "run", "HEAD")
     assert copied == [] and any("nope" in p for p in problems)
     assert not (tmp_path / "run" / MANUSCRIPT).exists()
+
+
+@pytest.mark.parametrize("fault", ["missing", "tampered", "corrupt"])
+def test_discover_run_roots_refuses_corrupt_or_missing_ancestor_chief_copy(
+    tmp_path: Path, fault: str
+) -> None:
+    import hashlib
+
+    from comment_review import exceptions
+    from comment_review.flows.jacket import discover_run_roots
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    chief_path = run_dir / "4a_chief.json"
+    raw = b"{not valid json" if fault == "corrupt" else b"{}"
+    sha = hashlib.sha256(raw).hexdigest()
+    if fault == "tampered":
+        chief_path.write_bytes(b'{"tampered": true}')
+    elif fault == "corrupt":
+        chief_path.write_bytes(raw)
+    # fault == "missing" leaves chief_path absent.
+
+    root4c = run_dir / "root4c"
+    root4c.mkdir()
+    topology = (
+        '[[stage]]\nname = "4a"\nkind = "editorial"\nreads = "original"\n'
+        '  [[stage.dispatch]]\n  role = "block-context"\n'
+        '[[stage]]\nname = "4c"\nkind = "editorial"\nreads = "revise:4a"\n'
+        '  [[stage.dispatch]]\n  role = "block-context"\n'
+    )
+    jacket = Jacket(
+        ref="0" * 40,
+        scope=("m.py",),
+        topology=topology,
+        stages={
+            "4a": StageEntry(
+                root="../repo",
+                binder="binder4a.json",
+                dispatched=("copies/4a_block-context_1.json",),
+                closed=Closed(chief="4a_chief.json", sha256=sha),
+            ),
+            "4c": StageEntry(
+                root="root4c",
+                binder="binder4c.json",
+                dispatched=("copies/4c_block-context_1.json",),
+            ),
+        },
+    )
+    jacket_file = run_dir / JACKET_FILE
+    save_jacket(jacket_file, jacket)
+    copy_4c = run_dir / "copies" / "4c_block-context_1.json"
+    copy_4c.parent.mkdir(parents=True)
+    copy_4c.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(exceptions.Refused, match="4a_chief.json"):
+        discover_run_roots(copy_4c, stage_name="4c")

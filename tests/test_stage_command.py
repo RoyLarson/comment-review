@@ -2117,3 +2117,168 @@ def test_stage_open_records_wrap_width_inherits_and_refuses_mismatch(
         )
     )
     assert copy_4c["wrap_width"] == 72
+
+
+@pytest.mark.parametrize("fault", ["missing", "tampered", "corrupt"])
+def test_proof_copy_and_check_refuse_corrupted_ancestor_chief_copy(
+    tmp_path, monkeypatch, capsys, fault: str
+):
+    import hashlib
+
+    _a_run(tmp_path)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4a")
+    assert code == 0, printed
+    chief_4a = _folded(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4a", chief_4a)
+    assert code == 0, printed
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    (copy_4c,) = _copies(tmp_path, "4c")
+
+    jacket_file = _jacket(tmp_path)
+    jacket, _ = load_jacket(jacket_file)
+    assert jacket is not None
+    closed = jacket.stages["4a"].closed
+    assert closed is not None
+    stored_chief = resolved_path(closed.chief, jacket_file)
+    if fault == "missing":
+        stored_chief.unlink()
+    elif fault == "tampered":
+        stored_chief.write_bytes(stored_chief.read_bytes() + b" ")
+    else:
+        bad_bytes = b"{not valid json"
+        stored_chief.write_bytes(bad_bytes)
+        from dataclasses import replace
+
+        new_closed = replace(closed, sha256=hashlib.sha256(bad_bytes).hexdigest())
+        new_entry = replace(jacket.stages["4a"], closed=new_closed)
+        save_jacket(
+            jacket_file, replace(jacket, stages={**jacket.stages, "4a": new_entry})
+        )
+
+    out_dir = tmp_path / "proof_out"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy_4c),
+        "--out",
+        str(out_dir),
+        with_stderr=True,
+    )
+    assert code == 1, printed
+    assert stored_chief.name in printed
+    assert not out_dir.exists()
+
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        check_command,
+        "--edit-copy",
+        str(copy_4c),
+        "--binder",
+        str(received_binder_of(copy_4c)),
+        with_stderr=True,
+    )
+    assert code == report.UNREADABLE, printed
+    assert stored_chief.name in printed
+
+
+def test_proof_copy_refuses_when_stage_root_was_removed_after_close(
+    tmp_path, monkeypatch, capsys
+):
+    _a_run(tmp_path)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4a")
+    assert code == 0, printed
+    chief_4a = _folded(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4a", chief_4a)
+    assert code == 0, printed
+
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    _filled(
+        tmp_path,
+        "4c",
+        {"block-context": {"m.py@b1": a_clean("m.py@b1")}},
+    )
+    (copy_4c,) = _copies(tmp_path, "4c")
+    code, printed = _collate(tmp_path, monkeypatch, capsys, "4c")
+    assert code == report.OK, printed
+    loaded_4c, why = load_proof(tmp_path / "proof0.json")
+    assert loaded_4c is not None, why
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None
+    root_4c = resolved_path(jacket.stages["4c"].root, _jacket(tmp_path))
+    chief_4c = tmp_path / "chief_4c.json"
+    save_json(chief_4c, synthesize_chief_copy(loaded_4c, root_4c).serialize())
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4c", chief_4c)
+    assert code == 0, printed
+    assert not root_4c.exists()
+
+    out_dir = tmp_path / "proof_after_close"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy_4c),
+        "--out",
+        str(out_dir),
+        with_stderr=True,
+    )
+    assert code == 1, printed
+    assert "4c" in printed and "root no longer exists" in printed
+    assert not out_dir.exists()
+
+
+def test_proof_copy_refuses_out_inside_manuscript_root(tmp_path, monkeypatch, capsys):
+    _a_run(tmp_path)
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4a")
+    assert code == 0, printed
+    chief_4a = _folded(tmp_path, monkeypatch, capsys, CORRECTED)
+    code, printed = _close(tmp_path, monkeypatch, capsys, "4a", chief_4a)
+    assert code == 0, printed
+
+    code, printed = _open(tmp_path, monkeypatch, capsys, "4c")
+    assert code == 0, printed
+    _filled(
+        tmp_path,
+        "4c",
+        {"block-context": {"m.py@b1": a_clean("m.py@b1")}},
+    )
+    (copy_4c,) = _copies(tmp_path, "4c")
+    repo = tmp_path / "repo"
+    inside_out = repo / "proof_inside"
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy_4c),
+        "--out",
+        str(inside_out),
+        with_stderr=True,
+    )
+    assert code == 2, printed
+    assert "REFUSED: --out" in printed
+    assert not inside_out.exists()
+
+    jacket, _ = load_jacket(_jacket(tmp_path))
+    assert jacket is not None
+    root_4c = resolved_path(jacket.stages["4c"].root, _jacket(tmp_path))
+    code, printed = run_command(
+        monkeypatch,
+        capsys,
+        proof_command,
+        "--copy",
+        str(copy_4c),
+        "--repo",
+        str(root_4c),
+        "--out",
+        str(inside_out),
+        with_stderr=True,
+    )
+    assert code == 2, printed
+    assert "REFUSED: --out" in printed
+    assert not inside_out.exists()

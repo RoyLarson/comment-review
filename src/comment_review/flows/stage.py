@@ -292,17 +292,18 @@ def _open(
         )
         with _setting(views_dir):
             set_proof.publish_views(views_dir, repo, result.views)
-        with _setting(root):
-            _persist_unseen(repo, run_dir, result.known, result.newly_seen)
-        return _gather_and_seed(
-            jacket_file,
-            jacket,
-            stage,
-            repo,
-            root.resolve(),
-            sorted(result.written),
-            wrap_width=effective_width,
-        )
+        with _guard_original_binder(run_dir):
+            with _setting(root):
+                _persist_unseen(repo, run_dir, result.known, result.newly_seen)
+            return _gather_and_seed(
+                jacket_file,
+                jacket,
+                stage,
+                repo,
+                root.resolve(),
+                sorted(result.written),
+                wrap_width=effective_width,
+            )
     except BaseException:
         remove_tree(views_dir, ignore_errors=True)
         git_worktree_remove(repo, root)
@@ -661,6 +662,38 @@ def _overlay(source: Path, root: Path) -> None:
         shutil.copyfile(path, target)
 
 
+def _unscoped_written(
+    root: Path, written: list[str], scope: tuple[str, ...]
+) -> list[str]:
+    """Return paths in `written` not matched by or contained under `scope`."""
+    if not written:
+        return []
+    root_resolved = root.resolve()
+    scoped_entries = [
+        (scoped, scoped.is_dir())
+        for raw in scope
+        if not constants.can_escape(raw)
+        for scoped in ((root_resolved / raw).resolve(),)
+        if scoped.is_relative_to(root_resolved)
+    ]
+    unscoped: list[str] = []
+    for rel in written:
+        if constants.can_escape(rel):
+            unscoped.append(rel)
+            continue
+        target = (root_resolved / rel).resolve()
+        if not target.is_relative_to(root_resolved):
+            unscoped.append(rel)
+            continue
+        if any(
+            target == scoped or (is_dir and target.is_relative_to(scoped))
+            for scoped, is_dir in scoped_entries
+        ):
+            continue
+        unscoped.append(rel)
+    return unscoped
+
+
 def _gather_and_seed(
     jacket_file: Path,
     jacket: Jacket,
@@ -672,7 +705,7 @@ def _gather_and_seed(
     wrap_width: int,
 ) -> list[str]:
     """Gather `root`, propagate manuscript-root shas, seed copies, record stage."""
-    unscoped = [rel for rel in written if rel not in jacket.scope]
+    unscoped = _unscoped_written(root, written, jacket.scope)
     targets = [root / rel for rel in (*jacket.scope, *unscoped)]
     arrivals = frozenset(unscoped)
     got = gather(root, targets, stage=stage.name)
@@ -1026,18 +1059,22 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
             for matched in sorted(freeform_dir.glob(f"{k}_*")):
                 _remove_path(matched, left)
 
+    def _refuse_left() -> None:
+        if left:
+            raise _Refused(
+                [
+                    f"stage {name!r} is still open; cannot remove {', '.join(left)}"
+                    " -- remove each and reopen the stage"
+                ]
+            )
+
+    _refuse_left()
     _rollback_freeform_drafts(run_dir, prev_snapshot, known_freeform, left)
 
     for shared in (run_dir / "proof", run_dir / "accepted", run_dir / "scratch"):
         _remove_path(shared, left)
 
-    if left:
-        raise _Refused(
-            [
-                f"stage {name!r} is still open; cannot remove {', '.join(left)}"
-                " -- remove each and reopen the stage"
-            ]
-        )
+    _refuse_left()
     try:
         save_jacket(
             jacket_file,
@@ -1063,7 +1100,7 @@ def cleanup_worktrees(
         raise UnreadableInput(problems)
     run_dir = jacket_file.parent.resolve()
     try:
-        original_repo = _original_repo_for_close(run_dir, repo)
+        original_repo = _original_repo_for_close(run_dir, repo, jacket_file=jacket_file)
     except _Refused as refused:
         return [], refused.reasons
     if original_repo is None:
@@ -1112,17 +1149,22 @@ def _stage_view(
     )
 
 
-def _original_repo_for_close(run_dir: Path, repo: Path | None) -> Path | None:
+def _original_repo_for_close(
+    run_dir: Path,
+    repo: Path | None,
+    *,
+    jacket_file: Path | None = None,
+) -> Path | None:
     """Checkout root for replay, close, and cleanup."""
     if repo is not None:
         if not repo.is_dir():
             raise _Refused([f"checkout {repo} does not exist or is not a directory"])
         return repo.resolve()
-    jacket_file = run_dir / JACKET_FILE
-    if jacket_file.is_file():
-        jacket, problems = load_jacket(jacket_file)
+    candidate_jacket = jacket_file if jacket_file is not None else run_dir / JACKET_FILE
+    if candidate_jacket.is_file():
+        jacket, problems = load_jacket(candidate_jacket)
         if jacket is not None and not problems:
-            found = manuscript_root_from(jacket, jacket_file)
+            found = manuscript_root_from(jacket, candidate_jacket)
             if found is not None:
                 return found
     binder_path = run_dir / ORIGINAL_BINDER
@@ -1191,7 +1233,10 @@ def _publish_replayed_bundle(
             and not result.unproven
             and chain_result.newly_seen
         ):
-            _persist_unseen(repo, run_dir, chain_result.known, chain_result.newly_seen)
+            with _guard_original_binder(run_dir):
+                _persist_unseen(
+                    repo, run_dir, chain_result.known, chain_result.newly_seen
+                )
         return result
     finally:
         git_worktree_remove(repo, tree)
@@ -1209,6 +1254,27 @@ def _set_proof_problems(name: str, result: set_proof.SetProofResult) -> list[str
 
 def _read_optional_bytes(path: Path) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
+
+
+def _restore_optional_file(path: Path, prior: bytes | None) -> None:
+    """Restore `path` to `prior` bytes, or unlink it when `prior` is None."""
+    if prior is not None:
+        if _read_optional_bytes(path) != prior:
+            path.write_bytes(prior)
+    else:
+        path.unlink(missing_ok=True)
+
+
+@contextmanager
+def _guard_original_binder(run_dir: Path) -> Iterator[None]:
+    """Restore `original_binder.json` to its prior state if the body raises."""
+    path = run_dir / ORIGINAL_BINDER
+    prior = _read_optional_bytes(path)
+    try:
+        yield
+    except BaseException:
+        _restore_optional_file(path, prior)
+        raise
 
 
 def _collect_freeform_drafts(
@@ -1240,7 +1306,6 @@ def _validate_and_account_freeform(
     run_dir: Path,
     stage: Stage,
     entry: StageEntry,
-    original_repo: Path,
     prev_snapshot: Mapping[str, bytes],
     freeform_decided: Path | None,
 ) -> tuple[dict[str, bytes], str | None, str | None]:
@@ -1249,8 +1314,11 @@ def _validate_and_account_freeform(
     if stage_binder is None:
         raise UnreadableInput(binder_why)
     freeform_paths = set(stage_binder.freeform)
-    entry_root = resolved_path(entry.root, jacket_file)
-    input_root = entry_root if entry_root.is_dir() else original_repo
+    input_root = resolved_path(entry.root, jacket_file)
+    if not input_root.is_dir():
+        raise _Refused(
+            [f"stage {stage.name!r}: stage root {input_root} does not exist"]
+        )
     manuscript_dir = run_dir / MANUSCRIPT
 
     baseline_cache: dict[str, bytes | None] = {}
@@ -1472,7 +1540,7 @@ def _close(
             ]
         )
     run_dir = jacket_file.parent.resolve()
-    original_repo = _original_repo_for_close(run_dir, repo)
+    original_repo = _original_repo_for_close(run_dir, repo, jacket_file=jacket_file)
     if original_repo is None:
         raise _Refused([f"{jacket_file}: cannot locate checkout root to close {name}"])
     chain = _chain(rows, stage)
@@ -1492,40 +1560,41 @@ def _close(
         run_dir=run_dir,
         stage=stage,
         entry=entry,
-        original_repo=original_repo,
         prev_snapshot=prev_snapshot,
         freeform_decided=freeform_decided,
     )
     proof_stage_dir = run_dir / f"proof_{name}"
-    result = _publish_replayed_bundle(
-        proof_stage_dir,
-        jacket_file,
-        jacket,
-        original_repo,
-        [*prior_copies, (name, chief_copy)],
-        freeform_snapshot=prev_snapshot,
-        require_fresh=False,
-    )
-    failed = _set_proof_problems(name, result)
-    if failed:
-        raise _Refused(failed)
-    try:
-        snapshot_digests = _write_freeform_snapshot(run_dir, name, current_drafts)
-        closed = Closed(
-            stored_path(chief_path, jacket_file),
-            sha256_hex(raw),
-            freeform_decided=sealed_decided,
-            freeform_decided_sha256=sealed_decided_sha,
-            freeform_snapshot=snapshot_digests,
-        )
-        save_jacket(
+    with _guard_original_binder(run_dir):
+        result = _publish_replayed_bundle(
+            proof_stage_dir,
             jacket_file,
-            replace(
-                jacket, stages={**jacket.stages, name: replace(entry, closed=closed)}
-            ),
+            jacket,
+            original_repo,
+            [*prior_copies, (name, chief_copy)],
+            freeform_snapshot=prev_snapshot,
+            require_fresh=False,
         )
-    except BUILD_ERRORS as err:
-        raise _Refused([f"stage {name!r}: {err}"]) from err
+        failed = _set_proof_problems(name, result)
+        if failed:
+            raise _Refused(failed)
+        try:
+            snapshot_digests = _write_freeform_snapshot(run_dir, name, current_drafts)
+            closed = Closed(
+                stored_path(chief_path, jacket_file),
+                sha256_hex(raw),
+                freeform_decided=sealed_decided,
+                freeform_decided_sha256=sealed_decided_sha,
+                freeform_snapshot=snapshot_digests,
+            )
+            save_jacket(
+                jacket_file,
+                replace(
+                    jacket,
+                    stages={**jacket.stages, name: replace(entry, closed=closed)},
+                ),
+            )
+        except BUILD_ERRORS as err:
+            raise _Refused([f"stage {name!r}: {err}"]) from err
     if chain:
         git_worktree_remove(original_repo, run_dir / f"root{name}")
 
@@ -1535,12 +1604,13 @@ def refresh_stage_proof(
     proof: MasterProof,
     *,
     jacket_path: Path | None = None,
+    root: Path | None = None,
 ) -> list[str]:
     """Refresh pre-close `<run-dir>/proof_<stage>/` after a Stage 5 round.
 
     Discovers `<proof_out.parent>/jacket.json` when `jacket_path` is omitted.
-    Returns `[]` as a no-op when no matching jacket run is present or the stage
-    has already closed.
+    Returns `[]` as a no-op when no matching jacket run is present, the stage
+    has already closed, or none of the run markers exist on disk.
     """
     jacket_file = (
         jacket_path.resolve()
@@ -1556,25 +1626,43 @@ def refresh_stage_proof(
     entry = jacket.stages.get(stage_name)
     if entry is None or entry.closed is not None:
         return []
-    proof_root = repo_root_of(None, (proof.read_from,)) if jacket_path is None else None
-    if (
-        proof_root is not None
-        and str(proof_root).strip()
-        and proof_root.resolve() != resolved_path(entry.root, jacket_file)
-    ):
-        return []
+    if jacket_path is None:
+        if root is not None:
+            compare_root: Path | None = root.resolve()
+        else:
+            proof_root = repo_root_of(None, (proof.read_from,))
+            compare_root = (
+                proof_root.resolve()
+                if proof_root is not None and str(proof_root).strip()
+                else None
+            )
+        if compare_root is not None and compare_root != resolved_path(
+            entry.root, jacket_file
+        ):
+            return []
     run_dir = jacket_file.parent.resolve()
-    if (
-        not (run_dir / MANUSCRIPT).is_dir()
-        or not (run_dir / MANUSCRIPT_DELETED).is_file()
-    ):
+    manuscript_dir = run_dir / MANUSCRIPT
+    deleted_file = run_dir / MANUSCRIPT_DELETED
+    original_binder = run_dir / ORIGINAL_BINDER
+    markers = (
+        (manuscript_dir, manuscript_dir.is_dir()),
+        (deleted_file, deleted_file.is_file()),
+        (original_binder, original_binder.is_file()),
+    )
+    if not any(path.exists() or path.is_symlink() for path, _ok in markers):
         return []
+    missing = [path.name for path, ok in markers if not ok]
+    if missing:
+        return [
+            f"stage {stage_name!r}: run directory {run_dir} is missing"
+            f" {', '.join(missing)}"
+        ]
     try:
         rows, _ = read(jacket.topology)
         stage = next((row for row in rows if row.name == stage_name), None)
         if stage is None:
             return []
-        original_repo = _original_repo_for_close(run_dir, None)
+        original_repo = _original_repo_for_close(run_dir, None, jacket_file=jacket_file)
         if original_repo is None:
             return []
         chain = _chain(rows, stage)

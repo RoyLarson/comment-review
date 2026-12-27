@@ -59,6 +59,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from comment_review import exceptions
 from comment_review.commands.report import (
     ASKS_THE_HUMAN,
     BROKEN,
@@ -170,12 +171,15 @@ def _check_copy(
         return refused(why)
     raw_stage = binder.read_from.get("stage")
     stage_name = raw_stage if isinstance(raw_stage, str) else ""
-    discovered_stage_root, manuscript_root, _ = discover_run_roots(
-        Path(path),
-        binder_path=Path(binder_path),
-        repo=Path(repo) if repo else None,
-        stage_name=stage_name,
-    )
+    try:
+        discovered_stage_root, manuscript_root, _ = discover_run_roots(
+            Path(path),
+            binder_path=Path(binder_path),
+            repo=Path(repo) if repo else None,
+            stage_name=stage_name,
+        )
+    except exceptions.Refused as err:
+        return refused([str(err)])
     if repo:
         root = Path(repo)
     elif discovered_stage_root is not None:

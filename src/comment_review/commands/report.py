@@ -172,7 +172,7 @@ def persist_round(
         if err is not None:
             return err
     if proof_out:
-        err = refresh_proof(code, proof_out, proof, jacket_path=jacket_path)
+        err = refresh_proof(code, proof_out, proof, jacket_path=jacket_path, root=root)
         if err is not None:
             return err
     print_report(out)
@@ -267,6 +267,7 @@ def refresh_proof(
     proof,
     *,
     jacket_path: str | None = None,
+    root: Path | None = None,
 ) -> int | None:
     """Refresh pre-close `proof_<stage>/` on round exit codes 0, 3, or 4."""
     if not proof_out or code not in (OK, REREADS, ESCALATIONS):
@@ -276,6 +277,7 @@ def refresh_proof(
             Path(proof_out),
             proof,
             jacket_path=Path(jacket_path) if jacket_path else None,
+            root=root,
         )
     except UnreadableInput as unread:
         return refused(unread.reasons)
