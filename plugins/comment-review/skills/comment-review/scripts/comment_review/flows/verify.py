@@ -33,38 +33,38 @@ from typing import NamedTuple
 
 from comment_review.binder.addresses import handed
 from comment_review.binder.binder import Binder
+from comment_review.constants import can_escape
 from comment_review.desk import report as events
-from comment_review.desk.collator import Cache, Problem, verify_report
+from comment_review.desk.collator import CueLookup, Problem, verify_report
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import Touch
-from comment_review.desk.stages import Stage, deals, not_admitted
+from comment_review.desk.proof.mark import Touch, paragraph_problems, without_location
+from comment_review.desk.stages import Role, Stage, deals, not_admitted, not_dealt
 from comment_review.desk.work.fold import Fold
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.flows.human import (
-    HumanAnswer,
-    HumanQuery,
-    answered,
-    corrections_to_matter,
-    queries_in_copies,
+    EMPTY_LEDGER,
+    AnsweredAsk,
+    EditCopiesSource,
+    HumanLedger,
+    MatterApprovalPrompt,
+    resolve_round_prompts,
 )
 from comment_review.flows.mark_errors import mark_errors
 from comment_review.flows.on_the_page import (
     PageCache,
+    cue_lookup,
     held_at,
-    no_page,
     page_named,
     printed_name,
 )
 from comment_review.flows.places import bases_and_anchors, places_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
-from comment_review.flows.source import source_of
-from comment_review.machine.repo import can_escape
+from comment_review.flows.source import Cache, line_reader, source_of
 from comment_review.reading.addresser import (
-    address_for,
     cue_of,
-    folded,
-    holds_carriage_return,
+    is_matter,
 )
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
@@ -91,8 +91,8 @@ class Admission(NamedTuple):
     pages: PageCache
     unadmitted: list[Problem]
     problems: list[Problem]
-    asks: list[tuple[HumanQuery, HumanAnswer | None]]
-    approvals: list[HumanQuery]
+    asks: list[AnsweredAsk]
+    approvals: list[MatterApprovalPrompt]
     fold: Fold | None
 
 
@@ -104,9 +104,14 @@ def admit(
     received: tuple[Binder, ...] | None = None,
     stage: str | None = None,
     row: Stage | None = None,
-    human: tuple[HumanAnswer, ...] = (),
+    human: HumanLedger = EMPTY_LEDGER,
     only: frozenset[str] | None = None,
     imprints: Mapping[str, Imprint] | None = None,
+    downstream_readers: bool = False,
+    wrap_width: int | None = None,
+    pages: PageCache | None = None,
+    prior_settled: Mapping[str, tuple[str, str]] | None = None,
+    manuscript_root: Path | None = None,
 ) -> Admission:
     """Every rule the inputs allow, then the trial fold over the copies.
 
@@ -129,6 +134,17 @@ def admit(
             copies' sheets in this load, given with no binder -- `flows.fill`
             admits a copy before it places a ruling. Given, the pages are not
             admitted again; None admits every input's pages here.
+        downstream_readers: when True, lone non-drop changes and lone moves
+            auto-settle because a later non-compaction multi-role stage reads
+            the stage's result.
+        wrap_width: optional run wrap width checked against every copy; when
+            omitted, copies must agree among themselves.
+        pages: optional shared `PageCache` for reading pages once across calls.
+        prior_settled: address -> `(stage_name, reason)` for places modified
+            by earlier closed stages in the chain.
+        manuscript_root: optional original checkout root whose bytes are
+            compared against `binder.pages[].sha` when `root` holds a later
+            stage worktree.
 
     Returns:
         The `Admission`.
@@ -148,13 +164,24 @@ def admit(
     # the same evidence and mark the same pages, so a per-copy cache reads one
     # file once per citing role.
     cache: Cache = {}
-    pages: PageCache = {}
+    pages = {} if pages is None else pages
+    if binder is not None:
+        sha_problems = _gathered_sha_problems(
+            binder, root, pages, manuscript_root=manuscript_root
+        )
+        if sha_problems:
+            return Admission(table, {}, sha_problems, [], [], [], None)
+    lookup = cue_lookup(paths, root, pages, imprints=table)
+    read_lines = line_reader(root, cache)
     for copy in copies:
         problems += [
             *verify_report(
-                copy, _texts_at(copy, paths, root, pages, table), root, cache
+                copy,
+                _texts_at(copy, paths, root, pages, table),
+                read_lines,
+                cue_lookup=lookup,
             ),
-            *_resolution_problems(copy, paths, root, pages, table),
+            *_resolution_problems(copy, paths, root, pages, table, lookup=lookup),
         ]
     required = [frozenset[str]()] * len(copies)
     if received is not None:
@@ -176,22 +203,41 @@ def admit(
             problems += _coverage_problems([copy], binder, row)
             if problem := _gathered_tree_problem(copy, binder):
                 problems.append(problem)
-    if binder is not None:
-        problems += _gathered_sha_problems(binder, root, pages)
     if stage is not None:
         problems += _dealt_problems(copies, stage)
     problems += _admitted_problems(copies, row)
+    problems += _matter_problems(copies)
+    problems += _dealt_scope_problems(copies, row, binder, paths, root, pages, table)
     if row is not None:
         problems += _stage_problems(row, copies)
-    queries = queries_in_copies(copies)
-    asks = answered(queries, list(human))
-    approvals, declined = corrections_to_matter(copies, human)
-    problems += declined
+    effective_width = copies[0].wrap_width if copies else DEFAULT_WRAP_WIDTH
+    width_label = f"{copies[0].role}'s wrap_width" if copies else "run wrap_width"
+    if wrap_width is not None:
+        width_why = wrap_width_problem(wrap_width)
+        if width_why:
+            problems.append(Problem("", "", width_why))
+        else:
+            effective_width = wrap_width
+            width_label = "run wrap_width"
+    for copy in copies:
+        if copy.wrap_width != effective_width:
+            problems.append(
+                Problem(
+                    copy.role,
+                    "",
+                    f"copy wrap_width {copy.wrap_width} disagrees with"
+                    f" {width_label} {effective_width}",
+                )
+            )
+    resolved = resolve_round_prompts(EditCopiesSource(tuple(copies)), human)
+    asks = list(resolved.asks)
+    approvals = list(resolved.approvals)
+    problems += resolved.declined
 
     # The trial fold. A human query is left out of it, since the fold refuses
     # one; with no queries the copies are folded as they are, so a commit's
     # positions are the copies' own.
-    folding = [_without_queries(copy) for copy in copies] if queries else copies
+    folding = [_without_queries(copy) for copy in copies] if asks else copies
     held = bases_and_anchors(
         folding, lambda address: held_at(address, paths, root, pages, imprints=table)
     )
@@ -206,7 +252,43 @@ def admit(
                 for d in held.diagnostics
             ]
     else:
-        fold = Fold(places_of(folding, *held)).run()
+        places = places_of(folding, *held)
+        for copy in folding:
+            for sheet in copy.sheets:
+                for mark in sheet.marks:
+                    spec = INSTRUCTIONS[mark.instruction]
+                    for where, touch in spec.places(mark):
+                        if (
+                            touch is Touch.DESTINATION
+                            and mark.raw_text
+                            and (dest_place := places.get(where)) is not None
+                        ):
+                            for msg in paragraph_problems(
+                                mark.address,
+                                str(mark.instruction),
+                                "raw_text",
+                                mark.raw_text,
+                                dest_place.anchor,
+                                may_empty=True,
+                                address=where,
+                            ):
+                                problems.append(
+                                    Problem(
+                                        copy.role,
+                                        mark.address,
+                                        without_location(mark.address, msg),
+                                    )
+                                )
+        if prior_settled:
+            for address, place in places.items():
+                prior = prior_settled.get(address)
+                if prior is not None:
+                    place.prior_stage, place.prior_reason = prior
+        fold = Fold(
+            places,
+            downstream_readers=downstream_readers,
+            wrap_width=effective_width,
+        ).run()
         problems += [
             Problem(one.role, one.address, reason)
             for one in fold.events
@@ -290,24 +372,34 @@ def _without_queries(copy: EditCopy) -> EditCopy:
 
 
 def _gathered_sha_problems(
-    binder: Binder, root: Path, pages: PageCache
+    binder: Binder,
+    root: Path,
+    pages: PageCache,
+    *,
+    manuscript_root: Path | None = None,
 ) -> list[Problem]:
-    """Refuse any gathered page in `root` whose bytes changed since gather."""
+    """Refuse any gathered page whose bytes changed since gather."""
     root_resolved = root.resolve()
+    sha_root = (
+        manuscript_root.resolve() if manuscript_root is not None else root_resolved
+    )
+    use_cache = sha_root == root_resolved
     problems: list[Problem] = []
     for page in binder.pages:
+        if not page.sha:
+            continue
         if can_escape(page.path):
             problems.append(
                 Problem("", page.path, "gathered page path escapes the repository")
             )
             continue
-        target = (root_resolved / page.path).resolve()
-        if not target.is_relative_to(root_resolved):
+        target = (sha_root / page.path).resolve()
+        if not target.is_relative_to(sha_root):
             problems.append(
                 Problem("", page.path, "gathered page resolves outside the repository")
             )
             continue
-        cached = pages.get(page.path)
+        cached = pages.get(page.path) if use_cache else None
         held = (
             cached.source
             if cached is not None and cached.source is not None
@@ -328,7 +420,8 @@ def _gathered_sha_problems(
                     "",
                     page.path,
                     "the file has changed since it was gathered -- gathered at"
-                    f" {page.sha}, reads now as {held.sha}",
+                    f" {page.sha}, reads now as {held.sha}; regather or run"
+                    " stage reopen",
                 )
             )
     return problems
@@ -352,6 +445,8 @@ def _resolution_problems(
     root: Path,
     cache: PageCache,
     imprints: Mapping[str, Imprint],
+    *,
+    lookup: CueLookup | None = None,
 ) -> list[Problem]:
     """One `Problem` per ruled mark whose address resolves against no page.
 
@@ -378,6 +473,7 @@ def _resolution_problems(
         root: the checkout every page is read from.
         cache: shared across the stage's copies, keyed by real path.
         imprints: the identity table admitted for this load.
+        lookup: optional shared `CueLookup` resolver across checks.
 
     Returns:
         One `Problem` per mark whose path no page can be read at, or whose
@@ -388,14 +484,15 @@ def _resolution_problems(
         it out, and `clean` is the one row that may carry none.
     """
     out: list[Problem] = []
-    names: dict[str, str] = {}
-    cues_by_path: dict[str, dict[str, str]] = {}
+    resolver = (
+        cue_lookup(paths, root, cache, imprints=imprints) if lookup is None else lookup
+    )
     for sheet in copy.sheets:
         for mark in sheet.marks:
             row = INSTRUCTIONS[mark.instruction]
             for where, touch in row.places(mark):
                 why = _unresolved(
-                    where, paths, root, cache, imprints, names, cues_by_path
+                    where, paths, root, cache, imprints, None, None, resolver
                 )
                 if not why:
                     continue
@@ -423,49 +520,23 @@ def _unresolved(
     imprints: Mapping[str, Imprint],
     names: dict[str, str] | None = None,
     cues_by_path: dict[str, dict[str, str]] | None = None,
+    lookup: CueLookup | None = None,
 ) -> str:
-    """Why `address` resolves against no page, or "" where it resolves.
-
-    The page and the place are found under `reading.addresser.folded`, so a
-    misspelling is named with the address it misspells rather than as a
-    missing page or cue.
-
-    Args:
-        address: a mark's own address, or the destination its row names.
-        paths: the binder's own page paths, for `flows.on_the_page.real_path`.
-        root: the checkout every page is read from.
-        cache: shared across the stage's copies, keyed by real path.
-        imprints: the identity table admitted for this load.
-        names: optional cache of `addr.path -> printed_name` lookups.
-        cues_by_path: optional cache of `real -> {folded(cue): cue}` maps.
-    """
-    if holds_carriage_return(address):
-        return "it holds a carriage return"
-    addr = cue_of(address)
-    if not addr.path or not addr.cue:
-        return "it is not a `path@cue` address"
-    name = names.get(addr.path) if names is not None else None
-    if name is None:
-        name = printed_name(addr.path, paths, root) or addr.path
-        if names is not None:
-            names[addr.path] = name
-    real, page = page_named(name, paths, root, cache, imprints=imprints)
-    if isinstance(page, ReadFailure):
-        return no_page(real) + ": " + "; ".join(d.message for d in page.diagnostics)
-    folded_cues = cues_by_path.get(real) if cues_by_path is not None else None
-    if folded_cues is None:
-        folded_cues = {}
-        for c in page.cues.places:
-            folded_cues.setdefault(folded(c), c)
-        if cues_by_path is not None:
-            cues_by_path[real] = folded_cues
-    cue = folded_cues.get(folded(addr.cue), "")
-    if not cue:
-        return f"{real} carries no place {addr.cue!r}"
-    printed = address_for(name, cue)
-    if address != printed:
-        return f"it is spelled otherwise than the page prints it, {printed!r}"
-    return ""
+    """Why `address` resolves against no page, or "" where it resolves."""
+    resolver = (
+        cue_lookup(
+            paths,
+            root,
+            cache,
+            imprints=imprints,
+            names=names,
+            cues_by_path=cues_by_path,
+        )
+        if lookup is None
+        else lookup
+    )
+    resolved, why = resolver(address)
+    return "" if resolved is not None else why
 
 
 def _texts_at(
@@ -744,3 +815,145 @@ def _admitted_problems(copies: list[EditCopy], stage: Stage | None) -> list[Prob
 def _named(admits: tuple[str, ...]) -> str:
     """What a set of admitted instructions is called in a reason."""
     return ", ".join(admits) if admits else "every instruction"
+
+
+def _named_series(series: tuple[str, ...]) -> str:
+    """What a set of dealt series letters is called in a reason."""
+    return ", ".join(series) if series else "every series"
+
+
+def matter_mark_problem(
+    role: str,
+    instruction: object,
+    places: tuple[str, ...],
+    *,
+    admitted_on_matter: bool,
+    is_move: bool,
+) -> str:
+    """Refusal text when a mark violates `f`-series admission, or ""."""
+    matter = [where for where in places if is_matter(where)]
+    if not matter:
+        return ""
+    if not admitted_on_matter:
+        return (
+            f"{instruction} is not admitted on an f place"
+            " -- only clean, query, and ownership-context move are"
+        )
+    if is_move and role != Role.OWNERSHIP_CONTEXT:
+        return f"only {Role.OWNERSHIP_CONTEXT} may move an f place ({matter[0]})"
+    return ""
+
+
+def _matter_problems(copies: list[EditCopy]) -> list[Problem]:
+    """Refuse disallowed instructions and non-ownership moves touching `f` places."""
+    problems: list[Problem] = []
+    for copy in copies:
+        for sheet in copy.sheets:
+            for mark in sheet.marks:
+                row = INSTRUCTIONS[mark.instruction]
+                places = tuple(where for where, _ in row.places(mark))
+                why = matter_mark_problem(
+                    copy.role,
+                    mark.instruction,
+                    places,
+                    admitted_on_matter=mark.admitted_on_matter,
+                    is_move=row.is_move,
+                )
+                if why:
+                    problems.append(Problem(copy.role, mark.address, why))
+    return problems
+
+
+def _undealt_mark_problems(
+    copy: EditCopy,
+    named: str,
+    series: tuple[str, ...],
+    cap: int,
+    binder_lines: Mapping[str, int] | None,
+    paths: list[str],
+    root: Path,
+    pages: PageCache,
+    imprints: Mapping[str, Imprint],
+    printed: dict[str, str],
+) -> list[Problem]:
+    """Refuse marks on `copy` touching places outside `(series, cap)`."""
+    problems: list[Problem] = []
+    for sheet in copy.sheets:
+        for mark in sheet.marks:
+            spec = INSTRUCTIONS[mark.instruction]
+            for where, _touch in spec.places(mark):
+                check_cap = cap
+                lines = 0
+                if binder_lines is not None:
+                    lines = binder_lines.get(where, 0)
+                elif cap > 0:
+                    addr = cue_of(where)
+                    name = printed.get(addr.path)
+                    if name is None:
+                        name = printed_name(addr.path, paths, root) or addr.path
+                        printed[addr.path] = name
+                    real, page = page_named(name, paths, root, pages, imprints=imprints)
+                    if isinstance(page, ReadFailure):
+                        check_cap = 0
+                    else:
+                        lines = pages[real].lines_at(addr.cue)
+                why = not_dealt(named, series, check_cap, where, lines)
+                if why:
+                    problems.append(Problem(copy.role, mark.address, why))
+    return problems
+
+
+def _dealt_scope_problems(
+    copies: list[EditCopy],
+    row: Stage | None,
+    binder: Binder | None,
+    paths: list[str],
+    root: Path,
+    pages: PageCache,
+    imprints: Mapping[str, Imprint],
+) -> list[Problem]:
+    """Refuse tampered `series`/`cap` and marks placed outside the stage's deal."""
+    problems: list[Problem] = []
+    binder_lines: Mapping[str, int] | None = None
+    printed: dict[str, str] = {}
+    for copy in copies:
+        series = tuple(row.series) if row is not None else copy.series
+        cap = row.cap if row is not None else copy.cap
+        named = row.name if row is not None else copy.stage
+        if row is not None and copy.series != tuple(row.series):
+            problems.append(
+                Problem(
+                    copy.role,
+                    "",
+                    f"says it deals {_named_series(copy.series)}, and stage"
+                    f" {row.name}'s row deals {_named_series(tuple(row.series))}"
+                    " -- what a stage deals is the row's, not the copy's",
+                )
+            )
+        if row is not None and copy.cap != row.cap:
+            problems.append(
+                Problem(
+                    copy.role,
+                    "",
+                    f"says its cap is {copy.cap}, and stage {row.name}'s row has"
+                    f" cap {row.cap} -- what a stage deals is the row's, not the"
+                    " copy's",
+                )
+            )
+        if not series and cap == 0:
+            continue
+        if cap > 0 and binder is not None and binder_lines is None:
+            binder_lines = {p.address: p.lines for p in binder.paragraphs}
+        problems += _undealt_mark_problems(
+            copy,
+            named,
+            series,
+            cap,
+            binder_lines,
+            paths,
+            root,
+            pages,
+            imprints,
+            printed,
+        )
+    return problems

@@ -11,15 +11,17 @@ fold's own report, the batch, and the checks `flows.bus` runs on the fold's
 result; `put_to` names the chief where that is no role.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from comment_review.desk import report as events
 from comment_review.desk.evaluate.move import moves_in
-from comment_review.desk.evaluate.passes import decide
+from comment_review.desk.evaluate.passes import decide_dispositions, decide_roles
 from comment_review.desk.proof.disposition import CHIEF
-from comment_review.desk.proof.move import Move, Placement, is_open
+from comment_review.desk.proof.move import Move, Placement, is_undecided
 from comment_review.desk.proof.place import Place
 from comment_review.desk.proof.state import CARRIED, State
+from comment_review.differences import DEFAULT_WRAP_WIDTH
 
 
 @dataclass
@@ -35,9 +37,13 @@ class Fold:
     places: dict[str, Place]
     recorded: dict[str, Move] = field(default_factory=dict)
     turn: int = 0
+    downstream_readers: bool = False
+    wrap_width: int = DEFAULT_WRAP_WIDTH
     events: list = field(default_factory=list)
     committed: bool = False
     moves: dict[str, Move] = field(init=False)
+    role_places: tuple[Place, ...] = field(default=(), init=False)
+    role_moves: tuple[Move, ...] = field(default=(), init=False)
 
     def __post_init__(self) -> None:
         """Find the moves filed on these places, keeping what `recorded` holds."""
@@ -64,7 +70,54 @@ class Fold:
         (`desk.report`): the refusals are gathered apart from what a
         commit reports, and only a commit reports the second list.
         """
-        decide(self.places, self.moves, self.turn)
+        has_dispositions = any(
+            place.disposition is not None for place in self.places.values()
+        ) or any(move.disposition is not None for move in self.moves.values())
+        if not has_dispositions:
+            decide_roles(
+                self.places,
+                self.moves,
+                self.turn,
+                downstream_readers=self.downstream_readers,
+                wrap_width=self.wrap_width,
+            )
+            self.role_places = tuple(deepcopy(place) for place in self.places.values())
+            self.role_moves = tuple(
+                deepcopy(move).recorded() for move in self.moves.values()
+            )
+        else:
+            place_dispositions = {
+                addr: place.disposition for addr, place in self.places.items()
+            }
+            move_dispositions = {
+                key: move.disposition for key, move in self.moves.items()
+            }
+            for place in self.places.values():
+                place.disposition = None
+            for move in self.moves.values():
+                move.disposition = None
+            decide_roles(
+                self.places,
+                self.moves,
+                self.turn,
+                downstream_readers=self.downstream_readers,
+                wrap_width=self.wrap_width,
+            )
+            self.role_places = tuple(deepcopy(place) for place in self.places.values())
+            self.role_moves = tuple(
+                deepcopy(move).recorded() for move in self.moves.values()
+            )
+            for addr, disposition in place_dispositions.items():
+                self.places[addr].disposition = disposition
+            for key, disposition in move_dispositions.items():
+                self.moves[key].disposition = disposition
+            decide_dispositions(
+                self.places,
+                self.moves,
+                self.turn,
+                downstream_readers=self.downstream_readers,
+                wrap_width=self.wrap_width,
+            )
         refusals: list[events.Refused] = []
         on_commit: list = []
         for address in sorted(self.places):
@@ -96,7 +149,7 @@ class Fold:
                 # reasons were reported at that end.
                 for role, reasons in _by_role(move.reasons).items():
                     refusals.append(events.Refused(role, key, reasons))
-            elif is_open(move):
+            elif is_undecided(move):
                 on_commit.append(
                     events.PlacementCarried(
                         move.origin, move.destination, move.placement, put_to(move.owed)
@@ -133,7 +186,7 @@ def asked(place: Place) -> tuple[str, ...]:
 
 
 def put_to(owed: tuple[str, ...]) -> tuple[str, ...]:
-    """Who a carried place or open move is put to, as a report names them.
+    """Who a carried place or undecided move is put to, as a report names them.
 
     `owed` is the roles a turn is sent to; where it is empty the chief rules
     with no turn run, so the chief is named instead.

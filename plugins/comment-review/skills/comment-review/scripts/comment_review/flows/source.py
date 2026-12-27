@@ -2,9 +2,12 @@
 
 from pathlib import Path
 
+from comment_review import constants, exceptions
+from comment_review.desk.collator import LineReader
+from comment_review.machine.repo import Source as FileSource
 from comment_review.machine.repo import (
-    Source,
     line_ending_of,
+    read_raw,
     read_source_checked,
     sha_of,
 )
@@ -42,15 +45,15 @@ def _refusal_failure(refusal: str) -> ReadFailure:
     )
 
 
-def source_from_text(text: str, path: Path | None = None) -> Source | ReadFailure:
+def source_from_text(text: str, path: Path | None = None) -> FileSource | ReadFailure:
     """Identify `text` with its decided line ending, or report a decode failure."""
     ending, refusal = line_ending_of(text, path)
     if ending is None:
         return _refusal_failure(refusal or "mixed-line-endings")
-    return Source(text, sha_of(text), ending)
+    return FileSource(text, sha_of(text), ending)
 
 
-def source_of(path: Path) -> Source | ReadFailure:
+def source_of(path: Path) -> FileSource | ReadFailure:
     """Read a filesystem source or report an expected acquisition/decode failure."""
     try:
         source, refusal = read_source_checked(path)
@@ -61,3 +64,28 @@ def source_of(path: Path) -> Source | ReadFailure:
     if refusal is not None:
         return _refusal_failure(refusal)
     return source
+
+
+#: Checkout-relative path -> lines (or None when unreadable), one cache per root.
+Cache = dict[str, tuple[str, ...] | None]
+
+
+def line_reader(root: Path, cache: Cache) -> LineReader:
+    """Return a cached line reader for checkout-relative paths under `root`.
+
+    Reads through `read_raw` and splits with `constants.text_lines` so CRLF and
+    LF checkouts number lines identically and literal form feeds do not skew
+    line counts. Unreadable paths are cached as `None` so each is attempted once.
+    """
+
+    def read(path: str, /) -> tuple[str, ...] | None:
+        if path not in cache:
+            try:
+                text = read_raw(root / path)
+            except exceptions.READ_ERRORS:
+                cache[path] = None
+            else:
+                cache[path] = tuple(constants.text_lines(text))
+        return cache[path]
+
+    return read

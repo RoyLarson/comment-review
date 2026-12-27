@@ -23,12 +23,13 @@ from comment_review.desk.answers.table import (
     asks_human,
 )
 from comment_review.desk.marks.table import INSTRUCTIONS, Stance
-from comment_review.desk.proof.answer import QueryAnswer, Question
+from comment_review.desk.proof.answer import Question
 from comment_review.desk.proof.disposition import CHIEF, ORIGINAL, Disposition
-from comment_review.desk.proof.mark import MoveMark, Touch
+from comment_review.desk.proof.mark import Touch
 from comment_review.desk.proof.move import FINAL, UNDECIDED, Move, Placement, key_of
 from comment_review.desk.proof.place import Filed, Place
 from comment_review.desk.proof.state import State
+from comment_review.reading.addresser import is_matter
 
 
 def moves_in(
@@ -36,7 +37,7 @@ def moves_in(
 ) -> dict[str, Move]:
     """Every move filed on these places, carrying what the record holds of each.
 
-    A move is a `MoveMark` found at its origin, where it is filed with
+    A move is a placement mark found at its origin, where it is filed with
     `Touch.ORIGIN`, and named by its two addresses. A move the record holds
     and no place files any longer -- withdrawn -- keeps its record with no
     movers, so its final placement is still reported.
@@ -55,7 +56,8 @@ def moves_in(
     for place in places.values():
         for one in place.filed:
             mark = one.mark
-            if one.touch is not Touch.ORIGIN or not isinstance(mark, MoveMark):
+            move_mark = INSTRUCTIONS[mark.instruction].as_move(mark)
+            if one.touch is not Touch.ORIGIN or move_mark is None:
                 continue
             written = INSTRUCTIONS[mark.instruction].places(mark)
             destination = next(
@@ -65,7 +67,7 @@ def moves_in(
                 continue
             key = key_of(place.address, destination)
             move = out.setdefault(key, Move(place.address, destination))
-            move.filed[one.role] = mark
+            move.filed[one.role] = move_mark
     for move in out.values():
         ends = (places.get(move.origin), places.get(move.destination))
         move.readers = tuple(
@@ -75,7 +77,22 @@ def moves_in(
     return out
 
 
-def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
+def note_prior_stage(place: Place) -> None:
+    """Attach an advisory note naming `place.prior_stage` once when set."""
+    if not place.prior_stage:
+        return
+    note = f"{CHIEF}: stage {place.prior_stage}: {place.prior_reason}"
+    if note not in place.notes:
+        place.notes = (*place.notes, note)
+
+
+def placement_pass(
+    move: Move,
+    places: dict[str, Place],
+    turn: int,
+    *,
+    downstream_readers: bool = False,
+) -> Move:
     """Decide one move's placement from what was filed at its ends and answered.
 
     A mover's filing is its agreement. The roles owed a say are the readers
@@ -94,6 +111,8 @@ def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
         move: the move, its movers and readers from `moves_in`.
         places: the fold's places, where its two ends are read.
         turn: the last turn whose placement answers are applied.
+        downstream_readers: when True, a lone mover settles as agreed because
+            a later non-compaction multi-role stage reads the result.
 
     Returns:
         `move`, decided.
@@ -114,12 +133,12 @@ def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
         for at, answers in move.answers.items()
         if at <= turn
         for role, answer in answers.items()
-        if isinstance(answer, QueryAnswer) and asks_human(answer)
+        if asks_human(answer)
     ]
     if reasons:
         move.placement, move.reasons, move.owed = Placement.REFUSED, tuple(reasons), ()
         return move
-    if move.placement in FINAL:
+    if move.placement in FINAL and move.disposition is None:
         return move
     deferring = _deferring_on(move, places)
     movers = dict(move.filed)
@@ -181,11 +200,26 @@ def placement_pass(move: Move, places: dict[str, Place], turn: int) -> Move:
         owed = set(move.readers) - set(movers) - deferring - accepted - withdrawn
         move.owed = tuple(sorted(owed))
         # A move no role but its one mover read is put to the chief, owed to
-        # no role.
-        unread = len(movers) == 1 and not (
-            set(move.readers) - set(movers) - deferring - withdrawn
+        # no role, unless a later multi-role stage reads its result; moves
+        # touching `Series.COVERS` (`f`) stay open for human approval and chief
+        # ruling regardless of downstream stages.
+        touches_matter = any(
+            is_matter(addr) for addr in (move.origin, move.destination)
         )
-        move.placement = Placement.OPEN if owed or unread else Placement.AGREED
+        unread = (
+            len(movers) == 1
+            and not (set(move.readers) - set(movers) - deferring - withdrawn)
+            and (touches_matter or not downstream_readers)
+        )
+        prior_ends = [end for end in ends if end.prior_stage]
+        if owed:
+            move.placement = Placement.OPEN
+        elif prior_ends:
+            move.placement = Placement.CONTESTED
+        elif unread:
+            move.placement = Placement.OPEN
+        else:
+            move.placement = Placement.AGREED
     if move.disposition is not None:
         _ruled(move, move.disposition)
     return move
@@ -294,7 +328,12 @@ def cover_ends(move: Move, places: dict[str, Place]) -> None:
         (move.destination, Touch.DESTINATION),
     ):
         end = places.get(address)
-        if end is None or end.state is not State.COMPOSED:
+        if end is None:
+            continue
+        if not (
+            end.state is State.COMPOSED
+            or (end.state is State.CONTESTED and bool(end.prior_stage))
+        ):
             continue
         if set(end.owed) - deferring:
             continue
@@ -392,6 +431,8 @@ def hold_ends(move: Move, places: dict[str, Place]) -> None:
         end for end in (places.get(move.origin), places.get(move.destination)) if end
     ]
     for end in ends:
+        if move.placement is Placement.CONTESTED and move.disposition is None:
+            note_prior_stage(end)
         if end.state is not State.REFUSED:
             end.state, end.text, end.question, end.owed = (
                 State.TO_COME,

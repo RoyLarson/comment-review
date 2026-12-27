@@ -13,15 +13,24 @@ from pathlib import Path
 from typing import NamedTuple
 
 from comment_review.binder.page import Page
+from comment_review.constants import can_escape
+from comment_review.desk.collator import (
+    CueLookup,
+    ResolvedCue,
+    address_path_escapes,
+)
+from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.flows.page_for import page_of
-from comment_review.flows.reading_context import context_for
+from comment_review.flows.reading_context import admit_proof, context_for
 from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source, can_escape
+from comment_review.machine.repo import Source as FileSource
 from comment_review.reading.addresser import (
     SEPARATOR,
+    address_for,
     cue_of,
     flatten,
     folded,
+    holds_carriage_return,
     unflatten,
 )
 from comment_review.reading.context import Imprint
@@ -32,22 +41,31 @@ from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, Read
 class HeldPage:
     """One acquired snapshot and its retained read outcome."""
 
-    source: Source | ReadFailure | None
+    source: FileSource | ReadFailure | None
     result: Page | ReadFailure
     _texts_by_cue: Mapping[str, str] = field(init=False, repr=False, compare=False)
+    _lines_by_cue: Mapping[str, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Index the first paragraph raw text by cue for O(1) lookups."""
+        """Index the first paragraph raw text and line count by cue."""
         texts: dict[str, str] = {}
+        lines: dict[str, int] = {}
         if isinstance(self.result, Page):
             for paragraph in self.result.paragraphs:
                 if paragraph.address:
-                    texts.setdefault(cue_of(paragraph.address).cue, paragraph.raw_text)
+                    cue = cue_of(paragraph.address).cue
+                    texts.setdefault(cue, paragraph.raw_text)
+                    lines.setdefault(cue, paragraph.lines)
         object.__setattr__(self, "_texts_by_cue", texts)
+        object.__setattr__(self, "_lines_by_cue", lines)
 
     def text_at(self, cue: str) -> str:
         """Return the raw text of the first paragraph at `cue`, or empty string."""
         return self._texts_by_cue.get(cue, "")
+
+    def lines_at(self, cue: str) -> int:
+        """Return the counted line length of the first paragraph at `cue`, or 0."""
+        return self._lines_by_cue.get(cue, 0)
 
 
 PageCache = dict[str, HeldPage]
@@ -141,7 +159,7 @@ def page_named(
     cache: PageCache,
     *,
     imprints: Mapping[str, Imprint] | None = None,
-    source: Source | None = None,
+    source: FileSource | None = None,
 ) -> tuple[str, Page | ReadFailure]:
     """Return a real path and its page or retained expected failure.
 
@@ -192,7 +210,7 @@ def held_at(
     cache: PageCache,
     *,
     imprints: Mapping[str, Imprint] | None = None,
-    source: Source | None = None,
+    source: FileSource | None = None,
 ) -> Held | ReadFailure:
     """Return text and anchor at an address, or an explicit read failure.
 
@@ -214,6 +232,68 @@ def held_at(
     if isinstance(page, ReadFailure):
         return page
     return Held(cache[_real].text_at(addr.cue), page.cues.anchor_of(addr.cue))
+
+
+def cue_lookup(
+    paths: list[str],
+    root: Path,
+    cache: PageCache,
+    *,
+    imprints: Mapping[str, Imprint] | None = None,
+    names: dict[str, str] | None = None,
+    cues_by_path: dict[str, dict[str, str]] | None = None,
+) -> CueLookup:
+    """Return a resolver for canonical `path@cue` addresses backed by `cache`."""
+    name_cache = {} if names is None else names
+    cue_cache = {} if cues_by_path is None else cues_by_path
+
+    def lookup(cite: str, /) -> tuple[ResolvedCue | None, str]:
+        if holds_carriage_return(cite):
+            return None, "it holds a carriage return"
+        addr = cue_of(cite)
+        if not addr.path or not addr.cue or ":" in addr.cue:
+            return None, "it is not a `path@cue` address"
+        if address_path_escapes(addr.path):
+            return None, "it names a path outside the checkout"
+        name = name_cache.get(addr.path)
+        if name is None:
+            name = printed_name(addr.path, paths, root) or addr.path
+            name_cache[addr.path] = name
+        real, page = page_named(name, paths, root, cache, imprints=imprints)
+        if isinstance(page, ReadFailure):
+            return None, no_page(real) + ": " + "; ".join(
+                d.message for d in page.diagnostics
+            )
+        folded_cues = cue_cache.get(real)
+        if folded_cues is None:
+            folded_cues = {}
+            for cue in page.cues.places:
+                folded_cues.setdefault(folded(cue), cue)
+            cue_cache[real] = folded_cues
+        cue = folded_cues.get(folded(addr.cue), "")
+        if not cue:
+            return None, f"{real} carries no place {addr.cue!r}"
+        printed = address_for(name, cue)
+        if cite != printed:
+            return (
+                None,
+                f"it is spelled otherwise than the page prints it, {printed!r}",
+            )
+        return ResolvedCue(cache[real].text_at(cue), page.cues.anchor_of(cue)), ""
+
+    return lookup
+
+
+def proof_cue_lookup(
+    proof: MasterProof, root: Path | None
+) -> tuple[CueLookup | None, list[str]]:
+    """Return `(CueLookup, [])` from admitted `proof` imprints, or `(None, reasons)`."""
+    imprints, why = admit_proof(proof)
+    if why:
+        return None, [one.text for one in why]
+    if root is None:
+        return None, []
+    return cue_lookup(list(imprints), root, {}, imprints=imprints), []
 
 
 def no_page(real: str) -> str:

@@ -1,6 +1,6 @@
 """Pure Python token boundaries with exact spelling and physical line endings."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import cast
 
@@ -62,15 +62,35 @@ class _Syntax:
 
 def scan_python(text: str, definition: LanguageDefinition) -> PythonScan | ReadFailure:
     """Partition Python source, failing at unsupported or incomplete lexical state."""
-    from comment_review.reading.python.interpolation import scan_interpolation
-
     failure = validate_python(definition)
     if failure is not None:
         return failure
+    return _scan_with_syntax(text, _Syntax.from_definition(definition), definition)
+
+
+def paragraph_scanner(
+    definition: LanguageDefinition,
+) -> Callable[[str], PythonScan | ReadFailure] | None:
+    """Validate `definition` once and return a single-paragraph Python scanner."""
+    if validate_python(definition) is not None:
+        return None
+    syntax = _Syntax.from_definition(definition)
+
+    def scan_paragraph(raw: str) -> PythonScan | ReadFailure:
+        return _scan_with_syntax(raw + "\n", syntax, definition)
+
+    return scan_paragraph
+
+
+def _scan_with_syntax(
+    text: str, syntax: _Syntax, definition: LanguageDefinition
+) -> PythonScan | ReadFailure:
+    """Partition `text` using a pre-validated `_Syntax`."""
+    from comment_review.reading.python.interpolation import scan_interpolation
+
     nul = text.find("\x00")
     if nul >= 0:
         return _failure("source-nul", nul, nul + 1)
-    syntax = _Syntax.from_definition(definition)
     regions: list[SourceRegion] = []
     tokens: list[PythonToken] = []
     protected: list[ProtectedSource] = []

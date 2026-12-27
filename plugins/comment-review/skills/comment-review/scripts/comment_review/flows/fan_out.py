@@ -30,7 +30,8 @@ from pathlib import Path
 
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import Page, RedactedPage
-from comment_review.desk.stages import Dispatch, Role, Stage
+from comment_review.desk.stages import Dispatch, Stage, StageActor
+from comment_review.differences import DEFAULT_WRAP_WIDTH
 from comment_review.flows.distribute import admit_binder, assigned_binder, seed
 from comment_review.flows.proof_io import save_json
 
@@ -67,6 +68,7 @@ def dealt(
     stage: Stage,
     *,
     arrivals: frozenset[str] = frozenset(),
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> list[tuple[Binder, dict]]:
     """Pair each dispatch's received binder with its seeded edit copy.
 
@@ -82,7 +84,9 @@ def dealt(
     for dispatch, matched, freeform in partition(binder, stage, arrivals=arrivals):
         shard = replace(binder, pages=tuple(matched), freeform=tuple(freeform))
         received = assigned_binder(shard, stage)
-        out.append((received, seed(received, dispatch.role, stage)))
+        out.append(
+            (received, seed(received, dispatch.role, stage, wrap_width=wrap_width))
+        )
     return out
 
 
@@ -92,6 +96,7 @@ def write_dealt(
     out_dir: Path,
     *,
     arrivals: frozenset[str] = frozenset(),
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
 ) -> list[tuple[Path, str]]:
     """Write `dealt`'s copies into `out_dir`, each received binder under `binders/`.
 
@@ -102,7 +107,7 @@ def write_dealt(
     Returns:
         Each copy's path with the line that reports it, in dispatch order.
     """
-    packets = dealt(binder, stage, arrivals=arrivals)
+    packets = dealt(binder, stage, arrivals=arrivals, wrap_width=wrap_width)
     seen: dict[str, int] = {}
     written = []
     for dispatch, (received, copy) in zip(stage.dispatches, packets, strict=True):
@@ -218,7 +223,7 @@ def partition(
         for dispatch in stage.dispatches
     ]
 
-    by_role: dict[Role, list[_RoleShard]] = {}
+    by_role: dict[StageActor, list[_RoleShard]] = {}
     for idx, (dispatch, matched, freeform) in enumerate(shards):
         by_role.setdefault(dispatch.role, []).append((idx, matched, freeform))
 

@@ -203,22 +203,6 @@ def _components(
     return tuple(components)
 
 
-def decode_documentation(
-    scan: PythonScan,
-    expression: DocumentationExpression,
-    definition: LanguageDefinition,
-) -> DocumentationExpression | ReadFailure:
-    """Admit the expression once every escape in its literals decodes.
-
-    A raw literal preserves its escapes, so only the others are decoded; an
-    escape the definition refuses is the `ReadFailure`.
-    """
-    failure = validate_python(definition)
-    if failure is not None:
-        return failure
-    return _decode_validated(scan, expression, definition)
-
-
 def _decode_validated(
     scan: PythonScan,
     expression: DocumentationExpression,

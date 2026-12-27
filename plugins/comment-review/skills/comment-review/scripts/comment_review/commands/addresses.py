@@ -6,6 +6,7 @@ flow's inputs and prints what it returns.
 """
 
 import argparse
+import sys
 from pathlib import Path
 
 from comment_review.flows.addresses import Refused, lines_of, place_at
@@ -55,7 +56,10 @@ def main() -> int:
     if args.question == "find":
         got = place_at(repo, args.file, args.line, args.series)
         if isinstance(got, Refused):
-            print("\n".join(got.lines))
+            print(
+                "\n".join(got.lines),
+                file=sys.stderr if got.code == 2 else sys.stdout,
+            )
             return got.code
         for place in got:
             print(f"{place.address}\t{place.anchor!r}")
@@ -67,7 +71,10 @@ def main() -> int:
         return 0
     got = lines_of(repo, args.address)
     if isinstance(got, Refused):
-        print("\n".join(got.lines))
+        print(
+            "\n".join(got.lines),
+            file=sys.stderr if got.code == 2 else sys.stdout,
+        )
         return got.code
     for place in got:
         where = (

@@ -62,10 +62,11 @@ T3. A stage's roles now come from `[d.role for d in stage.dispatches]`.
 """
 
 from enum import StrEnum, auto
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from comment_review.reading.addresser import cue_of
 from comment_review.reading.paragraph import Paragraph
+from comment_review.reading.series import Series
 
 
 class Kind(StrEnum):
@@ -124,18 +125,27 @@ class Role(StrEnum):
 #: then `block-context`, `function-context`, `module-context` at 4c.
 ROLES = tuple(Role)
 
+#: The compacting stage actor, outside the four editorial roles.
+COMPACT: Literal["compact"] = "compact"
+#: Roles and stage actors admitted on topology dispatches and stage openings.
+StageActor = Role | Literal["compact"]
+STAGE_ACTORS: tuple[StageActor, ...] = (*ROLES, COMPACT)
+#: Actors whose role may appear on an `EditCopy` (includes the copy chief).
+CopyActor = StageActor | Literal["copy-chief"]
+COPY_ACTORS: tuple[CopyActor, ...] = (*STAGE_ACTORS, "copy-chief")
+
 
 class Dispatch(NamedTuple):
-    """One role dispatched within a stage, and the pages it sees.
+    """One actor dispatched within a stage, and the pages it sees.
 
     Attributes:
-        role: which of the four editorial roles this dispatch runs.
+        role: which editorial role or stage actor this dispatch runs.
         paths: the glob patterns selecting this dispatch's pages. Empty
             means every page in the binder -- `desk/topology.py` fills this
             in from a `[[stage.dispatch]]` table with no `paths` key.
     """
 
-    role: Role
+    role: StageActor
     paths: tuple[str, ...]
 
 
@@ -241,3 +251,25 @@ def not_admitted(stage: str, admits: tuple[str, ...], instruction: str) -> str:
         return ""
     whose = f"stage {stage}" if stage else "this copy's stage"
     return f"{whose} admits {', '.join(admits)}, and not {instruction}"
+
+
+def not_dealt(
+    stage: str, series: tuple[str, ...], cap: int, address: str, lines: int
+) -> str:
+    """Why this stage does not deal `address` with `lines`, or "".
+
+    A non-empty `series` restricts places to those series letters. When
+    `cap > 0`, a place must run strictly over `cap` lines (`lines > cap`),
+    so 0-line empty intervals are refused; `cap == 0` imposes no line floor.
+    """
+    got = Series.of(cue_of(address).cue)
+    letter = got.value.letter if got is not None else ""
+    whose = f"stage {stage}" if stage else "this copy's stage"
+    if series and letter not in series:
+        return (
+            f"{whose} deals series {', '.join(series)}, and not"
+            f" {letter or address!r} ({address})"
+        )
+    if cap > 0 and lines <= cap:
+        return f"{whose} deals places over {cap} lines, and {address} has {lines}"
+    return ""

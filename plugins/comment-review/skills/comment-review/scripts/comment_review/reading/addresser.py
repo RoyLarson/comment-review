@@ -55,13 +55,12 @@ the reader's record compares the code of two reads of a file, so the Nth code
 line is still the same statement -- which is exactly what an ordinal counts. The
 line numbers move with the prose; the ordinal does not.
 
-!! And it proves nothing at all on an unprovable file, which is the hard
-exception this scheme rests on and must name. `prove_unchanged` returns
-`UNPROVABLE` for a file with no copy at the base ref -- a new file or a bad
-ref -- and for two reads whose reader cannot separate prose from code. Such
-a run is reported and counted a failure rather than passed -- so there is no
-stage 8 to hand an address to, and the guarantee above is never claimed for a
-file it does not cover.
+!! And it proves nothing at all on a freeform or failed file, which is the
+exception this scheme rests on and must name. `prove_unchanged` compares each
+draft against the working-tree file: it returns `UNCHECKED` for a freeform file
+with no reader (where the formatter and compiler are the check), and `FAIL` when
+either side fails to read or admit, is outside `--repo`, or differs in code
+beyond the imprimatur's approved `a` places and `f0` interpreter-line change.
 
 ! The numbering is invariant by construction rather than by luck -- but only
 while the enumeration underneath it is complete.
@@ -832,6 +831,11 @@ def cue_of(address: str) -> Address:
         return Address("", "")
     path, sep, where = address.rpartition("@")
     return Address(path, where) if sep else Address("", "")
+
+
+def is_matter(value: object) -> bool:
+    """Whether `value` addresses a `Series.COVERS` (`f`) place."""
+    return isinstance(value, str) and Series.of(cue_of(value).cue) is Series.COVERS
 
 
 def folded(address: str) -> str:

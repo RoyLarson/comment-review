@@ -18,15 +18,15 @@ caller cannot replay a turn under a number the places already record.
 The exit codes and the report are `commands.report`'s, shared with `collate`, so
 a caller branching on a code branches once; the proof and each answers file are
 read through `flows.proof_io`, and the `--human` file through
-`commands.report.human_answers`, which words its own refusal.
+`commands.report.human_ledger`, which words its own refusal.
 
 Neither the binder nor the batch is read here. The places on the proof carry
 their own base text and say who each was put to, so what a role owes is read
 off the proof rather than off the batch that went out, and no page is opened.
 `--repo` is the checkout an answer's own citations resolve against, which is
 verified before the fold as a mark's is. `--human` is the
-human's answers file: a human question given as an answer rolls the turn
-back until the role replaces it, and the file's answer to it is printed
+human's TOML ledger: a human question given as an answer rolls the turn
+back until the role replaces it, and the ledger's answer to it is printed
 beside it.
 """
 
@@ -34,20 +34,21 @@ import argparse
 from pathlib import Path
 
 from comment_review.commands.report import (
+    BROKEN,
     code_for,
     counted,
-    human_answers,
+    human_ledger,
+    persist_round,
     print_report,
     refused,
-    save_next_batch,
 )
+from comment_review.flows.answers import load_turn_answer_shards, parse_role_path_specs
 from comment_review.flows.bus import AnswersReturned, handle, turn_of
 from comment_review.flows.proof_io import (
     load_proof,
-    load_value,
     repo_root_of,
-    save_proof,
 )
+from comment_review.flows.report import refusal_line
 
 
 def main() -> int:
@@ -75,7 +76,8 @@ def main() -> int:
         action="append",
         default=[],
         metavar="ROLE=PATH",
-        help="one role's answered slots, in any shape the fold reads; repeat per role",
+        help="one role's answered slots in `{role: [entries]}` shape; repeat"
+        " per role or per shard",
     )
     ap.add_argument(
         "--proof-out", required=True, help="where to write the proof after this turn"
@@ -87,6 +89,11 @@ def main() -> int:
         " nothing is carried forward",
     )
     ap.add_argument(
+        "--chief-out",
+        metavar="PATH",
+        help="where to write the copy chief's edit copy when the turn closes the proof",
+    )
+    ap.add_argument(
         "--repo",
         help="the checkout an answer's `sources` cite resolves against "
         "(default: the proof's own read_from.root)",
@@ -94,42 +101,54 @@ def main() -> int:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question"
-        " (Process 198)",
+        help="the human's TOML ledger ([[question]], [[code_concern]],"
+        " [[matter_approval]])",
     )
     args = ap.parse_args()
 
     proof, why = load_proof(Path(args.proof))
     if proof is None:
         return refused(why)
-    answers: dict[str, object] = {}
-    for spec in args.answers:
-        role, sep, path = spec.partition("=")
-        if not sep or not role or not path:
-            return refused([f"--answers wants ROLE=PATH, got {spec!r}"])
-        value, why = load_value(Path(path))
-        if why:
-            return refused(why)
-        answers[role] = value
-    human, why = human_answers(args.human)
+    shards, spec_why = parse_role_path_specs(args.answers, "--answers")
+    if spec_why:
+        return refused(spec_why)
+    answers, unreadable, broken = load_turn_answer_shards(shards)
+    if unreadable:
+        return refused(unreadable)
+    if broken:
+        for one in broken:
+            print(refusal_line(one.role, one.address, one.message))
+        return BROKEN
+    human, why = human_ledger(args.human)
     if why:
         return refused(why)
 
     # The proof names the tree its copies were gathered from, which is the one
     # their citations were written against, so a caller that passed it to
     # `gather` does not pass it again.
-    root = repo_root_of(args.repo, (proof.read_from,)) or Path(".")
+    root = repo_root_of(args.repo, (proof.read_from,))
+    if root is None:
+        return refused([f"{args.proof}: no checkout root in read_from; pass --repo"])
     out, result = handle(AnswersReturned(proof, answers, root, human))
-    print_report(out)
     if result is None:
+        print_report(out)
         return code_for(out)
 
     turn = turn_of(result.proof)
-    save_proof(Path(args.proof_out), result.proof)
-    print(
-        f"{args.proof_out}: the master proof after turn {turn} --"
-        f" {counted(result.proof.places)}"
+    code = code_for(out)
+    return persist_round(
+        code,
+        out,
+        result.proof,
+        proof_out=args.proof_out,
+        chief_out=args.chief_out,
+        root=root,
+        batch_out=args.batch_out,
+        batch=result.batch,
+        next_turn=turn + 1,
+        edit_copies=result.proof.edit_copies,
+        summary=(
+            f"{args.proof_out}: the master proof after turn {turn} --"
+            f" {counted(result.proof.places)}"
+        ),
     )
-    save_next_batch(args.batch_out, result.batch, turn + 1)
-
-    return code_for(out)

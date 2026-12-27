@@ -25,9 +25,21 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Any, ClassVar, Self
 
-from comment_review.desk.proof.mark import QUERY_SHAPES, Shape, as_text, filled
+from comment_review.desk.proof.mark import (
+    QUERY_SHAPES,
+    Shape,
+    a_type,
+    as_text,
+    filled,
+    paragraph_problems,
+)
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.desk.proof.wire import surrogate_problems
+from comment_review.desk.proof.wire import (
+    claim_field_problems,
+    surrogate_problems,
+    unknown_field_problems,
+)
+from comment_review.reading.addresser import is_matter
 
 
 class Question(StrEnum):
@@ -81,8 +93,18 @@ class Answer:
     #: Whether at least one source is owed -- True on `correct`, `patch` and
     #: `clean`, as on their marks.
     owes_sources: ClassVar[bool] = False
-    #: Every key the wire `claim` must carry, filled.
-    claim_all: ClassVar[tuple[str, ...]] = ()
+    #: Top-level wire keys accepted by `read`.
+    FIELDS = (
+        "address",
+        "anchor",
+        "question",
+        "reason",
+        "change",
+        "claim",
+        "sources",
+        "instruction",
+        "to",
+    )
 
     def _change(self) -> str:
         """This answer's `change` as the wire carries it; "" where it takes none."""
@@ -111,9 +133,10 @@ class Answer:
     ) -> "tuple[Self | None, list[str]]":
         """One entry naming this answer, read as this type.
 
-        A field of the wrong type is read as absent, and a field this type does
-        not take is ignored, never refused. An answer its question does not
-        take is one message, and nothing else is asked of it.
+        Unknown top-level keys, non-object `claim`, stray `claim` keys, `to`
+        on non-placement questions, and non-empty `change` on answers that take
+        none are refused. An answer its question does not take is one message,
+        and nothing else is asked of it.
 
         Args:
             where: how to name this answer in a message -- its address.
@@ -125,6 +148,14 @@ class Answer:
         """
         if question not in cls.asked:
             return None, [not_an_answer(where, cls.name, question)]
+        from comment_review.desk.answers.table import ANSWERS
+
+        row = ANSWERS.get((question, cls.name))
+        claim_keys = row.claim_keys if row is not None else ()
+        owes_change = row.owes_change if row is not None else cls.owes_change
+        admitted_on_matter = (
+            row.admitted_on_matter if row is not None else (not owes_change)
+        )
         address = as_text(data.get("address"))
         anchor = as_text(data.get("anchor"))
         reason = as_text(data.get("reason"))
@@ -140,18 +171,42 @@ class Answer:
                 ("anchor", anchor),
                 ("reason", reason),
                 ("change", change),
-                *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
+                *((f"claim.{key}", claim.get(key)) for key in claim_keys),
             ),
         )
+        out += unknown_field_problems(where, cls.name, data, cls.FIELDS)
+        if (
+            question is not Question.PLACEMENT
+            and "to" in data
+            and data["to"]
+            not in (
+                None,
+                "",
+            )
+        ):
+            out.append(f"{where}: {cls.name} ({question}) takes no `to`")
+        out += claim_field_problems(where, cls.name, given, claim_keys, a_type(given))
+        if not owes_change and "change" in data and data["change"] not in (None, ""):
+            out.append(f"{where}: {cls.name} takes no `change`")
         if not filled(address):
             out.append(f"{where}: {cls.name} needs the `address`")
+        if not admitted_on_matter and is_matter(address):
+            out.append(f"{where}: {cls.name} is not admitted on an f place")
         if not filled(reason):
             out.append(f"{where}: {cls.name} needs a `reason`")
-        if cls.owes_change and not filled(change):
-            out.append(f"{where}: {cls.name} needs a `change`")
+        if owes_change:
+            out += paragraph_problems(
+                where,
+                cls.name,
+                "change",
+                change,
+                anchor,
+                may_empty=False,
+                address=address,
+            )
         out += [
             f"{where}: {cls.name} needs `claim.{key}`"
-            for key in cls.claim_all
+            for key in claim_keys
             if not filled(claim.get(key))
         ]
         out += cls._value_problems(where, claim)
@@ -216,7 +271,11 @@ class WithdrawAnswer(Answer):
     """`withdraw`: the role takes back its side, or the move it filed."""
 
     name: ClassVar[str] = "withdraw"
-    asked: ClassVar[tuple[Question, ...]] = (Question.ESCALATION, Question.PLACEMENT)
+    asked: ClassVar[tuple[Question, ...]] = (
+        Question.ESCALATION,
+        Question.COMPOSITION,
+        Question.PLACEMENT,
+    )
 
 
 @dataclass(frozen=True)
@@ -262,7 +321,6 @@ class QueryAnswer(Answer):
 
     name: ClassVar[str] = "query"
     asked: ClassVar[tuple[Question, ...]] = (Question.COMPOSITION, Question.PLACEMENT)
-    claim_all: ClassVar[tuple[str, ...]] = ("shape", "attempted", "settles")
 
     def _claim(self) -> dict:
         return {
@@ -296,10 +354,24 @@ class QueryAnswer(Answer):
 
 @dataclass(frozen=True)
 class AgreeAnswer(Answer):
-    """`agree`: the role accepts where the move sends the paragraph."""
+    """`agree`: accepts a move's placement, or adopts a side on an escalation.
+
+    Attributes:
+        side: on an escalation, the role whose side is adopted; empty on a
+            placement.
+    """
+
+    side: str = ""
 
     name: ClassVar[str] = "agree"
-    asked: ClassVar[tuple[Question, ...]] = (Question.PLACEMENT,)
+    asked: ClassVar[tuple[Question, ...]] = (Question.ESCALATION, Question.PLACEMENT)
+
+    def _claim(self) -> dict:
+        return {"side": self.side} if self.side else {}
+
+    @classmethod
+    def _own(cls, claim: dict, change: str) -> dict[str, Any]:
+        return {"side": as_text(claim.get("side"))}
 
 
 @dataclass(frozen=True)

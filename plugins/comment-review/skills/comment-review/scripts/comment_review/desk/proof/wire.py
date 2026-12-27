@@ -91,3 +91,35 @@ def surrogate_problems(where: str, fields: Iterable[tuple[str, object]]) -> list
         for name, value in fields
         if isinstance(value, str) and constants.holds_surrogate(value)
     ]
+
+
+def unknown_field_problems(
+    where: str, label: object, data: dict, allowed: tuple[str, ...]
+) -> list[str]:
+    """One message when `data` holds top-level keys outside `allowed`."""
+    extra = sorted(str(key) for key in data if key not in allowed)
+    if not extra:
+        return []
+    return [f"{where}: {label} carries unknown field(s): {', '.join(extra)}"]
+
+
+def claim_field_problems(
+    where: str,
+    label: object,
+    given: object,
+    allowed: tuple[str, ...],
+    type_name: str,
+) -> list[str]:
+    """One message for a non-object `claim` or keys outside `allowed`."""
+    if given is None:
+        return []
+    if not isinstance(given, dict):
+        return [f"{where}: {label}'s `claim` must be an object, not {type_name}"]
+    stray = sorted(str(key) for key in given if key not in allowed)
+    if not stray:
+        return []
+    detail = f"its claim is {', '.join(allowed)}" if allowed else "it carries no claim"
+    return [
+        f"{where}: {label} carries unknown claim field(s)"
+        f" {', '.join(stray)} -- {detail}"
+    ]

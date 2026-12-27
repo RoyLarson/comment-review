@@ -29,16 +29,15 @@ from comment_review.commands.report import (
     NOT_RETURNED,
     code_for,
     counted,
-    human_answers,
+    human_ledger,
+    persist_round,
     print_report,
     refused,
-    save_next_batch,
 )
 from comment_review.flows.bus import CopiesReturned, Result, handle
 from comment_review.flows.proof_io import (
     load_binder,
     load_copy,
-    save_proof,
 )
 from comment_review.flows.report import rollback_refusals
 from comment_review.flows.stage import UnreadableInput, stage_of
@@ -80,10 +79,16 @@ def main() -> int:
         " place per role; nothing is written when nothing is carried forward",
     )
     ap.add_argument(
+        "--chief-out",
+        metavar="PATH",
+        help="where to write the copy chief's edit copy when the stage closes"
+        " with no remaining turns or rulings",
+    )
+    ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question"
-        " (Process 198)",
+        help="the human's TOML ledger ([[question]], [[code_concern]],"
+        " [[matter_approval]])",
     )
     args = ap.parse_args()
     try:
@@ -106,7 +111,7 @@ def main() -> int:
         if why:
             return refused(why)
         documents.append((str(one.copy), document))
-    human, why = human_answers(args.human)
+    human, why = human_ledger(args.human)
     if why:
         return refused(why)
     copies, refusals = parse_copies(documents)
@@ -133,20 +138,43 @@ def main() -> int:
             human,
             tuple(received),
             dispatched=names,
-            returned=names,
+            downstream_readers=stage.downstream_readers,
+            wrap_width=stage.wrap_width,
+            prior_settled={
+                address: (prior_stage, prior_reason)
+                for address, prior_stage, prior_reason in stage.prior_settled
+            },
+            manuscript_root=stage.manuscript_root,
         )
     )
-    return _reported(args, out, result)
+    return _reported(args, out, result, stage.root)
 
 
-def _reported(args: argparse.Namespace, out: list, result: Result | None) -> int:
-    """Print the report, save the proof and the batch on a commit; the code."""
-    print_report(out)
+def _reported(
+    args: argparse.Namespace,
+    out: list,
+    result: Result | None,
+    root: Path,
+) -> int:
+    """Print the report, save the proof, batch, and chief copy on a commit."""
     if result is None:
+        print_report(out)
         return code_for(out)
 
-    save_proof(Path(args.proof_out), result.proof)
-    print(f"{args.proof_out}: the master proof -- {counted(result.proof.places)}")
-    save_next_batch(args.batch_out, result.batch, 1)
-
-    return code_for(out)
+    code = code_for(out)
+    return persist_round(
+        code,
+        out,
+        result.proof,
+        proof_out=args.proof_out,
+        chief_out=args.chief_out,
+        root=root,
+        jacket_path=args.jacket,
+        batch_out=args.batch_out,
+        batch=result.batch,
+        next_turn=1,
+        edit_copies=result.proof.edit_copies,
+        summary=(
+            f"{args.proof_out}: the master proof -- {counted(result.proof.places)}"
+        ),
+    )

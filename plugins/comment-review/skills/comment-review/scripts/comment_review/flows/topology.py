@@ -13,7 +13,7 @@ from glob import escape
 from typing import NamedTuple
 
 from comment_review.binder.binder import Binder
-from comment_review.desk.stages import ROLES, Stage
+from comment_review.desk.stages import STAGE_ACTORS, Stage
 from comment_review.desk.topology import read as _read_topology
 from comment_review.flows.fan_out import OverlappingShards, UncoveredPage, partition
 
@@ -104,8 +104,8 @@ def compose(
 
     Raises:
         ValueError: a role outside the closed set, a split below one way or
-            above the binder's file count, or `keys` naming no directive's
-            stage.
+            above the binder's file count, `keys` naming no directive's stage,
+            or a boolean value in `keys`.
     """
     keys = keys or {}
     unknown = sorted(set(keys) - {name for name, _ in directives})
@@ -121,13 +121,17 @@ def compose(
             f'reads = "revise:{previous}"' if previous else 'reads = "original"'
         )
         for key, value in keys.get(name, {}).items():
+            if isinstance(value, bool):
+                raise ValueError(
+                    f"stage {name!r}: key {key!r} is a bool ({value!r}), not an int"
+                )
             if isinstance(value, int):
                 lines.append(f"{key} = {value}")
             else:
                 listed = ", ".join(_toml_string(one) for one in value)
                 lines.append(f"{key} = [{listed}]")
         for role, ways in roles:
-            if role not in ROLES:
+            if role not in STAGE_ACTORS:
                 raise ValueError(f"stage {name!r}: {role!r} is not a known role")
             if ways < 1 or ways > len(paths):
                 where = f"stage {name!r}: {role!r}"

@@ -16,13 +16,19 @@ from typing import Any
 
 from comment_review.desk.marks.rules import comment_at, first_word_dropped
 from comment_review.desk.proof.mark import (
+    Amendment,
     CorrectMark,
+    DropMark,
     Instruction,
     Mark,
+    MoveFiling,
+    MoveMark,
     QueryMark,
     Shape,
     Touch,
+    mark_type,
 )
+from comment_review.desk.proof.source import Source
 
 
 class Stance(StrEnum):
@@ -158,6 +164,23 @@ class Row:
     #: takes it from the entry for these rows and from the page for every other.
     carries_raw_text: bool = False
 
+    @property
+    def is_move(self) -> bool:
+        """Whether this row touches a destination place."""
+        return Touch.DESTINATION in self.touches
+
+    def query_settles(self, mark: Mark) -> str:
+        """The `settles` clause of a query mark, or "" for any other mark."""
+        return mark.settles if isinstance(mark, QueryMark) else ""
+
+    def proposed_change(self, mark: Mark) -> str:
+        """The `change` text of an amendment mark, or "" for any other mark."""
+        return mark.change if isinstance(mark, Amendment) else ""
+
+    def as_move(self, mark: Mark) -> MoveFiling | None:
+        """`mark` narrowed to `MoveFiling` when this row moves text, else None."""
+        return mark if isinstance(mark, MoveMark) else None
+
     def places(self, mark: Mark) -> tuple[tuple[str, Touch], ...]:
         """Every place a mark of this row writes at, with which touch each is.
 
@@ -182,7 +205,11 @@ INSTRUCTIONS: dict[Instruction, Row] = {
     Instruction.DROP: Row(sets=_the_change),
     Instruction.CORRECT: Row(sets=_the_change, notes=_correct_notes),
     Instruction.PATCH: Row(sets=_the_change),
-    Instruction.ADD: Row(sets=_the_raw_text, reads=_add_reads, carries_raw_text=True),
+    Instruction.ADD: Row(
+        sets=_the_raw_text,
+        reads=_add_reads,
+        carries_raw_text=True,
+    ),
     Instruction.MOVE: Row(
         touches=(Touch.ORIGIN, Touch.DESTINATION),
         sets=_move_sets,
@@ -190,3 +217,42 @@ INSTRUCTIONS: dict[Instruction, Row] = {
         carries_raw_text=True,
     ),
 }
+
+
+#: Instruction name used when seeding an empty comment or docstring.
+EMPTY_DROP_INSTRUCTION: str = str(Instruction.DROP)
+#: Instruction names admitted on freeform reviewer findings reports.
+FREEFORM_INSTRUCTIONS: tuple[str, ...] = tuple(
+    str(name)
+    for name, row in INSTRUCTIONS.items()
+    if mark_type(name).substantive and not row.is_move
+)
+#: Instruction names admitted on freeform decision records.
+FREEFORM_DECISION_INSTRUCTIONS: tuple[str, ...] = tuple(
+    str(name)
+    for name, row in INSTRUCTIONS.items()
+    if mark_type(name).owes_change and not row.is_move
+)
+#: Freeform instruction name that carries query claim fields.
+FREEFORM_QUERY_INSTRUCTION: str = str(Instruction.QUERY)
+
+
+def make_empty_drop(
+    *,
+    address: str,
+    anchor: str,
+    raw_text: str,
+    reason: str,
+    sources: tuple[Source, ...],
+    drop: str,
+) -> dict:
+    """Serialize a seeded drop mark for a comment or docstring holding no prose."""
+    return DropMark(
+        address=address,
+        anchor=anchor,
+        raw_text=raw_text,
+        reason=reason,
+        sources=sources,
+        drop=drop,
+        change="",
+    ).serialize()

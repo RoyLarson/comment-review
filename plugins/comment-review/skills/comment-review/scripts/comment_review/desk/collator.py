@@ -3,7 +3,7 @@
     claim_verbatim_problems()  the sentence the claim quotes is really in a
                                text at its place
     source_problems()          every `cite` resolves inside the checkout, and
-                               its `verbatim` sits near the line it names
+                               its `verbatim` matches at that line or cue
     source_verification()      those two, over one mark
     verify_report()            those two, over every ruled mark of one
                                edit_copy
@@ -12,8 +12,10 @@
     cited_problems()           the source check, over sources as handed rather
                                than a mark's
     cite_at()                  a `cite` split into its path and line
-    WITHIN                     how many lines from its cite a `verbatim` may sit
-    Cache                      a cited path -> its lines, one cache per root
+    cite_address()             a `cite` split into its path and cue
+    ResolvedCue                text and anchor resolved for a `path@cue` cite
+    CueLookup                  protocol resolving a canonical `path@cue` cite
+    LineReader                 protocol reading a cited path's lines
 
 !! Every check here needs the page the role read and the files it cited, which is
 what separates this module from `desk/marks/rules.py`, which answers everything a
@@ -49,25 +51,49 @@ cited, and `flows.answers` holds a turn's answer to `cited_problems`.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from typing import NamedTuple, Protocol
 
 from comment_review import constants
 from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.mark import Mark, filled, without_location
 from comment_review.desk.proof.source import entry_problems
-from comment_review.exceptions import READ_ERRORS
-from comment_review.machine.repo import can_escape, read_raw
+from comment_review.reading.addresser import EOF, MODULE, SEPARATOR, cue_of
+from comment_review.reading.series import Series
 
-#: How far from the line a `source` cites its `verbatim` may sit, in lines, on
-#: either side. A role reads a paragraph and cites the line it was looking at,
-#: so the window is what admits a cite that is off by a line or two while still
-#: refusing one that names a place the text is not.
-WITHIN = 3
 
-#: The cited path, exactly as the `cite` spelled it, -> that file's lines, or
-#: None where it could not be read. ! KEYED ON THE PATH ALONE, so one cache
-#: belongs to one root.
-Cache = dict[str, tuple[str, ...] | None]
+class LineReader(Protocol):
+    """Read a cited file's lines by checkout-relative path, or None if unreadable."""
+
+    def __call__(self, path: str, /) -> tuple[str, ...] | None:
+        """Return lines for `path`, or None when the file cannot be read."""
+        ...
+
+
+class ResolvedCue(NamedTuple):
+    """Text and anchor read for a `path@cue` citation."""
+
+    text: str
+    anchor: str
+
+    @property
+    def has_real_anchor(self) -> bool:
+        """Whether `anchor` holds a real line rather than empty or a sentinel."""
+        return bool(self.anchor) and self.anchor not in (MODULE, EOF)
+
+
+def address_path_escapes(addr_path: str) -> bool:
+    """Whether an address path escapes the checkout in raw or slash form."""
+    return constants.can_escape(addr_path) or constants.can_escape(
+        addr_path.replace(SEPARATOR, "/")
+    )
+
+
+class CueLookup(Protocol):
+    """Resolve a canonical `path@cue` citation to its text and anchor, or a reason."""
+
+    def __call__(self, cite: str, /) -> tuple[ResolvedCue | None, str]:
+        """Return `(ResolvedCue, "")` for `cite`, or `(None, reason)`."""
+        ...
 
 
 def claim_verbatim_problems(
@@ -120,93 +146,109 @@ def claim_verbatim_problems(
 def cite_at(cite: str) -> tuple[str, int] | None:
     """`path:line` split at the last colon, or None where it is not that form.
 
-    ! The last colon, so a path carrying one of its own -- a Windows drive,
-    `C:/pkg/mod.py:12` -- keeps it and only the line number is taken off.
-
-    ! Public: `flows.fill` reads the cited line to fill a source's `verbatim`,
-    and it has to split the cite the way this check does or the two would
-    disagree about which line was cited.
-
-    Returns:
-        `(path, lineno)`, or None for an empty path, a line that is not
-        digits, or a line below 1.
+    Splits at the last colon so a Windows drive path keeps its colon. Requires
+    a non-empty path without surrounding whitespace, ASCII digits for line,
+    line >= 1, and rejects a `path@cue:line` tail.
     """
     path, sep, line = cite.rpartition(":")
-    if not sep or not path or not line.strip().isdigit():
+    if (
+        not sep
+        or not path
+        or path != path.strip()
+        or not line
+        or not (line.isascii() and line.isdigit())
+    ):
         return None
+    if "@" in path:
+        tail = path.rpartition("@")[2]
+        if (
+            Series.of(tail[:1]) is not None
+            and tail[1:].isascii()
+            and tail[1:].isdigit()
+        ):
+            return None
     lineno = int(line)
     return (path, lineno) if lineno >= 1 else None
 
 
-def _lines(root: Path, path: str, cache: Cache) -> tuple[str, ...] | None:
-    """One cited file's lines, read at most once per path.
+def cite_address(cite: str) -> tuple[str, str] | None:
+    """`path@cue` split into its path and cue, or None where it is not that form.
 
-    !! SPLIT BY `constants.text_lines`, WHICH BREAKS ON CR, LF AND CRLF AND ON
-    NOTHING ELSE. A role cites the number the page handed it, so the count here
-    has to be a count of line ENDINGS; `str.splitlines()` also breaks on the
-    vertical tab, the form feed, the three ASCII separators, NEL and Unicode's
-    own line and paragraph separators, every one of which a file may hold
-    inside a string literal.
-
-    ! `read_raw` LEAVES THE ENDINGS ALONE, so a CRLF checkout and an LF one
-    number the same file identically -- the three sequences the splitter breaks
-    on are the three universal-newline translation would have collapsed.
-
-    Returns:
-        The lines, or None where the file could not be read. ! THE None IS
-        CACHED TOO, so an unreadable path is attempted once however many
-        sources cite it.
+    Rejects empty halves, surrounding whitespace, carriage returns, and any
+    colon after `@`.
     """
-    if path not in cache:
-        try:
-            text = read_raw(root / path)
-        except READ_ERRORS:
-            cache[path] = None
-        else:
-            cache[path] = tuple(constants.text_lines(text))
-    return cache[path]
+    addr = cue_of(cite)
+    if not addr.path or not addr.cue:
+        return None
+    if (
+        ":" in addr.cue
+        or addr.path != addr.path.strip()
+        or addr.cue != addr.cue.strip()
+    ):
+        return None
+    return addr.path, addr.cue
 
 
-def source_problems(where: str, mark: Mark, root: Path, cache: Cache) -> list[str]:
-    """Every source on this mark, checked against the file it cites.
+def _starts_on_line(lines: tuple[str, ...], lineno: int, verbatim: str) -> bool:
+    """Whether `verbatim` starts on 1-based `lineno` and matches consecutive lines."""
+    v_lines = constants.text_lines(verbatim)
+    if not v_lines:
+        return False
+    idx = lineno - 1
+    if len(v_lines) == 1:
+        return v_lines[0] in lines[idx]
+    if idx + len(v_lines) > len(lines):
+        return False
+    if not v_lines[0] and lines[idx] != "":
+        return False
+    if not lines[idx].endswith(v_lines[0]):
+        return False
+    for offset in range(1, len(v_lines) - 1):
+        if lines[idx + offset] != v_lines[offset]:
+            return False
+    return lines[idx + len(v_lines) - 1].startswith(v_lines[-1])
+
+
+def source_problems(
+    where: str,
+    mark: Mark,
+    read_lines: LineReader,
+    *,
+    cue_lookup: CueLookup | None = None,
+) -> list[str]:
+    """Every source on this mark, checked against the file or place it cites.
 
     The checks are `cited_problems`, over the mark's own `sources`. An answer a
     turn brings back cites its evidence the same way and is held to the same
     checks, which is why they take a list of sources rather than the mark that
     carries them.
     """
-    return cited_problems(where, mark.sources, root, cache)
+    return cited_problems(where, mark.sources, read_lines, cue_lookup=cue_lookup)
 
 
-def cited_problems(where: str, sources: object, root: Path, cache: Cache) -> list[str]:
-    """Every source in this list, checked against the file it cites.
+def cited_problems(
+    where: str,
+    sources: object,
+    read_lines: LineReader,
+    *,
+    cue_lookup: CueLookup | None = None,
+) -> list[str]:
+    """Every source in this list, checked against the file or place it cites.
 
-    !! IT WALKS THE SOURCES AS HANDED. Each entry is typed `object` and
-    nothing narrows it first, so an entry that is not an object is REFUSED BY
-    NAME rather than filtered out and lost.
-
-    The refusals, in the order they are asked, each one ending that source:
-
-        not an object            a bare string cannot be resolved
-        `cite` not `path:line`   nothing to open and nothing to number
-        the path can escape      `root / path` DISCARDS `root` when `path` is
-                                 absolute, so this is asked BEFORE any file is
-                                 opened and the cache stays untouched
-        the file cannot be read
-        the line is past the end of the file
-        `verbatim` out of reach  more than `WITHIN` lines from the cited line
-
-    Each supplied entry must carry usable `cite` and `verbatim` before its
-    file is read. Whether sources are required is the carrying type's check.
+    Each entry is checked in order: shape (`{cite, verbatim}`), citation form
+    (`path:line` or `path@cue`), path escape before reading, resolution, and
+    verbatim matching. For `path:line`, `verbatim` must start on the cited line.
+    For `path@cue`, CRLF-normalized `verbatim` must appear in the cue's text or
+    in its non-sentinel anchor.
 
     Args:
         where: how to name the citing ruling in a message -- its address, or
             a position.
         sources: what it cites, as a mark or an answer carries them. A
             value that is not a list or tuple is passed over, with no message.
-        root: the checkout every `cite` is resolved against.
-        cache: shared across the rulings of one report so a file cited many
-            times is read once.
+        read_lines: callable returning a checkout-relative file's lines, or
+            `None` when unreadable.
+        cue_lookup: optional resolver for canonical `path@cue` citations.
 
     Returns:
         One message per refused source, each opening `{where}: source {n}` and
@@ -226,31 +268,47 @@ def cited_problems(where: str, sources: object, root: Path, cache: Cache) -> lis
         verbatim = source.get("verbatim")
         assert isinstance(cite, str) and isinstance(verbatim, str)
         parsed = cite_at(cite)
-        if parsed is None:
-            out.append(f"{at}: `cite` {cite!r} is not `path:line`")
+        if parsed is not None:
+            path, lineno = parsed
+            if constants.can_escape(path):
+                out.append(f"{at}: `cite` {cite!r} names a path outside the checkout")
+                continue
+            lines = read_lines(path)
+            if lines is None:
+                out.append(
+                    f"{at}: `cite` {cite!r} does not resolve -- the file cannot be read"
+                )
+                continue
+            if lineno > len(lines):
+                out.append(
+                    f"{at}: `cite` {cite!r} names a line past the end of the file"
+                )
+                continue
+            if not _starts_on_line(lines, lineno, verbatim):
+                out.append(f"{at}: `verbatim` does not start on {cite}")
             continue
-        path, lineno = parsed
-        if can_escape(path):
+        addr = cite_address(cite)
+        if addr is None:
+            out.append(f"{at}: `cite` {cite!r} is not `path:line` or `path@cue`")
+            continue
+        addr_path, _cue = addr
+        if address_path_escapes(addr_path):
             out.append(f"{at}: `cite` {cite!r} names a path outside the checkout")
             continue
-        lines = _lines(root, path, cache)
-        if lines is None:
-            out.append(
-                f"{at}: `cite` {cite!r} does not resolve -- the file cannot be read"
-            )
+        if cue_lookup is None:
+            out.append(f"{at}: `cite` {cite!r} cannot be resolved without a cue lookup")
             continue
-        if lineno > len(lines):
-            out.append(f"{at}: `cite` {cite!r} names a line past the end of the file")
+        resolved, why = cue_lookup(cite)
+        if resolved is None:
+            out.append(f"{at}: `cite` {cite!r} does not resolve -- {why}")
             continue
-        # ! The cited line plus `WITHIN` on each side, clamped at both ends of
-        # the file, and rejoined with `\n` whatever the file's own endings are
-        # -- so a `verbatim` may span lines of the window, and one quoting a
-        # CRLF file's own endings will not be found in it.
-        lo = max(0, lineno - 1 - WITHIN)
-        hi = min(len(lines), lineno + WITHIN)
-        window = "\n".join(lines[lo:hi])
-        if verbatim not in window:
-            out.append(f"{at}: `verbatim` is not within {WITHIN} lines of {cite}")
+        norm_v = constants.LINE_BREAK.sub("\n", verbatim)
+        norm_text = constants.LINE_BREAK.sub("\n", resolved.text)
+        norm_anchor = constants.LINE_BREAK.sub("\n", resolved.anchor)
+        if norm_v not in norm_text and (
+            not resolved.has_real_anchor or norm_v not in norm_anchor
+        ):
+            out.append(f"{at}: `verbatim` is not at {cite}")
     return out
 
 
@@ -259,25 +317,24 @@ def source_verification(
     mark: Mark,
     *,
     texts: tuple[str, ...],
-    root: Path,
-    cache: Cache,
+    read_lines: LineReader,
+    cue_lookup: CueLookup | None = None,
 ) -> list[str]:
     """The two checks over one mark.
 
-    ! WHAT IT ADDS IS THE ORDER AND NOTHING ELSE -- the quoted sentence, then
-    the sources. The two lists are concatenated and neither short-circuits, so
-    one mark can come back carrying problems from both at once.
+    Concatenates quoted-sentence verification and source verification without
+    short-circuiting so a mark reports findings from both checks together.
 
     Args:
         where: how to name this mark in a message -- its address, or a position.
         mark: one role's ruling, already read into its type.
         texts: every text at this place the quoted sentence may be in -- see
             `claim_verbatim_problems`.
-        root: the checkout every `cite` is resolved against.
-        cache: path -> lines, shared across the marks of one report.
+        read_lines: callable returning a cited file's lines, or `None`.
+        cue_lookup: optional resolver for canonical `path@cue` citations.
     """
     return claim_verbatim_problems(where, mark, texts) + source_problems(
-        where, mark, root, cache
+        where, mark, read_lines, cue_lookup=cue_lookup
     )
 
 
@@ -307,7 +364,11 @@ class Problem:
 
 
 def verify_report(
-    copy: EditCopy, texts: Mapping[str, tuple[str, ...]], root: Path, cache: Cache
+    copy: EditCopy,
+    texts: Mapping[str, tuple[str, ...]],
+    read_lines: LineReader,
+    *,
+    cue_lookup: CueLookup | None = None,
 ) -> list[Problem]:
     """Source-verification over every ruled mark of one role's edit_copy.
 
@@ -319,16 +380,8 @@ def verify_report(
         texts: address -> every text a quote there may be in, as
             `flows.verify.admit` reads them. An address it lacks is
             checked against nothing, so a quote there is refused.
-        root: the checkout every `cite` is resolved against.
-        cache: a `Cache` to read cited files through.
-            !! Required, and one per stage.
-            `flows.verify.admit` calls this for every entry point, once
-            per copy, and a cache built per call
-            re-reads a file for every citing role.
-            ! It is not optional, deliberately. A default would let a caller
-            get the per-call cache back by saying nothing, which is exactly the
-            defect this parameter exists to remove -- and a caller who has no
-            stage to share one across can still pass `{}` and say so.
+        read_lines: callable returning a cited file's lines, or `None`.
+        cue_lookup: optional resolver for canonical `path@cue` citations.
 
     Returns:
         Every problem found, in sheet order and then in mark order.
@@ -369,8 +422,8 @@ def verify_report(
                     mark.address,
                     mark,
                     texts=texts.get(mark.address, ()),
-                    root=root,
-                    cache=cache,
+                    read_lines=read_lines,
+                    cue_lookup=cue_lookup,
                 )
             ]
     return out

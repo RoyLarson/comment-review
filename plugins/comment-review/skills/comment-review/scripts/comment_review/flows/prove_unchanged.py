@@ -149,12 +149,6 @@ def run(
                 failures += 1
             else:
                 messages.append(f"PROVEN    {rel}: reads the same ({proof})")
-        elif result.unprovable:
-            messages.append(
-                f"UNPROVABLE {rel}: prose could not be separated from code"
-                " -- sameness NOT shown"
-            )
-            failures += 1
         else:
             messages.append(f"FAIL      {rel}: executable code DIFFERS ({proof} proof)")
             messages.append(format_failure(ReadFailure(result.diagnostics), path=rel))

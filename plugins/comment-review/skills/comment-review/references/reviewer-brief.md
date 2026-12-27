@@ -24,8 +24,13 @@ Your packet gives you:
 - `VOCABULARY` -- the vocabulary file. Read the `[definitions]` entries whose keys are listed
   under your role in `[roles]`, plus the `all` list.
 - `SKILL DIR` -- the directory holding the helper script, written `<skill>` in the commands below.
-- `REPO ROOT` -- your stage's tree, which every path resolves against: the manuscript at the
-  first stage, and the manuscript with every earlier stage's decided changes set at a later one.
+- `MANUSCRIPT ROOT` -- the repository root holding the untouched manuscript as the run began, so
+  you can compare what earlier stages changed.
+- `PROOF ROOT` -- your stage's set proof tree, which every path, `addresses find`, `mark`,
+  `check`, and `proof --copy` resolves against: equal to `MANUSCRIPT ROOT` at the first stage,
+  and `<run-dir>/root<stage>` with earlier stages' decided changes set at a later stage.
+- `PROOF VIEWS` -- `<run-dir>/views<stage>` holding `.diff`/`.diff3` comparison views for
+  earlier stages' decided changes, or `NONE` at the first stage.
 - `BINDER` -- your assigned review places, each with its address, anchor, start
   and end line and text. Every review place in this binder requires your ruling.
 - `EDIT COPY` -- your copy, holding one slot per paragraph of prose your role is dealt, each
@@ -36,9 +41,11 @@ Your packet gives you:
 - `STYLE SHEET` -- this repo's documentation templates and conventions.
 - `LANGUAGE SERVERS` -- which languages answered the task agent's probe.
 - `CODEGRAPH` -- whether a CodeGraph tool answered the task agent's probe and a `.codegraph/` index exists.
-- `FREEFORM DIR` -- your own directory for freeform work and every scratch file you write.
-- `FREEFORM SHEET` -- the path of `references/freeform.md`, given when your binder lists a
-  freeform file.
+- `SCRATCH DIR` -- your own directory outside the repo root for `@path` prose files and
+  temporary `proof --copy` bundles.
+- `FREEFORM DIR` -- your own directory for freeform work (`files/<path>` and `findings.json`),
+  and `FREEFORM SHEET` -- the path of `references/freeform.md`; both are given only when your
+  binder lists a freeform file.
 
 Read the binder and the copy from their paths. When your edit copy is missing from the packet,
 say so and stop.
@@ -50,7 +57,7 @@ Every command below runs `"<python>"` and `"<skill>/scripts/comment-review.py"` 
 1. **Read your binder end to end.** Rule on every review place in it with one of
    the seven instructions. File each ruling with its own invocation of `mark`.
 2. **Open the code for every slot.** `raw_text` tells you where the paragraph is; the code
-   beside or below it tells you whether it is true. The file you open is the one in `REPO ROOT`,
+   beside or below it tells you whether it is true. The file you open is the one in `PROOF ROOT`,
    the same text your addresses and anchors were taken from.
 3. **Settle each claim by evidence.** Grep, read the definition and its callers, run the worked
    example. Where your tools include LSP and the packet says a server answered for that
@@ -101,7 +108,7 @@ Each series is counted by its own addresser, so ask for an address by the line o
 belongs to:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" addresses find --repo "<REPO ROOT>" --file "<path>" --line LINE --series a|b|c|f
+"<python>" "<skill>/scripts/comment-review.py" addresses find --repo "<PROOF ROOT>" --file "<path>" --line LINE --series a|b|c|f
 ```
 
 It prints one line per place: its address and its anchor. Your binder holds only the places
@@ -112,8 +119,12 @@ asked with `--line '<module>'`, or the closing gap, documentation and back matte
 names both of the file's own; choose between them by address. You ask with a line and answer
 with an address.
 
-Your copy carries no `f` slot. Any role may mark an `f` place it looks up, and the human approves
-each change to one individually.
+Your copy carries no `f` slot (`f` places are frontmatter or backmatter, never seeded in
+`BINDER`). Any role may look up an `f` place with `addresses find --series f` to mark it
+`clean` or `query`. Only `ownership-context` (at stage `4a`) may `move` prose out of or into
+an `f` place, which asks the author via `[[matter_approval]]` before `collate` accepts it. No
+other role may `move` touching an `f` place, and no role, turn rewrite, or copy-chief `recast`
+may edit an `f` place in place.
 
 ## The Edit Copy
 
@@ -150,17 +161,17 @@ as they are, and sets the five fields that are yours:
 | field | what it carries |
 | --- | --- |
 | `instruction` | one of the seven; `null` until you rule |
-| `claim` | an object whose keys your instruction sets -- the table below. The key naming the existing sentence is checked against `raw_text` |
+| `claim` | an object whose keys your instruction sets -- the table below. The key naming the existing sentence is checked against the page's text at that address |
 | `reason` | what you derived from the sources, and why the claim is wrong -- one sentence |
-| `sources` | one `{ "cite": "file:line", "verbatim": "the text at it", "ran": "the command" }` per place you examined |
-| `change` | the paragraph as it reads with this one ruling applied, as raw text, with its indentation and comment markers as they sit on disk |
+| `sources` | one `{ "cite": "path@cue or path:line", "verbatim": "the text at it", "ran": "the command" }` per place you examined (`ran` optional) |
+| `change` | for `drop`, `correct` and `patch`, the paragraph as raw text with this one ruling applied (indentation and comment markers as on disk); for `add`, the text that arrives; for `move`, the snippet leaving the origin |
 
 ### Filing a ruling
 
 One invocation per ruling:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<REPO ROOT>" \
+"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<PROOF ROOT>" \
   --address <the slot's address> --instruction correct \
   --false 'the clause as it stands' --true 'the clause as it should read' \
   --reason 'what you derived, and why the claim is wrong' \
@@ -170,14 +181,20 @@ One invocation per ruling:
 - **The claim's keys are flags by name**: `--false --true` for `correct`, `--from --to` for
   `patch` and `move`, `--drop` for `drop`, `--missing --anchor` for `add`, `--shape --attempted
   --settles` for `query`. `mark` names any flag the instruction lacks or does not take.
-- **`change` is built for you** for `correct`, `patch` and `drop`, by substituting the clause
-  you quote inside `raw_text`. Quote a clause that appears in the paragraph exactly once.
-- **`add` and `move` take `--change`**, the text that arrives, and `--raw-text`, the paragraph
-  as it will read with that text in, keeping every word already there. For an `add` at an empty
-  place the two are the same text, and `--raw-text` may be left off; a `move` always takes it.
-- **A source is `--cite path:line`**, repeatable. `--verbatim` and `--ran` bind to the `--cite`
-  before them. Without `--verbatim`, the cited line is read from the file for you.
-- **A value that spans lines is a file**: write it under `FREEFORM DIR` with your file-write tool
+- **`change` is built for you** for `correct`, `patch` and `drop` by substituting or removing
+  the clause you quote inside `raw_text`; quote a clause that appears in the paragraph exactly
+  once. All three also accept an explicit `--change` override (for example, when a rewrite
+  adjusts surrounding words or wrapping beyond the quoted clause); `clean` and `query` take no
+  `--change`.
+- **`add` and `move` require `--change`**; `--raw-text` (the destination paragraph keeping every
+  word already there and every word of `--change`) is required on every `move` and on an `add`
+  at a place already holding prose, omitted or equal on an `add` at an empty place, and
+  forbidden on every other instruction.
+- **A source is `--cite path@cue` or `--cite path:line`**, repeatable. `--verbatim` and
+  `--ran` bind to the `--cite` before them. Without `--verbatim`, `mark` fills it from the
+  place's text or anchor (other than `'<module>'` or `'<eof>'`) for `path@cue`, or from that
+  exact non-blank 1-based line for `path:line`.
+- **A value that spans lines is a file**: write it under `SCRATCH DIR` with your file-write tool
   and pass `'@path'`, quoted so PowerShell does not read the `@`. A value opening with `@` is
   always read as a path, so a literal one goes in a file too, as does one holding a `'`.
   Single-quote every other value, so the shell passes it as typed.
@@ -196,14 +213,17 @@ requires a ruling; file its replacement before returning the copy.
 
 ### What makes a mark stand
 
-- **`claim` and `change` state the same edit twice**, and must agree:
-  the difference between `raw_text` and `change` is exactly the sentence your `claim` names.
+- **`claim` and `change` state the same edit twice**: for `correct`, `patch` and `drop`, they
+  state the edit against the page's base paragraph (for `add` and `move`, `--raw-text` holds
+  every word of the destination base plus every word of `--change`).
 - **One mark makes one edit.** Three edits to one paragraph are three marks, each showing the
   paragraph with its own edit alone. Each reads unfinished on its own, and the copy chief
   composes them.
-- **Each source carries a line, and its `verbatim` is checked**: the text must appear within
-  three lines of the cited line. Cite every site you opened -- a claim often needs the
-  definition and its callers.
+- **Every source `verbatim` is verified**: a `path@cue` cite must be spelled as printed, with
+  `verbatim` in its text or anchor (other than `'<module>'` or `'<eof>'`); a `path:line` cite
+  must start `verbatim` on that exact 1-based line (matching consecutive lines when
+  multi-line). Cite every site you opened -- a claim often needs the definition and its
+  callers.
 - **`ran` carries the command** whenever a grep, a test or a run settled that source.
 - **A source may cite any place in the library** -- every file in the project under review.
   Where two places disagree, mark the one that is wrong and cite the other as the evidence.
@@ -269,12 +289,17 @@ A third question: is the sentence the rule, or one instance of it? When a reader
 case the code governs and the sentence leaves out, it is written too narrowly, and the ruling
 is a `patch` to the general rule.
 
+A count standing in for the things it counts, or a passive that drops or delays the actor, is a
+`patch`: name the things, and the actor first.
+
 ### `add`
 
 An `add` cites the empty place the prose belongs in, and its finding is a constraint the code
-holds that no prose states. Ask `addresses find` for that place by the line of code it belongs to
--- an anchor is a line of code, `def f():` -- and file the mark at that address. Pass the
-anchor claim with `--anchor`, naming that line of code in backticks.
+holds that no prose states. Ask `addresses find --line` with the 1-based line number (or
+`'<module>'` / `'<eof>'`) and file the mark at the returned address. A seeded slot's `anchor`
+field is the line of code at that line (such as `def compute_rates(plan, period):`), whereas
+`add`'s `--anchor` flag (`claim.anchor`) takes the owning declaration's symbol identifier in
+backticks -- e.g. "`compute_rates`", or "`<module>`" for module-level prose.
 
 ### `move`
 
@@ -284,9 +309,9 @@ snippet that leaves, appearing in the origin exactly once, and `--raw-text` is t
 paragraph as it will read:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<REPO ROOT>" \
+"<python>" "<skill>/scripts/comment-review.py" mark --edit-copy "<EDIT COPY>" --repo "<PROOF ROOT>" \
   --address <the origin> --instruction move --from <the origin> --to <the destination> \
-  --change '@<FREEFORM DIR>/snippet.txt' --raw-text '@<FREEFORM DIR>/destination.txt' \
+  --change '@<SCRATCH DIR>/snippet.txt' --raw-text '@<SCRATCH DIR>/destination.txt' \
   --reason 'why it belongs there' --cite path:line
 ```
 
@@ -309,9 +334,19 @@ holding a `clean` that cites none.
 A `query` is the ruling on a claim you tried to settle and could not. It carries the sources
 you examined and one of three shapes, keyed on who resolves it:
 
-- `outside-my-role` -- the paragraph's subject lies outside your remit. Quote the line that
-  fixes its subject, and say in `reason`, in your role file's own terms, what about that
-  subject your remit leaves out.
+- `outside-my-role` -- file this **only** when every sentence in the paragraph makes claims
+  strictly outside your role file's remit and zero claims inside it (for example: line-local
+  bound arithmetic with no module-argument or caller-fence bearing when you are
+  `module-context`; module-surface or multi-function cohesion with no local state, constraint, or
+  example claim when you are `block-context`). `ownership-context` judges anchoring on every
+  paragraph, so a paragraph's subject never puts its anchoring outside `ownership-context`'s
+  remit. When a paragraph holds at least one claim inside your remit alongside claims outside it,
+  rule on the claim(s) in your remit (`clean`, `correct`, `patch`, `drop`, `move`, or another
+  `query` shape) rather than `outside-my-role`. Never file `clean` on a paragraph you did not
+  verify because its claims belong to another role; `clean` certifies every claim in your remit
+  was checked against the code. When filing `outside-my-role`, cite and quote the code line that
+  fixes the paragraph's subject, and state in `reason` what remit axis your role file excludes
+  and which scope owns that claim.
 - `unable-to-determine` -- you looked and the evidence does not decide it.
 - `human-review-necessary` -- the sentences or the code contradict each other and only the
   author's intent decides it. The task agent asks the author and hands you the answer.
@@ -367,8 +402,9 @@ Once the code changes, the TODO is a claim the next review checks like any other
 The four roles read the same code from different scopes and can rule differently on one
 sentence. Mark what your role sees; the copy chief rules on the rest. When several roles raise
 the same code concern at one place, the task agent asks the author once and records one
-`[[answer]]` at that place; each asking role replaces its `query` from that answer, and the
-copy chief composes any resulting prose and `TODO:` comment across roles at stage 5.
+`[[code_concern]]` entry in `human.toml` keyed by `at` (holding every asking role's claim
+under `asked`); each asking role receives that shared entry and replaces its `query` via `mark`
+(or `diff_mark` in a turn), and the copy chief rules on any resulting divergence at stage 5.
 
 ## A freeform file
 
@@ -378,56 +414,88 @@ your binder lists one.
 ## When you are sent a batch
 
 A run that takes turns sends each role a batch: one slot for every carried-forward place the
-role owes. Your packet names the batch, your role, the master proof it went out with, and the
-path to write your answers to. Each slot carries the place's `address` and `anchor`, its
-`question`, `raw_text` -- the text being put to you -- `sides`, each role's proposed text by
-role, and `read_from`, the tree your citations resolve against. Keep what the slot carries and
-add your answer.
+role owes. Your turn packet hands you `BATCH` (your shard's or role's sent turn batch), your
+`role`, `MANUSCRIPT ROOT`, `PROOF ROOT`, `PROOF VIEWS`, `SCRATCH DIR`, and `ANSWERS OUT` (`<ANSWERS>`, the path `diff_mark`
+writes in `{ "<role>": [ ... ] }` shape). Never hand-edit `ANSWERS OUT` with a file-write tool;
+inspect and answer every slot solely with `diff_mark`:
 
-Answer every slot. Write your answers with your file-write tool, as a list of the slots you
-were sent; `check --contract` prints the shape each answer takes.
+1. **Inspect your sent slots.** Each `escalation` and `composition` slot carries `sides` and,
+   when `sides` is non-empty, a three-way `diff3` view showing `<<<<<<< conflict`,
+   `||||||| base`, each role's side separated by `======= <role>`, and `>>>>>>> end`. Each
+   `composition` slot also carries the composed `raw_text` (check any `<path>.diff3` under
+   `PROOF VIEWS` when earlier stages composed edits). Each `placement` slot carries `address`,
+   `to`, and `movers` with each mover's `snippet` and arrival `raw_text`.
 
-You may answer one slot more than once, one answer for each sentence you rule on; the turn
-composes your rewrites against the slot's text. Answers that contradict each other -- two
-rewrites that change the same words, a `clean` beside a rewrite, or `hold` beside `withdraw` --
-are refused, and the slot comes back to you.
+   ```bash
+   "<python>" "<skill>/scripts/comment-review.py" diff_mark --sent "<BATCH>" --role <your role> --show
+   ```
 
-- **An `escalation`** asks whether your finding still stands. Answer with a `reason` and one
-  of: `hold` keeps your mark, `withdraw` takes it back, or `correct` or `patch` replaces its
-  text with `change`, the whole updated paragraph as raw text.
-- **A `composition`** asks whether the slot's `raw_text` is right. Compare `raw_text` against
-  the place's `base` and `sides` in the master proof (a three-way `diff3` view of base, each
-  role's side, and the composed text) to catch doubled words, broken pointers, or dropped
-  qualifiers where two roles' edits met. Answer `clean`, `query`, `correct` or `patch`, each
-  with a `reason`. `correct` and `patch` carry `change`, the whole updated paragraph as raw
-  text, and no `claim` keys; they and `clean` owe a source. A `query` takes the `claim` keys
-  it takes in your copy and one of the three shapes.
-- **At an `add`'s empty place**, where the add is another role's, the slot's text is the add's.
-  Your `clean` agrees; an `outside-my-role` or `unable-to-determine` query abstains.
-- **A `placement`** asks whether a move's paragraph belongs at its destination. Its slot
-  carries `address`, the origin; `to`, the destination; and `movers`, one entry for each role
-  that filed the move, with its `snippet`, the text that leaves, and its `raw_text`, the
-  paragraph it arrives as. Read both ends before you answer: `agree` says the origin reads
-  right with the snippet gone and the destination reads right with it arrived. Answer with a
-  `reason` and one of:
+   Narrow to one slot with `--address <address>` and, for a placement, `--to <destination>`.
 
-| answer | who gives it | what it does |
-| --- | --- | --- |
-| `agree` | any role sent the slot | accepts the placement |
-| `stet` | any role sent the slot | refuses the placement; the copy chief rules the move |
-| `withdraw` | a role that filed the move | withdraws the move |
-| `query` | any role sent the slot | `human-review-necessary` goes to the author; the other two shapes abstain |
+2. **File one validated answer per slot with `diff_mark`.** Write multi-line `--change` or
+   `--reason` to a file under `SCRATCH DIR` and pass `'@<path>'`, single-quoted:
+
+   ```bash
+   "<python>" "<skill>/scripts/comment-review.py" diff_mark --sent "<BATCH>" --answers "<ANSWERS>" \
+     --role <your role> --address <address> [--to <destination>] --instruction <instruction> \
+     [--side <other role>] [--change '@<SCRATCH DIR>/answer.txt'] \
+     [--shape <shape> --attempted '<what you tried>' --settles '<what settles it>'] \
+     --reason '<why>' [--cite <path@cue|path:line> [--ran '<command>']] [--repo "<PROOF ROOT>"] [--append]
+   ```
+
+   By default `diff_mark` writes or replaces your answer at that slot in the batch's slot order.
+   Pass `--append` to file a second composable sentence rewrite on the same slot (contradictory
+   answers at one slot -- two rewrites changing the same words, a `clean` beside a rewrite, or
+   `hold` beside `withdraw` -- are refused), or `--clear` (with `--sent`, `--answers`, `--role`,
+   `--address`, and optional `--to`) to clear your answer(s) at a slot before re-filing.
+
+3. **Answer each question type:**
+   - **`escalation`**: asks whether your finding still stands after seeing the three-way `diff3`
+     conflict view (`||||||| base` against every proposing role's side). File `--reason` and one
+     of:
+     - `hold` -- keeps your side as proposed;
+     - `withdraw` -- takes your proposal back;
+     - `agree --side <other role>` -- adopts another proposing role's side on that slot verbatim;
+     - `correct` or `patch` -- proposes an updated whole paragraph via `--change` (`'@<path>'`)
+       with `--cite` resolving against `PROOF ROOT`.
+   - **`composition`**: asks whether the composed `raw_text` reads right against the base text
+     and each role's side (checking for doubled words, broken pointers, or dropped qualifiers
+     where edits met). File `--reason` and:
+     - `clean` with `--cite` when the composed paragraph is true and whole (or agrees with
+       another role's `add` at an empty place);
+     - `query` with `--shape`, `--attempted`, and `--settles` (`outside-my-role` or
+       `unable-to-determine` abstains at another role's `add`; `human-review-necessary` asks the
+       author);
+     - `withdraw` with `--reason` (only by a role holding a side at this place, and not at an
+       agreed move endpoint -- withdraw on `placement` instead);
+     - `correct` or `patch` with `--change` (`'@<path>'`, the whole updated paragraph as raw
+       text, no claim keys) and `--cite`.
+   - **`placement`**: asks whether a move belongs at its destination (`--address <origin> --to
+     <destination>`). Read both ends in `PROOF ROOT` before answering with `--reason` and one of:
+
+     | answer | who gives it | what it does |
+     | --- | --- | --- |
+     | `agree` | any role sent the slot | accepts the placement |
+     | `stet` | any role sent the slot | refuses the placement; the copy chief rules the move |
+     | `withdraw` | a role that filed the move | withdraws the move |
+     | `query` | any role sent the slot | `human-review-necessary` goes to the author; the other two shapes abstain |
+
+4. **Check your answers before returning:**
+
+   ```bash
+   "<python>" "<skill>/scripts/comment-review.py" check --answers "<ANSWERS>" --sent "<BATCH>" --role <your role> --repo "<PROOF ROOT>"
+   ```
 
 ## Before you return: run the check
 
 Check your copy from the repo root:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" check --edit-copy "<EDIT COPY>" --binder "<BINDER>" --repo "<REPO ROOT>"
+"<python>" "<skill>/scripts/comment-review.py" check --edit-copy "<EDIT COPY>" --binder "<BINDER>" --repo "<PROOF ROOT>"
 ```
 
 It names every slot still `null`, every mark that will not read, every `claim` quoting a
-sentence outside its paragraph, and every cite whose line does not match. Fix the copy and run
+sentence outside its paragraph, and every cite that does not resolve or match. Fix the copy and run
 it again until it exits 0 or 5. Exit 2 from `check` or `mark` means an input will not read, and
 no mark corrects it: hand the copy back to the task agent with the lines printed, and mark
 nothing more.
@@ -436,35 +504,38 @@ Whenever your marks change any page (on exit 0, or on exit 5 while human queries
 pull and read your own proof before returning:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<REPO ROOT>" --out "<FREEFORM DIR>/proof"
+"<python>" "<skill>/scripts/comment-review.py" proof --copy "<EDIT COPY>" --repo "<PROOF ROOT>" --out "<SCRATCH DIR>/proof"
 ```
 
-Use a fresh directory under `FREEFORM DIR` (for example `<FREEFORM DIR>/proof`, removing the
-temporary proof directory before returning or picking a fresh name if re-pulling). Read
-`<path>.diff` (every changed paragraph's diff against its base, plus any pending human
-queries) and, when two or more marks compose on one paragraph, `<path>.diff3` (base, each
-mark's side, and the composed paragraph) alongside the set page. Check for misplaced delimiter or
-quote boundaries, doubled or orphaned words, broken pointers, or spacing slips at `drop`
-boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a fresh
-`proof --copy` until the comparison views read right before returning the copy.
+Use `<SCRATCH DIR>/proof` (or another fresh directory under `SCRATCH DIR` on a later preview) as
+`--out`, removing temporary proof output before returning. Inside that directory, read
+`views/<path>.diff` (every changed paragraph's diff against its base, plus any pending human
+queries) and, when two or more marks compose on one paragraph, `views/<path>.diff3` (base, each
+mark's side, and the composed paragraph) alongside the set page in `pages/<path>`. Check for
+misplaced delimiter or quote boundaries, doubled or orphaned words, broken pointers, or spacing
+slips at `drop` boundaries. Withdraw and re-mark any defective mark, re-run `check`, and pull a
+fresh `proof --copy` until the comparison views read right before returning the copy.
 
-Exit 5 means human input is pending: a `human-review-necessary` query or approval of a change
-to the file's matter. After checking and inspecting your proof views whenever your marks change
-any page, hand the copy back so the task agent can ask the author.
+Exit 5 means human input is pending: a `human-review-necessary` query or `[[matter_approval]]`
+for an `ownership-context` `move` touching an `f` place. After checking and inspecting your
+proof views whenever your marks change any page, hand the copy back so the task agent can ask
+the author.
 
 For a batch's answers:
 
 ```bash
-"<python>" "<skill>/scripts/comment-review.py" check --answers "<ANSWERS>" --sent "<BATCH>" --role <your role> --repo "<REPO ROOT>"
+"<python>" "<skill>/scripts/comment-review.py" check --answers "<ANSWERS>" --sent "<BATCH>" --role <your role> --repo "<PROOF ROOT>"
 ```
 
-`check --edit-copy` and `check --answers` read their cites against `REPO ROOT`, as `mark` does.
+`check --edit-copy` and `check --answers` read their cites against `PROOF ROOT`, as `mark` and
+`diff_mark` do.
 `check --answers` also pairs each answer to the slot you were sent and reads it against that
 slot's question. Run it until it exits 0 or 5.
 
-**When the task agent hands you the author's answer to your query** -- an `[[answer]]` section
-at the place or move `at` naming your role and question (or naming `copy-chief` or another
-asking role when a code concern at `at` was collapsed across roles) and the answer -- replace
-that query with the ruling the answer settles. In a copy, run
+**When the task agent hands you the author's answer to your query** -- a `[[question]]` entry
+naming your role, `at`, and question, or a `[[code_concern]]` entry keyed by `at` whose `asked`
+list includes your role and question -- replace that query with the ruling the answer settles.
+In a copy, run
 `mark --edit-copy "<EDIT COPY>" --withdraw --address <at> --instruction query` and file the ruling the answer settles;
-in a batch, rewrite your answer at that slot. Then run the check and proof steps again.
+in a batch, replace that slot's answer with `diff_mark` (without `--append`, or `--clear` then
+`diff_mark`). Then run the check (and, for a copy, proof) steps again.

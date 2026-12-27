@@ -20,8 +20,8 @@ def read_from_problem(loaded: dict) -> str:
     `{"root": str}`, and `"stage": str` where `stage open` built the tree
     for a stage.
 
-    The check is here, not in `seed` alone: `commands.distribute.main` calls
-    `seed` immediately after `load_binder` returns a binder, and
+    The check is here, not in `seed` alone: `flows.fan_out` calls
+    `seed` immediately after a binder is loaded, and
     `Binder.deserialize` runs this function once its `pages` read, so a field
     `seed` requires and nothing checked could only surface as a crash. Raising
     is not refusing: a refusal in this module is a named reason, which a command

@@ -27,11 +27,6 @@ class Imprint:
     reading: ReadingContext
 
 
-def compatible_contexts(saved: ReadingContext, current: ReadingContext) -> bool:
-    """Return whether all saved and current context fields match."""
-    return saved == current
-
-
 def resolve_context(definition: LanguageDefinition) -> ReadingContext:
     """Return the reading context a definition reads with."""
     return ReadingContext(definition.language, definition.reader)

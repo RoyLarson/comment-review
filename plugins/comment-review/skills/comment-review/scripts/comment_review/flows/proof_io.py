@@ -2,11 +2,10 @@
 
     load_binder(path)   -> (Binder | None, problems)
     load_copy(path)     -> (the edit_copy wire dict, problems)
+    decode_copy(path, raw) -> (EditCopy | None, problems)
     load_proof(path)    -> (MasterProof | None, problems)
-    load_docket(path)   -> (Docket | None, problems)
     load_topology(path) -> (list[Stage] | None, problems)
-    load_answers(path)  -> (tuple[HumanAnswer, ...], problems)
-    decode_proof(path, raw) -> (MasterProof | None, problems)
+    load_human_ledger(path) -> (HumanLedger, problems)
     load_batch(path)    -> (role -> slots, problems)
     load_value(path)    -> (any JSON value, problems)      a role's answers, the rulings
     load_text(path)     -> (the text | None, problems)     the jacket's text
@@ -27,15 +26,16 @@ through here refuses a file in one wording, and a change to the read is one edit
 import json
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from comment_review import exceptions
 from comment_review.binder.binder import Binder
+from comment_review.desk.proof.chief_copy import ChiefCopy
+from comment_review.desk.proof.edit_copy import EditCopy
 from comment_review.desk.proof.master_proof import MasterProof
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import read as read_topology
-from comment_review.docket.docket import Docket
-from comment_review.flows.human import HumanAnswer, read_answers
+from comment_review.flows.human import HumanLedger, read_human_ledger
 from comment_review.machine.json_object import object_of
 from comment_review.machine.repo import write_raw
 
@@ -102,6 +102,39 @@ def load_copy(path: Path) -> tuple[dict, list[str]]:
     return (loaded, []) if loaded is not None else ({}, why)
 
 
+def load_chief_copy(path: Path) -> tuple[ChiefCopy | None, list[str]]:
+    """One post-fold `ChiefCopy` off disk, or every reason it is not one."""
+    loaded, why = _object(path, "chief_copy")
+    if loaded is None:
+        return None, why
+    return ChiefCopy.deserialize(str(path), loaded)
+
+
+_T = TypeVar("_T")
+
+
+def _decode(
+    path: Path,
+    raw: bytes,
+    noun: str,
+    deserialize: Callable[[str, object], tuple[_T | None, list[str]]],
+) -> tuple[_T | None, list[str]]:
+    """Decode raw UTF-8 bytes as a JSON object and validate with `deserialize`."""
+    try:
+        text = raw.decode("utf-8")
+    except exceptions.READ_ERRORS as err:
+        return None, [f"cannot read {path}: {err}"]
+    loaded, problem = object_of(text, noun)
+    if problem:
+        return None, [f"{path} is {problem}"]
+    return deserialize(str(path), loaded)
+
+
+def decode_chief_copy(path: Path, raw: bytes) -> tuple[ChiefCopy | None, list[str]]:
+    """Decode raw UTF-8 bytes as a post-fold `ChiefCopy` at `path`, or problems."""
+    return _decode(path, raw, "chief_copy", ChiefCopy.deserialize)
+
+
 def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
     """One master proof off disk, or every reason it is not one."""
     loaded, why = _object(path, "master_proof")
@@ -110,16 +143,9 @@ def load_proof(path: Path) -> tuple[MasterProof | None, list[str]]:
     return MasterProof.deserialize(str(path), loaded)
 
 
-def decode_proof(path: Path, raw: bytes) -> tuple[MasterProof | None, list[str]]:
-    """Decode raw UTF-8 bytes as a master proof at `path`, or return problems."""
-    try:
-        text = raw.decode("utf-8")
-    except exceptions.READ_ERRORS as err:
-        return None, [f"cannot read {path}: {err}"]
-    loaded, problem = object_of(text, "master_proof")
-    if problem:
-        return None, [f"{path} is {problem}"]
-    return MasterProof.deserialize(str(path), loaded)
+def decode_copy(path: Path, raw: bytes) -> tuple[EditCopy | None, list[str]]:
+    """Decode raw UTF-8 bytes as an edit copy at `path`, or return problems."""
+    return _decode(path, raw, "edit_copy", EditCopy.deserialize)
 
 
 def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:
@@ -140,14 +166,6 @@ def load_batch(path: Path) -> tuple[dict[str, list], list[str]]:
     return batch, []
 
 
-def load_docket(path: Path) -> tuple[Docket | None, list[str]]:
-    """One docket off disk, or every reason it is not one."""
-    loaded, why = _object(path, "docket")
-    if loaded is None:
-        return None, why
-    return Docket.deserialize(str(path), loaded)
-
-
 def load_topology(path: Path) -> tuple[list[Stage] | None, list[str]]:
     """One topology TOML file off disk, or every reason it will not load."""
     text, err = _read_utf8(path)
@@ -159,17 +177,17 @@ def load_topology(path: Path) -> tuple[list[Stage] | None, list[str]]:
     return stages, []
 
 
-def load_answers(path: Path) -> tuple[tuple[HumanAnswer, ...], list[str]]:
-    """The human's TOML answers file off disk, or every reason it will not read."""
+def load_human_ledger(path: Path) -> tuple[HumanLedger, list[str]]:
+    """The three-table TOML `human.toml` ledger off disk, or read problems."""
     text, err = _read_utf8(path)
     if text is None:
         if isinstance(err, OSError) and err.filename:
-            return (), [str(err)]
-        return (), [f"cannot read {path}: {err}"]
-    answers, problems = read_answers(text, str(path))
+            return HumanLedger(), [str(err)]
+        return HumanLedger(), [f"cannot read {path}: {err}"]
+    ledger, problems = read_human_ledger(text, str(path))
     if problems:
-        return (), problems
-    return tuple(answers), []
+        return HumanLedger(), problems
+    return ledger, []
 
 
 def repo_root_of(repo: str | None, read_froms: Iterable[object] = ()) -> Path | None:

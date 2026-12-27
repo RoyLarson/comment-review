@@ -1,12 +1,11 @@
 """A paragraph's comment form: read from its raw text, and restored to it.
 
-`comment_form` parses a comment's markers and fragments for `Paragraph.text`
-and `desk.marks.rules`; `Comment` and `Fragment` hold what it found and take
-prose out of that form.
+`comment_form` and `comment_at` parse a comment's markers and fragments for
+`Paragraph.text` and `desk.marks.rules`; `Comment`, `Docstring`, and `Fragment`
+hold what they found and take prose out of that form.
 
-`CommentSpan` is one comment as its language's reader scans it --
-`reading.rust.scanner` returns them -- and `comment_form` cuts a paragraph into
-fragments at them.
+Language-specific paragraph scanning dispatches through `ReaderBinding` in
+`reading.readers`.
 """
 
 import re
@@ -17,30 +16,49 @@ from dataclasses import dataclass, field
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from comment_review import constants
+from comment_review.reading.addresser import cue_of
 from comment_review.reading.definitions import LanguageDefinition
-from comment_review.reading.language import (
-    INSTALLED_REGISTRY,
-    documents_in_literals,
-    line_comment_marker,
-)
+from comment_review.reading.diagnostics import ReadFailure
+from comment_review.reading.language import line_comment_marker
 from comment_review.reading.series import Series
+from comment_review.reading.source import (
+    BodyLine,
+    CommentSpan,
+    Delimiter,
+    body_line,
+    indent_width,
+)
+
+if TYPE_CHECKING:
+    from comment_review.reading.readers import ParagraphScanner
 
 
-@dataclass(frozen=True)
-class CommentSpan:
-    """One comment in a paragraph's raw text, as its language's own reader reads it.
+def split_base_indent(line: str, base_indent: int) -> tuple[str, str, int]:
+    """Split leading whitespace up to `base_indent` columns (4-space tabs).
 
-    `start` and `end` are offsets into the raw text; `closer` is empty for a
-    line comment.
+    Returns `(raw_prefix, raw, relative_indent)` without clamping negative
+    outdents. When a tab crosses `base_indent`, it stays in `raw` so
+    `raw_prefix + raw` reconstructs `line`.
     """
-
-    start: int
-    end: int
-    opener: str
-    closer: str
+    if not line.strip():
+        return "", line, 0
+    ws_len = len(line) - len(line.lstrip(" \t"))
+    ws = line[:ws_len]
+    rel = indent_width(ws) - base_indent
+    if rel < 0 or base_indent <= 0:
+        return "", line, rel
+    col = 0
+    cut = 0
+    while cut < ws_len:
+        step = 4 - (col % 4) if ws[cut] == "\t" else 1
+        if col + step > base_indent:
+            break
+        col += step
+        cut += 1
+    return line[:cut], line[cut:], rel
 
 
 @dataclass(frozen=True)
@@ -56,6 +74,12 @@ class Fragment:
     positions: tuple[int, ...] = ()
     suffix: str = ""
     newline: str = "\n"
+    delimiter: Delimiter = field(default_factory=Delimiter)
+    body_lines: tuple[BodyLine, ...] = ()
+    allow_first_hanging: bool = False
+    opener_raw: str = ""
+    closer_raw: str = ""
+    can_splice: bool = True
 
     def cut(self, start: int, end: int) -> str | None:
         """This fragment's raw text with its prose `[start, end)` taken out.
@@ -391,10 +415,14 @@ class Comment:
             return True
         grammar = self._grammar
         if grammar.scanner is not None:
-            orig_spans = grammar.scanner(self.raw_text)
-            new_spans = grammar.scanner(result)
-            if orig_spans:
-                if not new_spans:
+            orig_spans = grammar.scanner(self.raw_text, self._series, self._newline)
+            new_spans = grammar.scanner(result, self._series, self._newline)
+            if (
+                orig_spans is not None
+                and not isinstance(orig_spans, Comment)
+                and orig_spans
+            ):
+                if new_spans is None or isinstance(new_spans, Comment) or not new_spans:
                     return False
                 allowed = {(span.opener, span.closer) for span in orig_spans}
                 if any((span.opener, span.closer) not in allowed for span in new_spans):
@@ -403,28 +431,20 @@ class Comment:
                     self.raw_text, orig_spans
                 ) and not _all_nonspace_inside(result, new_spans):
                     return False
-            reread = _scanned_form(
-                grammar,
-                self._series,
-                result,
-                self._anchor,
-                new_spans,
-                newline=self._newline,
-            )
+            elif orig_spans is not None and new_spans is None:
+                return False
+            if isinstance(new_spans, Comment):
+                reread = new_spans
+            else:
+                reread = _scanned_form(
+                    grammar,
+                    self._series,
+                    result,
+                    self._anchor,
+                    new_spans,
+                    newline=self._newline,
+                )
         else:
-            if (
-                grammar.in_literals
-                and grammar.definition is not None
-                and self._series is Series.DECLARED
-            ):
-                from comment_review.reading.docstring import first_literal
-
-                if (
-                    first_literal(self.raw_text.lstrip(), grammar.definition)
-                    is not None
-                ):
-                    if first_literal(result.lstrip(), grammar.definition) is None:
-                        return False
             reread = Comment(
                 result,
                 (
@@ -438,6 +458,55 @@ class Comment:
                 ),
             )
         return re.sub(r"\s+", " ", reread.text).strip() == expected
+
+
+@dataclass(frozen=True)
+class Docstring(Comment):
+    """One docstring's prose mapped to payload spans inside its literals."""
+
+    spans: tuple[tuple[tuple[int, int], ...], ...]
+    suffix: str
+    #: The grammar an edit is re-read with; not part of the docstring's value.
+    definition: LanguageDefinition = field(compare=False, repr=False)
+    #: The decided line ending used when rebuilding a trailing suffix.
+    newline: str = field(default="\n", compare=False, repr=False)
+    #: Callback to re-read an edited expression in its language reader.
+    _reread: Callable[[str, LanguageDefinition, str], "Docstring | None"] | None = (
+        field(default=None, kw_only=True, compare=False, repr=False)
+    )
+
+    def _without_range(self, start: int, end: int) -> str | None:
+        remaining = self.text[:start] + self.text[end:]
+        if not remaining.strip():
+            return self.suffix
+        if self._reread is None:
+            return None
+        deleted = {
+            at
+            for spans in self.spans[start:end]
+            for left, right in spans
+            for at in range(left, right)
+        }
+        changed = "".join(c for at, c in enumerate(self.raw_text) if at not in deleted)
+        reread = self._reread(changed, self.definition, self.newline)
+        if reread is None or reread.text != re.sub(r"\s+", " ", remaining).strip():
+            return None
+        return changed
+
+    def without_raw(self, start: int, end: int) -> str | None:
+        """Remove prose in a raw range.
+
+        Preserve literal boundaries while prose remains. Remove an emptied
+        expression, or return None if the edit cannot be set.
+        """
+        selected = [
+            at
+            for at, spans in enumerate(self.spans)
+            if any(left < end and start < right for left, right in spans)
+        ]
+        if not selected:
+            return self.raw_text
+        return self._without_range(selected[0], selected[-1] + 1)
 
 
 def _all_nonspace_inside(text: str, spans: tuple[CommentSpan, ...]) -> bool:
@@ -475,12 +544,10 @@ class _Grammar(NamedTuple):
 
     #: The installed definition, or None for a path no language covers.
     definition: LanguageDefinition | None
-    #: Whether the language documents in string literals, as Python does.
-    in_literals: bool
     #: The marker that opens a line comment, or "" where the definition has none.
     marker: str
-    #: The reader's comment scanner, or None where the reader offers none.
-    scanner: Callable[[str], tuple[CommentSpan, ...] | None] | None
+    #: The reader's paragraph scanner, or None where the reader offers none.
+    scanner: "ParagraphScanner | None"
 
 
 @cache
@@ -490,19 +557,28 @@ def _grammar_for(suffix: str) -> _Grammar:
     Selection is by suffix alone, and the installed registry does not change
     while the process runs, so each suffix is resolved once.
     """
-    path = Path(f"m{suffix}")
-    value = INSTALLED_REGISTRY.for_path(path)
-    scanner = None
-    if value is not None and value.reader == "rust-lexical":
-        # Imported here: the Rust scanner imports this module for `CommentSpan`.
-        from comment_review.reading.rust.scanner import comment_scanner
+    from comment_review.reading.readers import reader_for
 
-        scanner = comment_scanner(value)
-    return _Grammar(
-        value,
-        documents_in_literals(path),
-        line_comment_marker(path),
-        scanner,
+    path = Path(f"m{suffix}")
+    selected = reader_for(path)
+    if selected is None or isinstance(selected, ReadFailure):
+        return _Grammar(None, "", None)
+    definition, binding = selected
+    scanner = (
+        binding.scan_paragraph(definition)
+        if binding.scan_paragraph is not None
+        else None
+    )
+    return _Grammar(definition, line_comment_marker(path), scanner)
+
+
+def comment_at(
+    address: str, raw_text: str, *, anchor: str = "", newline: str = "\n"
+) -> Comment:
+    """The assigned form and prose carried by this address's raw text."""
+    named = cue_of(address)
+    return comment_form(
+        Path(named.path), Series.of(named.cue), raw_text, anchor, newline=newline
     )
 
 
@@ -523,39 +599,49 @@ def comment_form(
     raw_text = constants.without_mark(raw_text)
     grammar = _grammar_for(path.suffix.lower())
     if grammar.scanner is not None:
-        found = grammar.scanner(raw_text)
-        return _scanned_form(grammar, series, raw_text, anchor, found, newline=newline)
-    value = grammar.definition
-    first_string: str | None = None
-    scanned = False
-    if value is not None and grammar.in_literals and series is Series.DECLARED:
-        # Imported here: `docstring` imports this module for `Comment` and `Fragment`.
-        from comment_review.reading.docstring import _concatenated_or_first
-
-        docstring, first_string = _concatenated_or_first(
-            raw_text, value, newline=newline
+        scanned = grammar.scanner(raw_text, series, newline)
+        if isinstance(scanned, Comment):
+            return scanned
+        return _scanned_form(
+            grammar, series, raw_text, anchor, scanned, newline=newline
         )
-        scanned = True
-        if docstring is not None:
-            return docstring
     return Comment(
         raw_text,
-        (
-            _comment_fragment(
-                grammar,
-                series,
-                raw_text,
-                anchor,
-                newline=newline,
-                first_string=first_string,
-                scanned=scanned,
-            ),
-        ),
+        (_comment_fragment(grammar, series, raw_text, anchor, newline=newline),),
         _grammar=grammar,
         _series=series,
         _anchor=anchor,
         _newline=newline,
     )
+
+
+def _shift_span(span: CommentSpan, delta: int) -> CommentSpan:
+    """Return `span` shifted by `delta`, keeping all metadata."""
+    return CommentSpan(
+        span.start + delta,
+        span.end + delta,
+        span.opener,
+        span.closer,
+        margin=span.margin,
+        suffix_separator=span.suffix_separator,
+        literal_indent_suffix=span.literal_indent_suffix,
+        can_splice=span.can_splice,
+    )
+
+
+@cache
+def _margin_prefix_re(margin: str) -> re.Pattern[str]:
+    return re.compile(r"^(\s*" + re.escape(margin) + r"(?:[ \t]+|$)|\s*)")
+
+
+@cache
+def _margin_strip_re(margin: str) -> re.Pattern[str]:
+    return re.compile(r"^\s*" + re.escape(margin) + r"(?:[ \t]|$)")
+
+
+@cache
+def _marker_rest_re(marker: str) -> re.Pattern[str]:
+    return re.compile(r"^\s*" + re.escape(marker) + r"[ \t]*")
 
 
 def _scanned_form(
@@ -573,30 +659,37 @@ def _scanned_form(
     before it, starts a fragment: at its line's start when it opens the line,
     or where it opens when something precedes it there. Line comments of one
     form run on as one fragment. Text before the first comment, such as a
-    shebang the matter holds, is a fragment of its own with no markers, and so
-    is a paragraph its reader finds no comment in.
+    shebang the matter holds, is a fragment of its own with no markers. When
+    the scanner returns None, the text is marked unparsed and non-spliceable.
     """
     if not found:
         return Comment(
             raw_text,
-            (_comment_fragment(grammar, series, raw_text, anchor, newline=newline),),
+            (
+                _comment_fragment(
+                    grammar,
+                    series,
+                    raw_text,
+                    anchor,
+                    newline=newline,
+                    unparsed=(found is None),
+                ),
+            ),
             _grammar=grammar,
             _series=series,
             _anchor=anchor,
             _newline=newline,
         )
     leading: list[Fragment] = []
-    if raw_text[: found[0].start].strip():
-        line_start = raw_text.rfind("\n", 0, found[0].start) + 1
+    line_start = raw_text.rfind("\n", 0, found[0].start) + 1
+    if raw_text[: found[0].start].strip() or line_start > 0:
         opens_line = not raw_text[line_start : found[0].start].strip()
         cut = line_start if opens_line else found[0].start
         leading.append(
             _comment_fragment(grammar, series, raw_text[:cut], anchor, newline=newline)
         )
         raw_text, whole = raw_text[cut:], raw_text
-        found = tuple(
-            CommentSpan(c.start - cut, c.end - cut, c.opener, c.closer) for c in found
-        )
+        found = tuple(_shift_span(c, -cut) for c in found)
         anchor = ""
     else:
         whole = raw_text
@@ -617,13 +710,23 @@ def _scanned_form(
     for n, comment in enumerate(opening):
         start = cuts[n]
         close_at = comment.end - len(comment.closer) - start if comment.closer else -1
+        shifted = CommentSpan(
+            comment.start - start,
+            close_at,
+            comment.opener,
+            comment.closer,
+            margin=comment.margin,
+            suffix_separator=comment.suffix_separator,
+            literal_indent_suffix=comment.literal_indent_suffix,
+            can_splice=comment.can_splice,
+        )
         parts.append(
             _comment_fragment(
                 grammar,
                 series,
                 raw_text[start : cuts[n + 1]],
                 anchor if n == 0 else "",
-                marks=(comment.opener, comment.closer, close_at),
+                span=shifted,
                 newline=newline,
             )
         )
@@ -637,24 +740,43 @@ def _scanned_form(
     )
 
 
+def _is_shebang_line(index: int, line: str) -> bool:
+    """Whether `line` is a line-0 `#!` shebang directive."""
+    return index == 0 and line.lstrip(" \t").startswith("#!")
+
+
+def _uniform_colon_marker(marker: str, lines: list[str]) -> str:
+    """Promote `#` to `#:` when every non-blank non-shebang line uses `#:`."""
+    if marker != "#":
+        return marker
+    extended = f"{marker}:"
+    candidates = [
+        line.lstrip()
+        for index, line in enumerate(lines)
+        if line.strip() and not _is_shebang_line(index, line)
+    ]
+    if candidates and all(line.startswith(extended) for line in candidates):
+        return extended
+    return marker
+
+
 def _comment_fragment(
     grammar: _Grammar,
     series: Series | None,
     raw_text: str,
     anchor: str,
-    marks: tuple[str, str, int] | None = None,
+    span: CommentSpan | None = None,
     *,
     newline: str = "\n",
-    first_string: str | None = None,
-    scanned: bool = False,
+    unparsed: bool = False,
 ) -> Fragment:
-    """One comment's prose and markers.
+    """One comment's prose, markers, delimiter metadata, and body lines.
 
-    `marks` is the comment's opener, closer and the closer's offset in
-    `raw_text`, as its reader scanned them, with an empty closer and -1 for a
-    line comment. Without them the language's line-comment marker applies.
+    `span` carries the reader-scanned opener, closer, closer offset (stored in
+    `span.end`, or -1 for a line comment), interior margin character, and
+    suffix rules. When `span` is omitted, the language's line-comment marker
+    applies unless `unparsed` is True.
     """
-    definition, in_literals = grammar.definition, grammar.in_literals
     physical = _physical_lines(raw_text)
     while physical and not physical[-1].strip():
         physical.pop()
@@ -662,104 +784,204 @@ def _comment_fragment(
     ending = raw_text[len(content) :]
     lines = constants.text_lines(content)
     if not lines:
-        return Fragment(raw_text, "", (), "", ending=ending, newline=newline)
+        return Fragment(
+            raw_text,
+            "",
+            (),
+            "",
+            ending=ending,
+            newline=newline,
+            delimiter=Delimiter(kind="unparsed" if unparsed else "plain"),
+            can_splice=not unparsed,
+        )
+    if unparsed:
+        body_lines = tuple(
+            body_line(line, is_shebang=_is_shebang_line(index, line))
+            for index, line in enumerate(lines)
+        )
+        sections = re.split(r"\n\s*\n", "\n".join(lines))
+        paragraphs = tuple(
+            _join(section.split("\n")) for section in sections if section.strip()
+        )
+        return Fragment(
+            raw_text,
+            " ".join(paragraphs),
+            paragraphs,
+            "",
+            ending=ending,
+            anchor_width=len(anchor) if series is Series.ON else 0,
+            suffix="",
+            newline=newline,
+            delimiter=Delimiter(kind="unparsed"),
+            body_lines=body_lines,
+            can_splice=False,
+        )
     starts = []
     offset = 0
     for line in _physical_lines(content):
         starts.append(offset)
         offset += len(line)
     indent = lines[0][: len(lines[0]) - len(lines[0].lstrip())]
+    base_indent = indent_width(indent)
     body = list(lines)
     rest = indent
     last = ""
     opener_alone = False
     suffix = ""
-    opened = None
-    end_at = -1
-    if marks is not None:
-        opener, closer, close_at = marks
-        if closer:
-            opened = opener, closer
-            end_at = close_at
-    if (
-        in_literals
-        and definition is not None
-        and series is Series.DECLARED
-        and re.match(r"(?i)[rub]*(\"\"\"|'''|\"|')", raw_text.lstrip())
-    ):
-        if scanned:
-            spelling = first_string
-        else:
-            from comment_review.reading.docstring import first_literal
-
-            spelling = first_literal(raw_text.lstrip(), definition)
-        if spelling is not None:
-            opening = re.match(r"(?i)[rub]*(\"\"\"|'''|\"|')", spelling)
-            if opening is not None:
-                op = opening.group(0)
-                close = opening.group(1)
-                opened = op, close
-                end_at = len(indent) + len(spelling) - len(close)
-    if opened is not None:
-        op, close = opened
-        body[0] = body[0][len(indent + op) :]
-        starts[0] += len(indent + op)
-        closing = end_at - starts[-1] if end_at >= 0 else -1
-        if closing >= 0:
-            last = body[-1][closing:]
-            body[-1] = body[-1][:closing]
-            after = last[len(close) :]
-            if after.strip():
-                suffix_indent = lines[-1][: len(lines[-1]) - len(lines[-1].lstrip())]
-                if in_literals:
-                    suffix_indent = indent
-                    after = after.lstrip(" \t")
-                    if after.startswith(";"):
-                        after = after[1:].lstrip(" \t")
-                suffix = newline if len(lines) > 1 else ""
-                suffix += suffix_indent + after + ending
+    opener_raw = ""
+    closer_raw = ""
+    allow_first_hanging = False
+    body_lines: list[BodyLine] = []
+    if span is not None and span.closer:
+        op, close = span.opener, span.closer
+        margin = span.margin
+        line0_lead = indent + op
+        # Advance starts[0] before computing closing so single-line spans strip closer.
+        body[0] = body[0][len(line0_lead) :]
+        starts[0] += len(line0_lead)
+        close_line = next(
+            (i for i in range(len(starts) - 1, -1, -1) if span.end >= starts[i]),
+            -1,
+        )
+        trailing_lines: list[str] = []
+        if close_line >= 0:
+            closing = span.end - starts[close_line]
+            if 0 <= closing <= len(body[close_line]):
+                last = body[close_line][closing:]
+                body[close_line] = body[close_line][:closing]
+                closer_raw = close
+                trailing_lines = body[close_line + 1 :]
+                body = body[: close_line + 1]
+                starts = starts[: close_line + 1]
+                after = last[len(close) :]
+                if after.strip():
+                    suffix_indent = (
+                        indent
+                        if span.literal_indent_suffix
+                        else lines[close_line][
+                            : len(lines[close_line]) - len(lines[close_line].lstrip())
+                        ]
+                    )
+                    if span.suffix_separator:
+                        after = after.lstrip(" \t")
+                        if after.startswith(span.suffix_separator):
+                            after = after[len(span.suffix_separator) :].lstrip(" \t")
+                    suffix = newline if close_line > 0 else ""
+                    suffix += suffix_indent + after
+                if trailing_lines:
+                    suffix += newline + newline.join(trailing_lines)
+                if suffix:
+                    suffix += ending
+        line0_prefix = line0_lead
+        if margin and body[0].strip() and body[0].startswith((" ", "\t")):
+            line0_prefix += body[0][0]
+            body[0] = body[0][1:]
+            starts[0] += 1
         if not body[0].strip():
             opener_alone = True
+            opener_raw = lines[0]
             body.pop(0)
             starts.pop(0)
+        else:
+            opener_raw = line0_lead
         if body and not body[-1].strip() and last:
             body.pop()
             starts.pop()
         rest = indent
         if body:
             sample = body[0] if opener_alone else next(iter(body[1:]), "")
-            prefix = r"^(\s*\*(?:[ \t]+|$)|\s*)" if op.startswith("/*") else r"^\s*"
-            found = re.match(prefix, sample)
+            found = (
+                _margin_prefix_re(margin).match(sample)
+                if margin
+                else re.match(r"^\s*", sample)
+            )
             if found is not None:
                 rest = found.group(0) or indent
-        if op.startswith("/*"):
-            for n, line in enumerate(body):
-                if n == 0 and not opener_alone:
-                    continue
-                found = re.match(r"^\s*\*(?:[ \t]+|$)", line)
+        margin_re = _margin_strip_re(margin) if margin else None
+        for n, line in enumerate(body):
+            if n == 0 and not opener_alone:
+                body_lines.append(body_line(line, raw_prefix=line0_prefix))
+                continue
+            if margin_re is not None:
+                found = margin_re.match(line)
                 if found is not None:
-                    body[n] = line[found.end() :]
+                    stripped_part = line[found.end() :]
+                    body_lines.append(
+                        body_line(stripped_part, raw_prefix=line[: found.end()])
+                    )
+                    body[n] = stripped_part
                     starts[n] += found.end()
+                    continue
+            rp, raw_part, rel = split_base_indent(line, base_indent)
+            body_lines.append(BodyLine(indent=rel, raw=raw_part, raw_prefix=rp))
+        allow_first_hanging = not opener_alone
+        delim_kind = "literal" if span.literal_indent_suffix else "delimited"
+        quotes = (op,) if delim_kind == "literal" else ()
+        delimiter = Delimiter(
+            kind=delim_kind,
+            opener=op,
+            closer=close,
+            parenthesised=False,
+            quotes=quotes,
+        )
     else:
-        marker = marks[0] if marks is not None else grammar.marker
-        if marker and lines[0].lstrip().startswith(marker):
-            lead = indent + marker
-            following = lines[0][len(lead) :]
-            first = lead + following[: len(following) - len(following.lstrip())]
-            rest = first
-            for line in lines[1:]:
-                found = re.match(r"^\s*" + re.escape(marker) + r"[ \t]*", line)
+        raw_marker = span.opener if span is not None else grammar.marker
+        marker = _uniform_colon_marker(raw_marker, lines)
+        first_content = (
+            next(
+                (
+                    (index, line)
+                    for index, line in enumerate(lines)
+                    if not _is_shebang_line(index, line)
+                    and line.lstrip().startswith(marker)
+                ),
+                None,
+            )
+            if marker
+            else None
+        )
+        if first_content is not None:
+            first_index, first_line = first_content
+            first_indent = first_line[: len(first_line) - len(first_line.lstrip())]
+            lead = first_indent + marker
+            following = first_line[len(lead) :]
+            rest = lead + following[: len(following) - len(following.lstrip())]
+            rest_re = _marker_rest_re(marker)
+            for line in lines[first_index + 1 :]:
+                found = rest_re.match(line)
                 if found is not None and line[found.end() :].strip():
                     rest = found.group(0)
                     break
             body = []
             for n, line in enumerate(lines):
+                if _is_shebang_line(n, line):
+                    body.append(line)
+                    body_lines.append(
+                        BodyLine(indent=0, raw=line, is_shebang=True, raw_prefix="")
+                    )
+                    continue
                 stripped = line.lstrip()
                 if stripped.startswith(marker):
-                    body.append(stripped[len(marker) :])
-                    starts[n] += len(line) - len(stripped) + len(marker)
+                    ws_count = len(line) - len(stripped)
+                    after_marker = stripped[len(marker) :]
+                    opt_ws = 1 if after_marker.startswith((" ", "\t")) else 0
+                    raw_part = after_marker[opt_ws:]
+                    body.append(after_marker)
+                    starts[n] += ws_count + len(marker)
+                    body_lines.append(
+                        body_line(
+                            raw_part,
+                            raw_prefix=line[: ws_count + len(marker) + opt_ws],
+                        )
+                    )
                 else:
                     body.append(line)
+                    body_lines.append(body_line(line))
+            delimiter = Delimiter(kind="line", opener=marker, closer="")
+        else:
+            for n, line in enumerate(lines):
+                body_lines.append(body_line(line, is_shebang=_is_shebang_line(n, line)))
+            delimiter = Delimiter(kind="plain")
     sections = re.split(r"\n\s*\n", "\n".join(body))
     paragraphs = tuple(
         _join(section.split("\n")) for section in sections if section.strip()
@@ -788,4 +1010,10 @@ def _comment_fragment(
         tuple(positions),
         suffix,
         newline,
+        delimiter=delimiter,
+        body_lines=tuple(body_lines),
+        allow_first_hanging=allow_first_hanging,
+        opener_raw=opener_raw,
+        closer_raw=closer_raw,
+        can_splice=(span.can_splice if span is not None else True),
     )

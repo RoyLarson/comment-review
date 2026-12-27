@@ -40,17 +40,23 @@ here asks membership of an enum class directly (`x in SomeEnum` raises
 import re
 from dataclasses import dataclass, fields
 from enum import StrEnum, auto
-from typing import Any, ClassVar, Self, TypeGuard, TypeVar
+from typing import Any, ClassVar, Protocol, Self, TypeGuard, TypeVar
 
 from comment_review import constants
 from comment_review.desk.proof.source import Source, checked
 from comment_review.desk.proof.source import problems as source_entry_problems
-from comment_review.desk.proof.wire import surrogate_problems
+from comment_review.desk.proof.wire import (
+    claim_field_problems,
+    surrogate_problems,
+    unknown_field_problems,
+)
 from comment_review.reading.addresser import (
     cue_of,
     folded,
     holds_carriage_return,
+    is_matter,
 )
+from comment_review.reading.comment import comment_at
 
 
 class Instruction(StrEnum):
@@ -182,9 +188,8 @@ class Mark:
     substantive: ClassVar[bool] = True
     #: Whether an empty `change` is the edit rather than a missing one.
     may_empty: ClassVar[bool] = False
-    #: Whether the claim's `anchor` must be named in backticks. No
-    #: check reads it: `AddMark._claim_problems` asks `ANCHOR_NAME` itself.
-    needs_anchor: ClassVar[bool] = False
+    #: Whether this instruction may target a `Series.COVERS` (`f`) place.
+    admitted_on_matter: ClassVar[bool] = False
 
     #: The wire entry's keys, in `docs/the-mark.md`'s order. `serialize` writes
     #: exactly these, leaving `change` off a type that carries none.
@@ -259,10 +264,10 @@ class Mark:
     def read(cls, where: str, data: dict) -> "tuple[Self | None, list[str]]":
         """One entry naming this type's instruction, read as this type.
 
-        Every field is read as the type the mark holds, and a field of another
-        type is read as absent. A field this type does not take is ignored,
-        never refused. Then every check that needs no page is asked: address,
-        reason, claim, destination, sources, then change.
+        Unknown top-level keys, non-object `claim`, stray `claim` keys, and
+        `change` on instructions that take none are refused. Then every check
+        that needs no page runs: address, reason, matter admission, claim,
+        destination, sources, and change.
 
         What is NOT checked here, because it needs the page the role read:
         whether the address resolves, and whether a quoted clause is really in
@@ -300,6 +305,12 @@ class Mark:
                 *((f"claim.{key}", claim.get(key)) for key in cls.claim_all),
             ),
         )
+        out += unknown_field_problems(where, cls.instruction, data, cls.FIELDS)
+        out += claim_field_problems(
+            where, cls.instruction, given, cls.claim_all, a_type(given)
+        )
+        if not cls.owes_change and "change" in data and data["change"] is not None:
+            out.append(f"{where}: {cls.instruction} takes no `change`")
         if cls.substantive and not filled(address):
             out.append(
                 f"{where}: {cls.instruction} needs the `address`, copied from the row"
@@ -309,10 +320,15 @@ class Mark:
                 f"{where}: {cls.instruction}'s address {address!r} holds a"
                 " carriage return"
             )
-        elif cls.substantive and not _names_a_place(address):
+        elif cls.substantive and not names_a_place(address):
             out.append(
                 f"{where}: {cls.instruction} needs its full `path@cue` address,"
                 f" copied from the row -- {address!r} names a place on no page"
+            )
+        if not cls.admitted_on_matter and is_matter(address):
+            out.append(
+                f"{where}: {cls.instruction} is not admitted on an f place"
+                " -- only clean, query, and ownership-context move are"
             )
         if cls.substantive and not filled(reason):
             out.append(f"{where}: {cls.instruction} needs a `reason`")
@@ -325,6 +341,31 @@ class Mark:
         if cls.owes_change:
             out += _change_problems(
                 where, cls.instruction, cls.may_empty, change, anchor
+            )
+            if not cls.names_destination and filled(change) and names_a_place(address):
+                out += paragraph_problems(
+                    where,
+                    str(cls.instruction),
+                    "change",
+                    change,
+                    anchor,
+                    may_empty=cls.may_empty,
+                    address=address,
+                    check_anchor=False,
+                )
+        dest = claim.get(cls.names_destination) if cls.names_destination else address
+        raw_address = dest if isinstance(dest, str) else ""
+        raw_anchor = "" if cls.names_destination else anchor
+        if raw_text and names_a_place(raw_address):
+            out += paragraph_problems(
+                where,
+                str(cls.instruction),
+                "raw_text",
+                raw_text,
+                raw_anchor,
+                may_empty=True,
+                address=raw_address,
+                check_anchor=(cls.instruction == Instruction.ADD),
             )
         if out:
             return None, out
@@ -394,6 +435,7 @@ class CleanMark(Mark):
 
     instruction: ClassVar[Instruction] = Instruction.CLEAN
     substantive: ClassVar[bool] = False
+    admitted_on_matter: ClassVar[bool] = True
 
 
 @dataclass(frozen=True)
@@ -412,6 +454,7 @@ class QueryMark(Mark):
 
     instruction: ClassVar[Instruction] = Instruction.QUERY
     claim_all: ClassVar[tuple[str, ...]] = ("shape", "attempted", "settles")
+    admitted_on_matter: ClassVar[bool] = True
 
     def _claim(self) -> dict:
         return {
@@ -545,7 +588,6 @@ class AddMark(Amendment):
 
     instruction: ClassVar[Instruction] = Instruction.ADD
     claim_all: ClassVar[tuple[str, ...]] = ("missing", "anchor")
-    needs_anchor: ClassVar[bool] = True
 
     def _claim(self) -> dict:
         return {"missing": self.missing, "anchor": self.named_anchor}
@@ -588,6 +630,7 @@ class MoveMark(Amendment):
     instruction: ClassVar[Instruction] = Instruction.MOVE
     claim_all: ClassVar[tuple[str, ...]] = ("from", "to")
     names_destination: ClassVar[str] = "to"
+    admitted_on_matter: ClassVar[bool] = True
 
     @property
     def destination(self) -> str:
@@ -631,13 +674,12 @@ class MoveMark(Amendment):
             ]
         # Provisional: a destination that is not a `path@cue` place is carried by
         # neither the fold nor the write end.
-        if destination.strip() and not _names_a_place(destination):
+        if destination.strip() and not names_a_place(destination):
             return [
                 f"{where}: `claim.{key}` {destination!r} is not a `path@cue` place"
                 " -- a destination on a gathered page is its full address, as"
                 " `addresses find` prints it, and one outside the code is not"
-                " carried yet"
-                " (`decision-log.md Process: #173`): file a `human-review-necessary`"
+                " carried yet: file a `human-review-necessary`"
                 " query here naming it instead"
             ]
         return []
@@ -694,6 +736,55 @@ def read_mark(where: str, entry: object) -> "tuple[Mark | None, list[str]]":
             f"{', '.join(sorted(INSTRUCTION_NAMES))}"
         ]
     return mark_type(Instruction(named)).read(where, data)
+
+
+class MoveFiling(Protocol):
+    """Structural contract of a mark that files a move."""
+
+    @property
+    def instruction(self) -> Instruction:
+        """The move instruction value."""
+        ...
+
+    @property
+    def address(self) -> str:
+        """Origin place address."""
+        ...
+
+    @property
+    def anchor(self) -> str:
+        """Origin line of code anchor."""
+        ...
+
+    @property
+    def raw_text(self) -> str:
+        """Destination paragraph as it will read."""
+        ...
+
+    @property
+    def reason(self) -> str:
+        """Rationale for moving the paragraph."""
+        ...
+
+    @property
+    def sources(self) -> tuple[Source, ...]:
+        """Supporting source citations."""
+        ...
+
+    @property
+    def change(self) -> str:
+        """Snippet leaving the origin place."""
+        ...
+
+    @property
+    def to(self) -> str:
+        """Destination address from the claim."""
+        ...
+
+    @property
+    def destination(self) -> str:
+        """Destination address exposed by the mark."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -851,7 +942,7 @@ def untouched(entry: object) -> bool:
     return not any(data.get(key) for key in ROLE_FIELDS)
 
 
-def _names_a_place(value: object) -> bool:
+def names_a_place(value: object) -> bool:
     """Whether `value` is a `path@cue` address -- a page, and a place on it.
 
     `reading.addresser.cue_of` is the parse of an address used here. It
@@ -871,6 +962,68 @@ def _source_problems(where: str, sources: tuple[object, ...]) -> list[str]:
     if not sources:
         return [f"{where}: needs at least one source"]
     return source_entry_problems(where, sources)
+
+
+_SENTINEL_ANCHORS = ("<module>", "<eof>")
+
+
+def _carried_anchor_line(text: str, anchor: str) -> str | None:
+    """Return the first stripped line of `text` matching a non-sentinel `anchor`."""
+    if not anchor or anchor in _SENTINEL_ANCHORS:
+        return None
+    # splitlines also cuts one line of code at the non-line-ending separators
+    # constants.text_lines names; each piece is refused on its own.
+    anchored = {line.strip() for line in anchor.splitlines() if filled(line)}
+    return next(
+        (line.strip() for line in text.splitlines() if line.strip() in anchored),
+        None,
+    )
+
+
+def paragraph_problems(
+    where: str,
+    owner: str,
+    field_name: str,
+    text: str,
+    anchor: str,
+    *,
+    may_empty: bool,
+    address: str = "",
+    check_anchor: bool = True,
+) -> list[str]:
+    """Validate that `text` is a reader-parseable comment or docstring paragraph.
+
+    An empty string is accepted only when `may_empty` is True; whitespace-only
+    text is always refused. When `check_anchor` is True and `anchor` is not a
+    sentinel (`"<module>"` or `"<eof>"`), lines matching `anchor` are refused.
+    When the target names a `path@cue` place, the language reader must scan
+    `text` with no `unparsed` fragment (catching broken syntax and trailing
+    code).
+    """
+    if not filled(text):
+        if may_empty and text == "":
+            return []
+        return [
+            f"{where}: {owner} needs a `{field_name}` -- must hold a comment or"
+            " docstring paragraph"
+        ]
+    if check_anchor:
+        carried = _carried_anchor_line(text, anchor)
+        if carried is not None:
+            return [
+                f"{where}: {owner}'s `{field_name}` carries the anchor's own line of"
+                f" code, {carried!r} -- `{field_name}` is the paragraph alone"
+            ]
+    target = address or where
+    if not names_a_place(target):
+        return []
+    form = comment_at(target, text, anchor=anchor)
+    if any(fragment.delimiter.kind == "unparsed" for fragment in form.fragments):
+        return [
+            f"{where}: {owner}'s `{field_name}` is not a valid comment or"
+            f" docstring paragraph at {target}"
+        ]
+    return []
 
 
 def _change_problems(
@@ -899,13 +1052,7 @@ def _change_problems(
             f"{where}: {constants.EMPTY_PATCH}: {instruction} needs `change` to"
             " hold the new text"
         ]
-    # splitlines also cuts one line of code at the non-line-ending separators
-    # constants.text_lines names; each piece is refused on its own.
-    anchored = {line.strip() for line in anchor.splitlines() if filled(line)}
-    carried = next(
-        (line.strip() for line in change.splitlines() if line.strip() in anchored),
-        None,
-    )
+    carried = _carried_anchor_line(change, anchor)
     if carried is not None:
         return [
             f"{where}: {instruction}'s `change` carries the anchor's own line of "

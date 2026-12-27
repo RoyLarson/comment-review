@@ -43,12 +43,13 @@ from pathlib import Path
 from comment_review.binder.addresses import handed
 from comment_review.binder.binder import Binder
 from comment_review.binder.page import RedactedPage
-from comment_review.desk.marks.rules import allowed as allowed
+from comment_review.desk.marks.table import EMPTY_DROP_INSTRUCTION, make_empty_drop
 from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import BlankMark, DropMark
+from comment_review.desk.proof.mark import BlankMark
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.stages import ROLES as ROLES
 from comment_review.desk.stages import Stage, deals
+from comment_review.differences import DEFAULT_WRAP_WIDTH
 from comment_review.exceptions import Refused
 from comment_review.flows.reading_context import admit_pages
 from comment_review.reading.paragraph import Paragraph
@@ -91,7 +92,13 @@ def assigned_binder(binder: Binder, stage: Stage | None = None) -> Binder:
     )
 
 
-def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
+def seed(
+    binder: Binder,
+    role: str,
+    stage: Stage | None = None,
+    *,
+    wrap_width: int = DEFAULT_WRAP_WIDTH,
+) -> dict:
     """A fillable edit_copy for one role, one sheet per page in the binder.
 
     Args:
@@ -103,6 +110,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
             #193` is why a compacting stage sees nothing else. None deals
             every place the role is handed, which is every stage the topology
             states nothing more about.
+        wrap_width: column wrap width stamped onto the seeded edit copy.
 
     Returns:
         `{"role": ..., "read_from": ..., "sheets": [...]}` -- `read_from` is
@@ -113,7 +121,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
         `instruction: None` for the role to fill -- except a comment or
         docstring whose prose is empty, which receives a seeded `drop` mark
         when the stage admits `drop` (or names no `admits`). ! THE SLOT IS
-        BUILT BY `desk.proof.mark.BlankMark` or `desk.proof.mark.DropMark`,
+        BUILT BY `desk.proof.mark.BlankMark` or `desk.marks.table.make_empty_drop`,
         from their own field names, so a renamed field breaks there rather
         than leaving this module writing the old key.
 
@@ -165,6 +173,9 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
         read_from=binder.read_from,
         stage=stage.name if stage else "",
         admits=list(stage.admits) if stage else [],
+        cap=stage.cap if stage else 0,
+        series=list(stage.series) if stage else [],
+        wrap_width=wrap_width,
         sheets=[
             Sheet.seed(
                 path=page.path,
@@ -184,7 +195,7 @@ def seed(binder: Binder, role: str, stage: Stage | None = None) -> dict:
 def _seeded_slot(paragraph: Paragraph, stage: Stage | None) -> dict:
     """A blank slot, or a seeded `drop` for an empty comment or docstring."""
     admits_drop = (
-        stage is None or not stage.admits or str(DropMark.instruction) in stage.admits
+        stage is None or not stage.admits or EMPTY_DROP_INSTRUCTION in stage.admits
     )
     if (
         admits_drop
@@ -199,7 +210,7 @@ def _seeded_slot(paragraph: Paragraph, stage: Stage | None) -> dict:
             if line.strip()
         )
         cite_path = Path(paragraph.path).as_posix()
-        return DropMark(
+        return make_empty_drop(
             address=paragraph.address,
             anchor=paragraph.anchor,
             raw_text=paragraph.raw_text,
@@ -211,8 +222,7 @@ def _seeded_slot(paragraph: Paragraph, stage: Stage | None) -> dict:
                 },
             ),
             drop=paragraph.raw_text.strip(),
-            change="",
-        ).serialize()
+        )
     return BlankMark(
         paragraph.address, paragraph.anchor, paragraph.raw_text
     ).serialize()

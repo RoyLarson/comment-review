@@ -6,7 +6,7 @@ from comment_review.binder.page import Page, page_for
 from comment_review.flows.read_diagnostics import LocatedReadFailure
 from comment_review.flows.reading_context import context_for
 from comment_review.flows.source import source_of
-from comment_review.machine.repo import Source
+from comment_review.machine.repo import Source as FileSource
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -14,7 +14,7 @@ from comment_review.reading.diagnostics import ReadFailure
 def page_of(
     path: Path,
     rel: str | None = None,
-    source: Source | None = None,
+    source: FileSource | None = None,
     *,
     reading_context: ReadingContext | None = None,
 ) -> Page | ReadFailure:

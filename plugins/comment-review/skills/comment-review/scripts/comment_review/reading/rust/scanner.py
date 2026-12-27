@@ -1,11 +1,10 @@
 """Partition Rust source into comment, code and whitespace regions and their tokens."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from comment_review import constants
-from comment_review.reading.comment import CommentSpan
 from comment_review.reading.definitions import LanguageDefinition
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
 from comment_review.reading.rust.definition import validate_rust
@@ -15,7 +14,16 @@ from comment_review.reading.rust.records import (
     RustToken,
     RustTokenKind,
 )
-from comment_review.reading.source import RegionKind, SourceRegion, SourceSpan
+from comment_review.reading.series import Series
+from comment_review.reading.source import (
+    CommentSpan,
+    RegionKind,
+    SourceRegion,
+    SourceSpan,
+)
+
+if TYPE_CHECKING:
+    from comment_review.reading.readers import ParagraphScanner
 
 # The Rust Reference's whitespace: Pattern_White_Space.
 WHITESPACE = frozenset("\t\n\v\f\r \x85\u200e\u200f\u2028\u2029")
@@ -220,10 +228,27 @@ def _scan(text: str, grammar: _Grammar) -> RustScan | ReadFailure:
     return RustScan(text, tuple(regions), tuple(tokens))
 
 
-def comment_scanner(
-    definition: LanguageDefinition,
-) -> Callable[[str], tuple[CommentSpan, ...] | None]:
-    """A scanner giving each comment in a text and the markers it is written with.
+def _comment_spans(text: str, grammar: _Grammar) -> tuple[CommentSpan, ...] | None:
+    """Each comment span in `text` with its markers and margin, or None."""
+    scan = _scan(text, grammar)
+    if isinstance(scan, ReadFailure):
+        return None
+    found = []
+    for token in scan.tokens:
+        if token.kind in (RustTokenKind.WHITESPACE, RustTokenKind.SHEBANG):
+            continue
+        if token.kind not in COMMENT_KINDS:
+            return None
+        opener, closer = grammar.comments.markers(token.kind)
+        margin = "*" if closer else ""
+        found.append(
+            CommentSpan(token.span.start, token.span.end, opener, closer, margin=margin)
+        )
+    return tuple(found)
+
+
+def scan_rust_paragraph(definition: LanguageDefinition) -> "ParagraphScanner":
+    """A paragraph scanner giving each Rust comment with its markers and margin.
 
     The definition is validated and its grammar built once, here. The scanner
     answers None where the text does not scan, or holds anything but comments,
@@ -232,23 +257,15 @@ def comment_scanner(
     """
     grammar = _grammar(definition)
 
-    def comments_in(text: str) -> tuple[CommentSpan, ...] | None:
+    def scan_paragraph(
+        raw_text: str, series: Series | None, newline: str = "\n"
+    ) -> tuple[CommentSpan, ...] | None:
+        del series, newline
         if isinstance(grammar, ReadFailure):
             return None
-        scan = _scan(text, grammar)
-        if isinstance(scan, ReadFailure):
-            return None
-        found = []
-        for token in scan.tokens:
-            if token.kind in (RustTokenKind.WHITESPACE, RustTokenKind.SHEBANG):
-                continue
-            if token.kind not in COMMENT_KINDS:
-                return None
-            opener, closer = grammar.comments.markers(token.kind)
-            found.append(CommentSpan(token.span.start, token.span.end, opener, closer))
-        return tuple(found)
+        return _comment_spans(raw_text, grammar)
 
-    return comments_in
+    return scan_paragraph
 
 
 def _shebang(text: str, start: int, grammar: _Grammar) -> int | None:

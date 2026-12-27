@@ -4,17 +4,16 @@
         [--human answers.toml]
     comment_review check --answers answers.json --sent batch.json --role block-context
         [--human answers.toml]
-    comment_review check --contract
 
-A role fills its copy with `mark` or its file-write tool, or writes its batch
-answers with its file-write tool, and runs this over the file. It is the same
-boundaries the fold runs -- nothing here decides anything the fold would not
--- so a run that exits 0 here is a file the fold reads whole, but for the
-three questions below whose inputs this is not given.
+A role fills its copy with `mark` and its batch answers with `diff_mark`, and
+runs this over the file. It is the same boundaries the fold runs -- nothing
+here decides anything the fold would not -- so a run that exits 0 here is a
+file the fold reads whole, but for the three questions below whose inputs this
+is not given.
 
-!! It checks and does not write. A role places each ruling with `mark`, which
-reads any multi-line value from an `@path` file, or writes the copy with its
-file-write tool; either way this is the check run over the result.
+!! It checks and does not write. A role places each ruling with `mark` (or
+each turn answer with `diff_mark`), reading any multi-line value from an
+`@path` file; either way this is the check run over the result.
 
 For a copy: the envelope (`EditCopy.deserialize`), then `flows.verify.admit`
 -- the one admission `collate` runs, and its trial fold -- given the copy, its
@@ -37,8 +36,8 @@ name the checkout their citations resolve against; nothing is saved. A slot left
 unanswered, an answer at an address the batch never sent this role, an answer
 the question does not admit, and a `cite` that does not resolve are each named
 here, which is what the turn refuses the round for.
-The shape a role hands back is read the way the fold reads it
-(`flows.answers.slots_of`): a list of slots, `{role: [slots]}`, or a lone slot.
+The shape a role hands back is strictly `{role: [entries]}`
+(`flows.answers.returned_slots_of`).
 
 In either mode a human question -- a `human-review-necessary` query, filed as
 a mark or given as an answer -- is named and counted apart from what the fold
@@ -46,48 +45,59 @@ would send back. The reader here is the role that filed it, which cannot ask the
 human, so an unanswered one tells it its part is done; where the human questions
 are the only findings the exit is `ASKS_THE_HUMAN`, as `collate` and `turn` exit,
 and not `BROKEN`, which would invite the role to turn a real question into a
-clean. `--human` names the human's answers file; a question it answers is printed
-with the answer, as `collate` prints it.
+`clean`. `--human` names the human's TOML ledger; a prompt it answers is
+printed with its answer, as `collate` prints it.
 
 A mark that changes the file's matter, an `f` place, or moves text into one
 is counted with the human questions too
 (`flows.human.corrections_to_matter`): each waits on the human's approval,
-and one the `--human` file answers is not counted.
+and one the `--human` ledger approves is not counted.
 """
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
+from comment_review import exceptions
 from comment_review.commands.report import (
     ASKS_THE_HUMAN,
     BROKEN,
     OK,
     UNREADABLE,
-    human_answers,
+    human_ledger,
     refused,
 )
-from comment_review.flows.answers import answers_of, contracts, slot_key, slots_of
-from comment_review.flows.human import (
-    HumanAnswer,
-    HumanQuery,
-    answered,
-    corrections_in_answers,
-    queries_in_answers,
+from comment_review.flows.answers import (
+    answers_of,
+    batch_slots_of,
+    load_turn_answer_shards,
+    slot_key,
 )
+from comment_review.flows.human import (
+    EMPTY_LEDGER,
+    AnsweredAsk,
+    HumanLedger,
+    MatterApprovalPrompt,
+    TurnAnswersSource,
+    resolve_round_prompts,
+)
+from comment_review.flows.jacket import discover_run_roots
 from comment_review.flows.proof_io import (
-    format_json,
     load_batch,
     load_binder,
     load_copy,
-    load_value,
     repo_root_of,
 )
-from comment_review.flows.report import answered_query_lines, refusal_line
+from comment_review.flows.report import (
+    answered_query_lines,
+    matter_approval_lines,
+    refusal_line,
+)
 from comment_review.flows.verify import admit, parse_copy
 
 
-def _for_the_role(query: HumanQuery) -> str:
+def _for_the_role(ask: AnsweredAsk) -> str:
     """An unanswered human question, as the role that filed it reads it.
 
     `collate` and `turn` print the same question for the task agent, whose
@@ -97,12 +107,12 @@ def _for_the_role(query: HumanQuery) -> str:
     task agent's instruction.
     """
     return (
-        f"asks the human {query.at}: {query.role} -- {query.question}; this is the"
+        f"asks the human {ask.at}: {ask.role} -- {ask.question}; this is the"
         " role's part done -- hand the copy back, and the task agent asks it"
     )
 
 
-def _asks_the_human(asks: list[tuple[HumanQuery, HumanAnswer | None]]) -> int:
+def _asks_the_human(asks: Sequence[AnsweredAsk]) -> int:
     """Each human question, printed for the role, and how many there were.
 
     The stage or the turn rolls back on each one. An unanswered one is the
@@ -110,15 +120,23 @@ def _asks_the_human(asks: list[tuple[HumanQuery, HumanAnswer | None]]) -> int:
     prints it, which is addressed to the role -- it replaces its query with its
     mark or answer.
     """
-    for query, answer in asks:
-        if answer is None:
-            print(_for_the_role(query))
+    for ask in asks:
+        if not ask.answer:
+            print(_for_the_role(ask))
             continue
-        for line in answered_query_lines(
-            query.role, query.at, query.question, answer.answer
-        ):
+        for line in answered_query_lines(ask.role, ask.at, ask.question, ask.answer):
             print(line)
     return len(asks)
+
+
+def _asks_matter_approval(approvals: Sequence[MatterApprovalPrompt]) -> int:
+    """Print each pending `f`-series move approval without role-return prose."""
+    for prompt in approvals:
+        for line in matter_approval_lines(
+            prompt.role, prompt.at, prompt.action, prompt.digest, prompt.reason
+        ):
+            print(line)
+    return len(approvals)
 
 
 def _exit(found: int, asked: int) -> int:
@@ -136,7 +154,7 @@ def _check_copy(
     path: str,
     binder_path: str | None,
     repo: str | None,
-    human: tuple[HumanAnswer, ...] = (),
+    human: HumanLedger = EMPTY_LEDGER,
 ) -> int:
     loaded, why = load_copy(Path(path))
     if why:
@@ -151,19 +169,43 @@ def _check_copy(
     binder, why = load_binder(Path(binder_path))
     if binder is None:
         return refused(why)
-    root = repo_root_of(repo, (binder.read_from,)) or binder.root
-    admission = admit([copy], root, binder=binder, human=human)
+    raw_stage = binder.read_from.get("stage")
+    stage_name = raw_stage if isinstance(raw_stage, str) else ""
+    try:
+        discovered_stage_root, manuscript_root, _ = discover_run_roots(
+            Path(path),
+            binder_path=Path(binder_path),
+            repo=Path(repo) if repo else None,
+            stage_name=stage_name,
+        )
+    except exceptions.Refused as err:
+        return refused([str(err)])
+    if repo:
+        root = Path(repo)
+    elif discovered_stage_root is not None:
+        root = discovered_stage_root
+    elif manuscript_root is not None:
+        return refused([f"stage {stage_name!r} root no longer exists"])
+    else:
+        root = repo_root_of(None, (binder.read_from,)) or binder.root
+    admission = admit(
+        [copy],
+        root,
+        binder=binder,
+        human=human,
+        manuscript_root=manuscript_root,
+    )
     if admission.unadmitted:
         return refused(
             [
-                refusal_line(one.role, "(the copy)", one.message)
+                refusal_line(one.role, one.address or "(the copy)", one.message)
                 for one in admission.unadmitted
             ]
         )
     for one in admission.problems:
         print(refusal_line(one.role, one.address or "(the copy)", one.message))
     asked = _asks_the_human(admission.asks)
-    asked += _asks_the_human([(one, None) for one in admission.approvals])
+    asked += _asks_matter_approval(admission.approvals)
     found = len(admission.problems)
     print(
         f"{path}: {found} thing(s) the fold would send back, {asked} question(s)"
@@ -188,38 +230,41 @@ def _check_answers(
     sent_path: str,
     role: str,
     repo: str | None,
-    human: tuple[HumanAnswer, ...] = (),
+    human: HumanLedger = EMPTY_LEDGER,
 ) -> int:
-    loaded, why = load_value(Path(path))
-    if why:
-        return refused(why)
     batch, why = load_batch(Path(sent_path))
     if why:
         return refused(why)
-    slots = slots_of(batch, role)
-    if not slots:
-        print(f"{sent_path}: no slots were sent to {role}")
+    by_role, unreadable, broken = load_turn_answer_shards(
+        [(role, Path(path))], batch=batch, sent_label=sent_path
+    )
+    if unreadable:
+        return refused(unreadable)
+    if broken:
+        for one in broken:
+            print(refusal_line(one.role, one.address, one.message))
         return BROKEN
+    slots = batch_slots_of(batch, role)
+    returned = by_role.get(role, [])
     sent = {
         slot_key(slot): slot
         for slot in slots
         if isinstance(slot, dict) and slot.get("address")
     }
-    root = repo_root_of(
-        repo, (slot.get("read_from") for slot in sent.values())
-    ) or Path(".")
+    root = repo_root_of(repo, (slot.get("read_from") for slot in sent.values()))
+    if root is None:
+        return refused([f"{sent_path}: no checkout root in batch slots; pass --repo"])
     answers, problems = answers_of(
-        role, sent, slots_of(loaded, role), _never_sent, root
+        role, sent, returned, _never_sent, root, allow_unsent_templates=True
     )
     given = {role: answers}
-    approvals, declined = corrections_in_answers(given, human)
-    problems += declined
+    resolved = resolve_round_prompts(TurnAnswersSource(given), human)
+    problems += resolved.declined
     for one in problems:
         where = one.address or "(the batch)"
         print(refusal_line(one.role, where, one.message))
-    asked = _asks_the_human(answered(queries_in_answers(given), list(human)))
-    # As the turn asks them: `corrections_in_answers` already left out the answered.
-    asked += _asks_the_human([(query, None) for query in approvals])
+    asked = _asks_the_human(resolved.asks)
+    asked += _asks_matter_approval(resolved.approvals)
     print(
         f"{path}: {len(answers)} answered, {len(problems)} the fold would refuse,"
         f" {asked} question(s) for the human"
@@ -242,12 +287,9 @@ def main() -> int:
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("--edit-copy", metavar="PATH", help="a role's copy, as it stands")
     what.add_argument(
-        "--contract",
-        action="store_true",
-        help="print the three shapes a role is handed, generated from the code",
-    )
-    what.add_argument(
-        "--answers", metavar="PATH", help="a role's answered batch slots, as a list"
+        "--answers",
+        metavar="PATH",
+        help="a role's answered batch slots in `{role: [entries]}` shape",
     )
     ap.add_argument("--role", help="whose answers these are (with --answers)")
     ap.add_argument(
@@ -267,17 +309,12 @@ def main() -> int:
     ap.add_argument(
         "--human",
         metavar="PATH",
-        help="the human's answers file, TOML, one [[answer]] per question;"
-        " with it, a human question it answers is named with the answer",
+        help="the human's TOML ledger ([[question]], [[code_concern]],"
+        " [[matter_approval]]); with it, answered prompts carry their answer",
     )
     args = ap.parse_args()
 
-    if args.contract:
-        # ! Generated from `contracts()`, never hand-written: a contract typed
-        # by hand can disagree with the tables the checks read.
-        print(format_json(contracts()))
-        return OK
-    human, why = human_answers(args.human)
+    human, why = human_ledger(args.human)
     if why:
         return refused(why)
     if args.answers:

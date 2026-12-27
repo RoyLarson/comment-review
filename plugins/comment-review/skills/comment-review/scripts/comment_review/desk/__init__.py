@@ -25,5 +25,7 @@
                          questions for the human, a rollback, a committed fold
 
 !! This package is the middle: marks in from the roles, a closed master proof out,
-from which `flows.transcribe.docket_of_proof` writes the docket.
+from which `flows.chief_copy.synthesize_chief_copy` builds the post-fold `ChiefCopy`
+and `flows.transcribe.transcribe_chief` transcribes it into a docket (`transcribe_copy`
+remains for single-role `proof --copy`).
 """

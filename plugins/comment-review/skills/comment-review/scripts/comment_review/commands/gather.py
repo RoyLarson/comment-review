@@ -58,7 +58,8 @@ def main() -> int:
         print(
             "REFUSED: no paths. A gather over nothing is not an empty binder --"
             " it is a run with no scope, and every check downstream would pass"
-            " on it. Name the files, or pass --languages to list what is known."
+            " on it. Name the files, or pass --languages to list what is known.",
+            file=sys.stderr,
         )
         return 2
 

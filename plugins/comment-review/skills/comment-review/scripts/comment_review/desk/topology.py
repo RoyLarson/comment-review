@@ -54,7 +54,16 @@ exactly one shard of each role). Those need a binder; `read` takes only
 import tomllib
 
 from comment_review.desk.marks.table import INSTRUCTIONS
-from comment_review.desk.stages import ROLES, Dispatch, Kind, Role, Stage
+from comment_review.desk.stages import (
+    COMPACT,
+    ROLES,
+    STAGE_ACTORS,
+    Dispatch,
+    Kind,
+    Role,
+    Stage,
+    StageActor,
+)
 from comment_review.reading.series import ADDRESSED
 
 _KINDS = {"editorial": Kind.EDITORIAL}
@@ -159,7 +168,7 @@ def read(text: str) -> tuple[list[Stage], str]:
                 return [], why
 
             role_str = raw_dispatch.get("role")
-            if role_str not in ROLES:
+            if role_str not in STAGE_ACTORS:
                 return [], (
                     f"stage {name!r}: key 'role' is {role_str!r}, not a known role"
                 )
@@ -173,7 +182,8 @@ def read(text: str) -> tuple[list[Stage], str]:
                     "must be a list of strings"
                 )
 
-            dispatches.append(Dispatch(Role(role_str), tuple(paths)))
+            actor: StageActor = Role(role_str) if role_str in ROLES else COMPACT
+            dispatches.append(Dispatch(actor, tuple(paths)))
 
         stages.append(
             Stage(

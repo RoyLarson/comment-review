@@ -42,16 +42,23 @@ import shutil
 import tempfile
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import cast
 
 from comment_review import exceptions
+from comment_review.constants import can_escape
+from comment_review.desk.proof.chief_copy import PlaceOutcome
 from comment_review.desk.stages import Stage
 from comment_review.desk.topology import REVISE, read
-from comment_review.flows.proof_io import _object, load_text, save_json
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
+from comment_review.flows.proof_io import (
+    _object,
+    decode_chief_copy,
+    load_text,
+    save_json,
+)
 from comment_review.machine.repo import (
     EXCLUDED_DIRS,
-    can_escape,
     commit_of,
     git_ls_files,
     git_untracked,
@@ -59,8 +66,11 @@ from comment_review.machine.repo import (
     git_worktree_remove,
     relative_to,
     remove_tree,
+    sha256_hex,
     walk_files,
 )
+from comment_review.reading.addresser import COVERS, cue_of
+from comment_review.reading.series import Series
 
 #: The jacket's file name under a run directory.
 JACKET_FILE = "jacket.json"
@@ -72,6 +82,12 @@ MANUSCRIPT = "manuscript"
 #: deleted when the manuscript was copied.
 MANUSCRIPT_DELETED = "manuscript-deleted.json"
 
+#: Directory holding freeform reports, drafts, decisions, and snapshots.
+FREEFORM_DIR = "freeform"
+
+#: Where the freeform drafts a stage tree takes last sit, under the run dir.
+FREEFORM_DRAFTS = (FREEFORM_DIR, "draft")
+
 #: The wire's format number; a reader refuses any other.
 FORMAT = 1
 
@@ -80,15 +96,38 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 @dataclass(frozen=True)
 class Closed:
-    """A stage's closed proof.
+    """A stage's closed post-fold `ChiefCopy` and optional freeform state.
 
     Attributes:
-        proof: the closed proof's path, relative to the jacket file.
+        chief: the closed chief copy's path, relative to the jacket file.
         sha256: the hex sha256 of that file's bytes when the stage closed.
+        freeform_decided: optional closed `decided_<stage>.json` path, relative
+            to the jacket file.
+        freeform_decided_sha256: hex sha256 of `freeform_decided` when closed.
+        freeform_snapshot: mapping of freeform repo-relative paths to hex sha256
+            digests captured in `freeform/snapshots/<stage>/`.
     """
 
-    proof: str
+    chief: str
     sha256: str
+    freeform_decided: str | None = None
+    freeform_decided_sha256: str | None = None
+    freeform_snapshot: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Detach caller-owned `freeform_snapshot`."""
+        object.__setattr__(self, "freeform_snapshot", dict(self.freeform_snapshot))
+
+
+def _closed_to_wire(closed: Closed) -> dict[str, object]:
+    """Serialize one `Closed` record, omitting absent optional freeform fields."""
+    wire: dict[str, object] = {"chief": closed.chief, "sha256": closed.sha256}
+    if closed.freeform_decided is not None:
+        wire["freeform_decided"] = closed.freeform_decided
+        wire["freeform_decided_sha256"] = closed.freeform_decided_sha256
+    if closed.freeform_snapshot:
+        wire["freeform_snapshot"] = dict(sorted(closed.freeform_snapshot.items()))
+    return wire
 
 
 @dataclass(frozen=True)
@@ -119,12 +158,14 @@ class Jacket:
             forming one chain: the first row reads `"original"` and each
             other row reads `"revise:<the row above it>"`.
         stages: each opened stage's entry, by the stage's name, in opening order.
+        wrap_width: column wrap width recorded for the run.
     """
 
     ref: str
     scope: tuple[str, ...]
     topology: str
     stages: dict[str, StageEntry] = field(default_factory=dict)
+    wrap_width: int = DEFAULT_WRAP_WIDTH
 
 
 def jacket_to_wire(jacket: Jacket) -> dict:
@@ -134,6 +175,7 @@ def jacket_to_wire(jacket: Jacket) -> dict:
         "ref": jacket.ref,
         "scope": list(jacket.scope),
         "topology": jacket.topology,
+        "wrap_width": jacket.wrap_width,
         "stages": {
             name: {
                 "root": entry.root,
@@ -141,7 +183,7 @@ def jacket_to_wire(jacket: Jacket) -> dict:
                 "dispatched": list(entry.dispatched),
                 "closed": None
                 if entry.closed is None
-                else {"proof": entry.closed.proof, "sha256": entry.closed.sha256},
+                else _closed_to_wire(entry.closed),
             }
             for name, entry in jacket.stages.items()
         },
@@ -154,12 +196,22 @@ def jacket_from_wire(where: str, value: object) -> tuple[Jacket | None, list[str
     def refused(message: str) -> tuple[None, list[str]]:
         return None, [f"{where}: {message}"]
 
-    why = _keys(value, {"format", "ref", "scope", "topology", "stages"}, "the jacket")
+    why = _keys(
+        value,
+        {"format", "ref", "scope", "topology", "stages"},
+        "the jacket",
+        optional=("wrap_width",),
+    )
     if why:
         return refused(why)
     wire = cast(dict, value)
     if type(wire["format"]) is not int or wire["format"] != FORMAT:
         return refused(f"format must be the integer {FORMAT}")
+    raw_width = wire.get("wrap_width", DEFAULT_WRAP_WIDTH)
+    why = wrap_width_problem(raw_width)
+    if why:
+        return refused(why)
+    wrap_width = cast(int, raw_width)
     ref = wire["ref"]
     if not isinstance(ref, str) or not ref:
         return refused("ref must name the pre-edit commit")
@@ -190,7 +242,7 @@ def jacket_from_wire(where: str, value: object) -> tuple[Jacket | None, list[str
         if entry is None:
             return refused(f"stage {name!r}: {why}")
         stages[name] = entry
-    return Jacket(ref, tuple(scope), topology, stages), []
+    return Jacket(ref, tuple(scope), topology, stages, wrap_width=wrap_width), []
 
 
 def _not_a_chain(rows: list[Stage]) -> str:
@@ -210,6 +262,78 @@ def _not_a_chain(rows: list[Stage]) -> str:
     return ""
 
 
+def _sha256_problem(value: object, what: str) -> str:
+    """Why `value` is not a 64-digit lowercase hex sha256 string, or ''."""
+    if not isinstance(value, str) or not _SHA256.fullmatch(value):
+        return f"{what} must be 64 lowercase hex digits"
+    return ""
+
+
+def _closed_from_wire(raw_closed: object) -> tuple[Closed | None, str]:
+    """One closed-stage wire object, or the reason it is not one."""
+    why = _keys(
+        raw_closed,
+        {"chief", "sha256"},
+        "closed",
+        optional=(
+            "freeform_decided",
+            "freeform_decided_sha256",
+            "freeform_snapshot",
+        ),
+    )
+    if why:
+        return None, why
+    wire = cast(dict, raw_closed)
+    why = _stored(wire["chief"], "closed chief") or _sha256_problem(
+        wire["sha256"], "closed sha256"
+    )
+    if why:
+        return None, why
+    raw_decided = wire.get("freeform_decided")
+    raw_decided_sha = wire.get("freeform_decided_sha256")
+    if (raw_decided is None) != (raw_decided_sha is None):
+        return (
+            None,
+            "closed freeform_decided and freeform_decided_sha256 must be set together",
+        )
+    if raw_decided is not None:
+        why = _stored(raw_decided, "closed freeform_decided") or _sha256_problem(
+            raw_decided_sha, "closed freeform_decided_sha256"
+        )
+        if why:
+            return None, why
+    raw_snapshot = wire.get("freeform_snapshot")
+    snapshot: dict[str, str] = {}
+    if raw_snapshot is not None:
+        if not isinstance(raw_snapshot, dict):
+            return None, "closed freeform_snapshot must be an object"
+        for rel, digest in raw_snapshot.items():
+            why = _stored(rel, "closed freeform_snapshot path")
+            if why:
+                return None, why
+            if can_escape(rel):
+                return (
+                    None,
+                    f"closed freeform_snapshot path {rel!r} escapes the checkout",
+                )
+            why = _sha256_problem(
+                digest, f"closed freeform_snapshot digest for {rel!r}"
+            )
+            if why:
+                return None, why
+            snapshot[rel] = digest
+    return (
+        Closed(
+            wire["chief"],
+            wire["sha256"],
+            freeform_decided=raw_decided,
+            freeform_decided_sha256=raw_decided_sha,
+            freeform_snapshot=snapshot,
+        ),
+        "",
+    )
+
+
 def _entry(raw: object) -> tuple[StageEntry | None, str]:
     """One stage's entry, or the reason it is not one."""
     why = _keys(raw, {"root", "binder", "dispatched", "closed"}, "the entry")
@@ -225,30 +349,29 @@ def _entry(raw: object) -> tuple[StageEntry | None, str]:
     raw_closed = wire["closed"]
     closed = None
     if raw_closed is not None:
-        why = _keys(raw_closed, {"proof", "sha256"}, "closed")
-        if why:
+        closed, why = _closed_from_wire(raw_closed)
+        if closed is None:
             return None, why
-        why = _stored(raw_closed["proof"], "closed proof")
-        if why:
-            return None, why
-        sha = raw_closed["sha256"]
-        if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
-            return None, "closed sha256 must be 64 lowercase hex digits"
-        closed = Closed(raw_closed["proof"], sha)
     return (
         StageEntry(wire["root"], wire["binder"], tuple(wire["dispatched"]), closed),
         "",
     )
 
 
-def _keys(value: object, required: set[str], what: str) -> str:
-    """Why this is not an object holding exactly these keys, or ""."""
+def _keys(
+    value: object,
+    required: set[str],
+    what: str,
+    *,
+    optional: Collection[str] = (),
+) -> str:
+    """Why this is not an object holding `required` (plus any `optional`), or ""."""
     if not isinstance(value, dict):
         return f"{what} must be an object"
     missing = required - value.keys()
     if missing:
         return f"{what} is missing {', '.join(sorted(missing))}"
-    extra = value.keys() - required
+    extra = value.keys() - (required | set(optional))
     if extra:
         return f"{what} holds unknown keys: {', '.join(sorted(map(str, extra)))}"
     return ""
@@ -262,9 +385,9 @@ def _stored(value: object, what: str) -> str:
     """Why this is not a path relative to the jacket file, or ""."""
     if not isinstance(value, str) or not value:
         return f"{what} must be a path"
-    path = Path(value)
-    if path.is_absolute() or path.drive or path.root:
-        return f"{what} {value!r} is not relative to the jacket file"
+    for path in (PurePosixPath(value), PureWindowsPath(value)):
+        if path.is_absolute() or path.drive or path.root:
+            return f"{what} {value!r} is not relative to the jacket file"
     return ""
 
 
@@ -308,6 +431,160 @@ def stored_path(path: Path, jacket_file: Path) -> str:
 def resolved_path(stored: str, jacket_file: Path) -> Path:
     """The absolute path a path the jacket records names."""
     return (jacket_file.parent / stored).resolve()
+
+
+def discover_jacket(path: Path) -> Path | None:
+    """Return the nearest ancestor `jacket.json` for `path`, or None."""
+    resolved = path.resolve()
+    start = resolved if resolved.is_dir() else resolved.parent
+    for directory in (start, *start.parents):
+        candidate = directory / JACKET_FILE
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def manuscript_root_from(
+    jacket: Jacket, jacket_file: Path, rows: list[Stage] | None = None
+) -> Path | None:
+    """Return the original checkout root from an already loaded `jacket`."""
+    resolved_rows = rows if rows is not None else read(jacket.topology)[0]
+    if not resolved_rows:
+        return None
+    first = jacket.stages.get(resolved_rows[0].name)
+    if first is None:
+        return None
+    candidate = resolved_path(first.root, jacket_file)
+    return candidate if candidate.is_dir() else None
+
+
+def manuscript_root_of(jacket_file: Path) -> Path | None:
+    """Return the original checkout root recorded by `jacket_file`, or None."""
+    jacket, problems = load_jacket(jacket_file)
+    if jacket is None or problems:
+        return None
+    return manuscript_root_from(jacket, jacket_file)
+
+
+def _ancestor_documented(
+    jacket: Jacket,
+    jacket_file: Path,
+    rows: list[Stage],
+    stage_name: str,
+) -> dict[str, tuple[str, ...]]:
+    """Collect approved `a*`/`f0` cues from closed ancestor stages of `stage_name`."""
+    by_name = {row.name: row for row in rows}
+    stage = by_name.get(stage_name)
+    if stage is None:
+        return {}
+    chain: list[Stage] = []
+    reads = stage.reads
+    while reads.startswith(REVISE):
+        earlier = by_name[reads[len(REVISE) :]]
+        chain.insert(0, earlier)
+        reads = earlier.reads
+    cues_by_path: dict[str, set[str]] = {}
+    problems_found: list[str] = []
+    for prev in chain:
+        entry = jacket.stages.get(prev.name)
+        if entry is None or entry.closed is None:
+            continue
+        path = resolved_path(entry.closed.chief, jacket_file)
+        try:
+            raw = path.read_bytes()
+        except OSError as err:
+            problems_found.append(
+                f"stage {prev.name!r}'s closed chief copy {path}: {err}"
+            )
+            continue
+        if sha256_hex(raw) != entry.closed.sha256:
+            problems_found.append(
+                f"stage {prev.name!r}'s closed chief copy {path}"
+                " changed since it closed"
+            )
+            continue
+        chief, problems = decode_chief_copy(path, raw)
+        if chief is None or problems:
+            detail = (
+                "; ".join(problems) if problems else "could not be decoded as ChiefCopy"
+            )
+            problems_found.append(
+                f"stage {prev.name!r}'s closed chief copy {path}: {detail}"
+            )
+            continue
+        for sheet in chief.sheets:
+            for place in sheet.places:
+                if place.outcome not in (PlaceOutcome.SET, PlaceOutcome.DELETED):
+                    continue
+                cue = cue_of(place.address).cue
+                if Series.of(cue) is Series.DECLARED or cue == f"{COVERS}0":
+                    cues_by_path.setdefault(sheet.path, set()).add(cue)
+    if problems_found:
+        raise exceptions.Refused("; ".join(problems_found))
+    return {path: tuple(sorted(cues)) for path, cues in sorted(cues_by_path.items())}
+
+
+def discover_run_roots(
+    copy_path: Path,
+    *,
+    binder_path: Path | None = None,
+    repo: Path | None = None,
+    stage_name: str = "",
+) -> tuple[Path | None, Path | None, dict[str, tuple[str, ...]]]:
+    """Discover `(stage_root, manuscript_root, ancestor_documented)` from a jacket.
+
+    Staged inputs (`stage_name` non-empty) check ancestors of `copy_path` and
+    `binder_path`, then `repo` if it matches a recorded stage root. Standalone
+    inputs (`stage_name == ""`) latch onto a jacket only when `repo` matches a
+    recorded stage root.
+    """
+    loaded: tuple[Path, Jacket, list[Stage]] | None = None
+    matched_stage = stage_name
+    if stage_name:
+        candidates = [copy_path]
+        if binder_path is not None:
+            candidates.append(binder_path)
+        for candidate in candidates:
+            found = discover_jacket(candidate)
+            if found is None:
+                continue
+            jacket, problems = load_jacket(found)
+            if jacket is None or problems or stage_name not in jacket.stages:
+                continue
+            rows, why = read(jacket.topology)
+            if why:
+                continue
+            loaded = (found, jacket, rows)
+            break
+    if loaded is None and repo is not None:
+        found = discover_jacket(repo)
+        if found is not None:
+            jacket, problems = load_jacket(found)
+            if jacket is not None and not problems:
+                resolved_repo = repo.resolve()
+                for name, entry in jacket.stages.items():
+                    if resolved_path(entry.root, found) == resolved_repo:
+                        rows, why = read(jacket.topology)
+                        if not why:
+                            loaded = (found, jacket, rows)
+                            if not matched_stage:
+                                matched_stage = name
+                        break
+    if loaded is None:
+        return None, None, {}
+    jacket_file, jacket, rows = loaded
+    stage_root: Path | None = None
+    if matched_stage and matched_stage in jacket.stages:
+        candidate = resolved_path(jacket.stages[matched_stage].root, jacket_file)
+        if candidate.is_dir():
+            stage_root = candidate
+    return (
+        stage_root,
+        manuscript_root_from(jacket, jacket_file, rows),
+        _ancestor_documented(jacket, jacket_file, rows, matched_stage)
+        if matched_stage
+        else {},
+    )
 
 
 def put_topology(

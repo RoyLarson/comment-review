@@ -16,7 +16,14 @@ from comment_review.desk.proof.mark import (
 )
 from comment_review.desk.proof.sheet import Sheet
 from comment_review.desk.proof.wire import _written
+from comment_review.desk.stages import COPY_ACTORS
+from comment_review.differences import (
+    DEFAULT_WRAP_WIDTH,
+    validate_wrap_width,
+    wrap_width_problem,
+)
 from comment_review.read_from import read_from_problem
+from comment_review.reading.series import ADDRESSED
 
 
 @dataclass(frozen=True)
@@ -42,6 +49,11 @@ class EditCopy:
             run's topology beside it. `flows.bus._on_copies` holds the
             returned marks to the stage's own row instead.
         sheets: one per page.
+        dispatched: the copies folded into this chief edit copy, as the jacket
+            names them; empty for role copies and copies built without a jacket.
+        wrap_width: column wrap width recorded for the run's comment merges.
+        cap: line cap this stage dealt under; 0 imposes no line floor.
+        series: series letters this stage dealt; empty imposes no restriction.
     """
 
     role: str
@@ -49,30 +61,10 @@ class EditCopy:
     sheets: tuple[Sheet, ...]
     stage: str = ""
     admits: tuple[str, ...] = ()
-
-    @staticmethod
-    def header_contract() -> dict:
-        """The keys an edit_copy carries beside its sheets, and what each holds.
-
-        `desk.marks.rules.allowed` publishes it as `edit_copy_header`; the
-        closed set `admits` draws from is `Instruction`'s members.
-        """
-        return {
-            "role": "the role this edit_copy was seeded for",
-            "read_from": (
-                "the tree this edit_copy was gathered from -- "
-                '`{"root": "<path>"}`, with `"stage"` naming the stage'
-                " that tree was built for"
-            ),
-            "stage": (
-                "the stage this edit_copy was dealt in, a string; absent or null"
-                " where no stage was named. Keep it as it was seeded"
-            ),
-            "admits": (
-                "the instructions this stage admits, a list of instruction names;"
-                " absent, null or empty admits all seven. Keep it as it was seeded"
-            ),
-        }
+    dispatched: tuple[str, ...] = ()
+    wrap_width: int = DEFAULT_WRAP_WIDTH
+    cap: int = 0
+    series: tuple[str, ...] = ()
 
     @classmethod
     def seed(
@@ -82,6 +74,10 @@ class EditCopy:
         sheets: list,
         stage: str = "",
         admits: list | None = None,
+        dispatched: list | None = None,
+        wrap_width: int = DEFAULT_WRAP_WIDTH,
+        cap: int = 0,
+        series: list | tuple[str, ...] | None = None,
     ) -> dict:
         """One edit_copy as the wire dict `flows.distribute.seed` hands out.
 
@@ -92,13 +88,27 @@ class EditCopy:
             sheets: one `Sheet.seed` dict per page.
             stage: the stage being dealt, or "" where the caller names none.
             admits: the instructions its roles may file, or None for all.
+            dispatched: the copies folded into this chief edit copy, or None.
+            wrap_width: column wrap width for the run (integer >= 1).
+            cap: line cap this stage deals under (integer >= 0).
+            series: series letters this stage deals, or None for all.
 
         Returns:
-            `{role, read_from, sheets, stage, admits}`. ! `read_from` is
-            copied, not aliased, as `bind`, `deserialize` and the bus's `_on_copies`
-            all do with this field: a caller mutating its own dict afterward
-            cannot change what this copy holds.
+            `{role, read_from, sheets, stage, admits, dispatched, wrap_width,
+            cap, series}`.
+            ! `read_from` is copied, not aliased, as `bind`, `deserialize` and
+            the bus's `_on_copies` all do with this field: a caller mutating its
+            own dict afterward cannot change what this copy holds.
         """
+        validate_wrap_width(wrap_width)
+        if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+            raise ValueError(f"cap must be a whole number of lines, not {cap!r}")
+        series_list = list(series or [])
+        outside = [one for one in series_list if one not in ADDRESSED]
+        if outside:
+            raise ValueError(
+                f"series entry {outside[0]!r} is not one of {', '.join(ADDRESSED)}"
+            )
         return _written(
             cls,
             {
@@ -107,6 +117,10 @@ class EditCopy:
                 "sheets": deepcopy(sheets),
                 "stage": stage,
                 "admits": list(admits or []),
+                "dispatched": list(dispatched or []),
+                "wrap_width": wrap_width,
+                "cap": cap,
+                "series": series_list,
             },
         )
 
@@ -142,6 +156,10 @@ class EditCopy:
         role = checked.get("role")
         if not filled(role):
             return None, [f"{where}: an edit_copy needs the `role` that wrote it"]
+        if role not in COPY_ACTORS:
+            return None, [
+                f"{where}: role {role!r} is not one of {', '.join(COPY_ACTORS)}"
+            ]
         why_header = read_from_problem(checked)
         if why_header:
             return None, [f"{where}: {role}'s {why_header}"]
@@ -160,6 +178,25 @@ class EditCopy:
         problems += why
         admits, why = _admits_of(f"{where}: {role}", checked.get("admits"))
         problems += why
+        dispatched, why = _dispatched_of(f"{where}: {role}", checked.get("dispatched"))
+        problems += why
+        raw_width = checked.get("wrap_width", DEFAULT_WRAP_WIDTH)
+        width_why = wrap_width_problem(raw_width)
+        if width_why:
+            problems.append(f"{where}: {role}: {width_why}")
+            wrap_width = DEFAULT_WRAP_WIDTH
+        else:
+            wrap_width = raw_width
+        raw_cap = checked.get("cap")
+        if raw_cap is None:
+            cap = 0
+        elif isinstance(raw_cap, bool) or not isinstance(raw_cap, int) or raw_cap < 0:
+            problems.append(f"{where}: {role}: `cap` must be a whole number of lines")
+            cap = 0
+        else:
+            cap = raw_cap
+        series, why = _series_of(f"{where}: {role}", checked.get("series"))
+        problems += why
         if problems:
             return None, problems
         return (
@@ -172,6 +209,10 @@ class EditCopy:
                 sheets=tuple(sheets),
                 stage=stage,
                 admits=admits,
+                dispatched=dispatched,
+                wrap_width=wrap_width,
+                cap=cap,
+                series=series,
             ),
             [],
         )
@@ -182,13 +223,18 @@ class EditCopy:
         ! `read_from` is copied, not aliased, matching `seed` and every other
         producer of this field.
         """
-        return {
+        wire = {
             "role": self.role,
             "read_from": {**self.read_from},
             "sheets": [sheet.serialize() for sheet in self.sheets],
             "stage": self.stage,
             "admits": list(self.admits),
+            "dispatched": list(self.dispatched),
+            "wrap_width": self.wrap_width,
+            "cap": self.cap,
+            "series": list(self.series),
         }
+        return wire
 
 
 def _admits_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]":
@@ -210,3 +256,32 @@ def _admits_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]"
         if member is not None:
             admits.append(str(member))
     return tuple(admits), problems
+
+
+def _dispatched_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]":
+    """A chief copy's `dispatched` copy names, or one problem when malformed."""
+    if value is None:
+        return (), []
+    if not isinstance(value, list) or not all(isinstance(one, str) for one in value):
+        return (), [f"{where}: `dispatched` must list copy names"]
+    return tuple(str(one) for one in value), []
+
+
+def _series_of(where: str, value: object) -> "tuple[tuple[str, ...], list[str]]":
+    """A copy's `series` letters, each addressed, or one problem per bad entry."""
+    if value is None:
+        return (), []
+    if not isinstance(value, list):
+        return (), [
+            f"{where}: `series` must be a list of series letters, not {a_type(value)}"
+        ]
+    out: list[str] = []
+    problems: list[str] = []
+    for one in value:
+        if not isinstance(one, str) or one not in ADDRESSED:
+            problems.append(
+                f"{where}: `series` entry {one!r} is not one of {', '.join(ADDRESSED)}"
+            )
+        else:
+            out.append(one)
+    return tuple(out), problems

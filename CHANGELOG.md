@@ -76,6 +76,56 @@ and rust (`startraders`, 2026-08-17).
 
 ## [Unreleased]
 
+## [0.2.4] -- 2026-12-26
+
+Closes the `0.2.4` post-fold settlement, set-proof bundle, envelope-preserving comment composition,
+dedicated copy-chief subagent, and anti-subversion CLI gates.
+
+### Added
+
+- Dedicated `comment-review-copy-chief` subagent (`src/plugin/agents/comment-review-copy-chief.md`)
+  and post-fold `ChiefCopy` (`<stage>_chief.json`), synthesized via `collate --chief-out`,
+  `turn --chief-out`, or `disposition --out` and transcribed by `transcribe_chief` for `stage close`
+  and `proof --jacket`.
+- Set-proof bundles (`{pages,views,imprimatur.json}`) published at `<run-dir>/proof_<stage>/`,
+  `<run-dir>/proof`, and `<run-dir>/accepted`, with cumulative `.diff` and three-way `.diff3`
+  comparison views handed to every stage, the copy chief, and the proofreader, and direct
+  `git diff --no-index` commands handed to the author at Stage `7a`.
+- Envelope-preserving comment unwrap, rewrap, and merge (`comment_at`, `project_comment`, and
+  `compose_comment`) over `reading/prose.py` and `differences.py`, retiring the second comment
+  parser from `desk/evaluate/passes.py`.
+- `freeform sweep`, `freeform mark`, and `freeform decide` CLI subcommands with file-level byte
+  accounting at `stage close` and rollback on `stage reopen`.
+- Gate suites enforcing zero happy-path container authoring in `scripts/smoke_middle.ps1` and
+  `scripts/smoke_fixture.py`, `TASK_AGENT_FORBIDDEN` CLI firewalling on `SKILL.md`, and single-table
+  row dispatch in `desk/` and `flows/` (`test_tables_name_the_rows.py`,
+  `test_shipped_no_backdoors.py`, `test_skill_commands.py`, `test_smoke_fixture.py`, plus the
+  20-section `cross_stage` end-to-end smoke check).
+
+### Changed
+
+- `SKILL.md` opens with fixed stage execution order and task-agent input boundaries, routes all
+  Stage 5/6 rulings and freeform drafts to `comment-review-copy-chief`, auto-decides Stage `4a`
+  lone-proposer non-`drop` marks when `4c` follows on the same series, uses the three-table
+  `HumanLedger` (`[[question]]`, `[[code_concern]]`, `[[matter_approval]]`), and runs a pre-7a
+  proofreader pass with selective-approval re-read before Stage `7b` copy-back.
+- `MANUSCRIPT ROOT` SHA-256 verification compares working-tree files strictly against the initial
+  bound `original_binder.json` without intermediate stage SHA rewrites, and verifies newly arrived
+  out-of-scope move targets before adding them to the baseline.
+
+### Fixed
+
+- Multi-mover moves subtracting distinct origin snippets emit one `ChiefMove` per distinct snippet;
+  flipped move-placement rulings clear stale endpoint dispositions and refuse same-batch endpoint
+  rulings; prior-stage contested moves retain `Placement.CONTESTED` on re-fold.
+- `answers_of` enforces authoritative sent-slot anchors, scopes unsent template skipping to
+  single-shard `check` and `human`, guards symlinked output targets, and propagates reading-context
+  admission failures as `UNREADABLE`.
+- `stage open --discard` halts before removing shared `proof/`, `accepted/`, and `scratch/`
+  directories when freeform rollback fails; `lost` raises `UnreadableOverlay` on unreadable
+  reader-backed drafts and scopes freeform `moved_to` survival to the origin comment paragraph; raw
+  `git` stdout decodes without universal-newline normalization.
+
 ## [0.2.4-beta.13] -- 2026-12-25
 
 A pre-release closing the external-checkout deployability fixes, role tool declarations,

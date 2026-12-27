@@ -9,42 +9,64 @@ edit copy or `check`, read this procedure's finding, copy and return.
 
 ## Reviewing a file
 
-1. **Copy the file** into `FREEFORM DIR`, keeping its path, from `REPO ROOT`. Your citations resolve against the file you copied.
-2. **List every comment in the file by line**, before you judge any. This list is `swept`.
+1. **Copy the file** into `FREEFORM DIR/files/<path>`, keeping its path, from `PROOF ROOT` (`MANUSCRIPT ROOT` holds the untouched manuscript for comparison). Your citations resolve against the file you copied.
+2. **List every comment in the file by line**, before you judge any. Record this list (`swept`) with `freeform sweep` (pass `--swept none` when a file holds zero comments).
 3. **Rule on each comment** with your role's remit. A comment with nothing to report takes no
    finding, and `swept` records that you read it.
 4. **Edit your copy.** Each change is the one full text of that comment.
-5. **File each finding** in `FREEFORM DIR/findings.json`. The diff of your copy supplies the text,
+5. **File each finding** in `FREEFORM DIR/findings.json` with `freeform mark` (never hand-write it). The diff of your copy under `FREEFORM DIR/files/<path>` supplies the text,
    so a finding carries why, and never the text.
-6. **Return the paths** of `findings.json` and your copies, with one line per file:
+6. **Return the paths** of `findings.json` and your copies under `FREEFORM DIR/files/`, with one line per file:
    `<path>: N swept, M raised`.
+
+```bash
+"<python>" "<skill>/scripts/comment-review.py" freeform sweep \
+  --findings "<FREEFORM DIR>/findings.json" --binder "<BINDER>" \
+  --copy "<EDIT COPY>" --repo "<PROOF ROOT>" --file "<path>" \
+  --swept <line[,line...]|none> [--replace]
+
+"<python>" "<skill>/scripts/comment-review.py" freeform mark \
+  --findings "<FREEFORM DIR>/findings.json" --binder "<BINDER>" \
+  --copy "<EDIT COPY>" --repo "<PROOF ROOT>" --at "<path>:<line>" \
+  --instruction correct|patch|drop|add|query --reason '<why>' \
+  [--shape <shape> --attempted '<what you tried>' --settles '<what settles it>'] \
+  [--moved-to "<dest>"] \
+  [--cite <path>:<line>|<path>@<cue> [--verbatim '<text>'] [--ran '<cmd>']]
+```
+
+Pass `--clear` in place of the filing flags (with `--findings`, `--binder`, `--copy`, `--repo`, and `--at`) to remove a finding. Multi-line prose flags (`--reason`, `--attempted`, `--settles`, `--verbatim`, `--ran`) accept `'@<SCRATCH DIR>/...'` plain-text files.
+
+The commands write this JSON shape:
 
 ```json
 { "role": "block-context",
+  "stage": "4c",
   "files": [
     { "path": "redacted_pkg/rates.js",
       "swept": [12, 40, 88],
       "findings": [
-        { "instruction": "correct",
-          "at": "redacted_pkg/rates.js:40",
+        { "at": "redacted_pkg/rates.js:40",
+          "instruction": "correct",
           "reason": "the limit is read from settings and is 100",
-          "source": [ { "cite": "redacted_pkg/settings.js:7",
-                        "verbatim": "const LIMIT = 100;" } ] } ] } ] }
+          "sources": [ { "cite": "redacted_pkg/settings.js:7",
+                         "verbatim": "const LIMIT = 100;" } ] } ] } ] }
 ```
 
 | field | what it carries |
 | --- | --- |
+| `stage` | the open stage name, taken from `--copy` |
 | `path` | the file, as your binder lists it |
-| `swept` | the line of every comment in the file |
+| `swept` | the line of every comment in the file (`[]` via `--swept none` when a file holds zero comments, reported as `0 swept, 0 raised`) |
 | `instruction` | what you did to the comment, below |
 | `at` | `path:line` in the file you copied: the comment's first line, or for an `add` the line of code it belongs to |
 | `reason` | what you derived |
-| `source` | `{ "cite": "file:line", "verbatim": "the text at it", "ran": "the command" }`, one per place you examined |
+| `sources` | `{ "cite": "path:line or path@cue", "verbatim": "the text at it", "ran": "the command" }`, one per place you examined |
+| `moved_to` | optional destination locator (`REL`, `REL:LINE`, or `path@cue`) on a relocation |
 
 | instruction | use it when |
 | --- | --- |
-| `correct` | a claim is false. `source` carries the line that settles it |
-| `patch` | the claim is true and the wording is not. `source` carries the code you read |
+| `correct` | a claim is false. `sources` carries the line that settles it |
+| `patch` | the claim is true and the wording is not. `sources` carries the code you read |
 | `drop` | the comment or a sentence in it is not needed, true or false |
 | `add` | a comment is missing. Where a comment already stands, it is a `patch` of that comment |
 | `query` | you cannot rule, below |
@@ -60,8 +82,8 @@ edit copy or `check`, read this procedure's finding, copy and return.
 - **A code concern is a `query`** of shape `human-review-necessary`, with `settles` reading
   `code concern`. A claim inside a string is one, because the string is code.
 - **A relocation is two findings:** an `add` at the destination and a `drop` at the origin, each
-  naming the other in its `reason`. When one end is on a page, that end is a mark: `mark` refuses a
-  `--to` in a freeform file.
+  naming the other in its `reason` (passing `--moved-to` when known). When one end is on a page,
+  that end is a mark: `mark` refuses a `--to` in a freeform file.
 
 ## Composing a change
 

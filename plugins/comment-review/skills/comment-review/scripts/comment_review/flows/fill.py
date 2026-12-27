@@ -4,7 +4,6 @@
     admitted(copy) -> (the copy's identity table, []) or ({}, problems)
     place_on_the_page(copies, address, root, imprints)
                          -> (that sheet's marks, a slot, []) or (None, {}, problems)
-    marks_on(copy) -> every entry on it that parses as a mark
     quoted_sources(root, sources) -> each source with its `verbatim` read in
     withdraw(copy, address, instruction, quote) -> one placed ruling taken back
     read_at_value(value) -> `value`, or the normalized file text for `@path`
@@ -71,7 +70,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from comment_review import constants
-from comment_review.desk.collator import cite_at
+from comment_review.desk.collator import (
+    CueLookup,
+    address_path_escapes,
+    cite_address,
+    cite_at,
+)
 from comment_review.desk.marks.rules import derived_change
 from comment_review.desk.marks.table import INSTRUCTIONS, Row
 from comment_review.desk.proof.edit_copy import EditCopy
@@ -79,20 +83,27 @@ from comment_review.desk.proof.mark import (
     ROLE_FIELDS,
     BlankMark,
     Instruction,
-    Mark,
     filled,
     mark_type,
     read_mark,
     untouched,
 )
 from comment_review.desk.proof.source import entry_problems
+from comment_review.desk.stages import not_dealt
 from comment_review.exceptions import READ_ERRORS
+from comment_review.flows.on_the_page import PageCache
+from comment_review.flows.on_the_page import cue_lookup as make_cue_lookup
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages
-from comment_review.flows.verify import admit
-from comment_review.machine.repo import can_escape, read_raw
-from comment_review.reading.addresser import cue_of, holds_carriage_return, unflatten
+from comment_review.flows.source import Cache, line_reader
+from comment_review.flows.verify import admit, matter_mark_problem
+from comment_review.machine.repo import read_raw
+from comment_review.reading.addresser import (
+    cue_of,
+    holds_carriage_return,
+    unflatten,
+)
 from comment_review.reading.context import Imprint
 from comment_review.reading.diagnostics import ReadFailure
 
@@ -110,6 +121,18 @@ CLAIM_FLAGS: tuple[str, ...] = tuple(
 )
 
 
+def prose_claim_flags(instruction: str | None) -> tuple[str, ...]:
+    """Return prose claim flags for `instruction`, excluding locators and `shape`."""
+    if not instruction or instruction not in INSTRUCTIONS:
+        return ()
+    spec = mark_type(Instruction(instruction))
+    return tuple(
+        key
+        for key in spec.claim_all
+        if key != spec.names_destination and key != "shape"
+    )
+
+
 def build_entry(
     address: str,
     instruction: str,
@@ -120,9 +143,11 @@ def build_entry(
     raw_text: str | None = None,
     sources: list[dict] | None = None,
 ) -> tuple[dict, list[str]]:
-    """Build a ruling entry for `fill`, or report claim flags the type refuses."""
-    spec = mark_type(Instruction(instruction))
-    given = {key: value for key, value in claim_values.items() if value}
+    """Build a ruling entry for `fill`, or report flags the row refuses."""
+    kind = Instruction(instruction)
+    spec = mark_type(kind)
+    row = INSTRUCTIONS[kind]
+    given = {key: value for key, value in claim_values.items() if value is not None}
     stray = sorted(set(given) - set(spec.claim_all))
     if stray:
         return {}, [
@@ -133,6 +158,13 @@ def build_entry(
                 else " -- it carries no claim"
             )
         ]
+    problems: list[str] = []
+    if change is not None and not spec.owes_change:
+        problems.append(f"{instruction} takes no --change")
+    if raw_text is not None and not row.carries_raw_text:
+        problems.append(f"{instruction} takes no --raw-text")
+    if problems:
+        return {}, problems
     entry: dict = {"address": address, "instruction": instruction}
     if given:
         entry["claim"] = given
@@ -223,6 +255,42 @@ def admitted(copy: dict) -> tuple[dict[str, Imprint], list[str], list[str]]:
     return imprints, [], [one.text for one in unadmitted]
 
 
+def _place_with_lines(
+    copies: list[dict],
+    address: str,
+    root: Path | None,
+    imprints: Mapping[str, Imprint],
+) -> tuple[list | None, dict, int, list[str]]:
+    """Locate an unseeded place's sheet, blank slot, and counted line length."""
+    if holds_carriage_return(address):
+        return None, {}, 0, [f"{address!r} holds a carriage return"]
+    found = next(
+        (
+            (marks, rel)
+            for copy in copies
+            for marks, rel in [_sheet_for(copy, address)]
+            if marks is not None
+        ),
+        None,
+    )
+    if found is None:
+        return None, {}, 0, [f"{address} names a page this copy has no sheet for"]
+    marks, rel = found
+    if root is None:
+        return None, {}, 0, [f"{address}: no checkout to resolve its page against"]
+    page = page_of(root / rel, rel=rel, reading_context=imprints[rel].reading)
+    if isinstance(page, ReadFailure):
+        return None, {}, 0, [f"{address}: {format_failure(page, path=rel)}"]
+    cue = cue_of(address).cue
+    if cue not in page.cues.places:
+        return None, {}, 0, [f"{address} names no place on that page"]
+    paragraph = next((p for p in page.paragraphs if cue_of(p.address).cue == cue), None)
+    raw_text = paragraph.raw_text if paragraph is not None else ""
+    lines = paragraph.lines if paragraph is not None else 0
+    slot = BlankMark(address, page.cues.anchor_of(cue), raw_text)
+    return marks, slot.serialize(), lines, []
+
+
 def place_on_the_page(
     copies: list[dict],
     address: str,
@@ -246,48 +314,30 @@ def place_on_the_page(
         page, there is no checkout, the page cannot be read, or the page
         carries no such place.
     """
-    if holds_carriage_return(address):
-        return None, {}, [f"{address!r} holds a carriage return"]
-    found = next(
-        (
-            (marks, rel)
-            for copy in copies
-            for marks, rel in [_sheet_for(copy, address)]
-            if marks is not None
-        ),
-        None,
-    )
-    if found is None:
-        return None, {}, [f"{address} names a page this copy has no sheet for"]
-    marks, rel = found
-    if root is None:
-        return None, {}, [f"{address}: no checkout to resolve its page against"]
-    page = page_of(root / rel, rel=rel, reading_context=imprints[rel].reading)
-    if isinstance(page, ReadFailure):
-        return None, {}, [f"{address}: {format_failure(page, path=rel)}"]
-    cue = cue_of(address).cue
-    if cue not in page.cues.places:
-        return None, {}, [f"{address} names no place on that page"]
-    raw_text = next(
-        (p.raw_text for p in page.paragraphs if cue_of(p.address).cue == cue), ""
-    )
-    slot = BlankMark(address, page.cues.anchor_of(cue), raw_text)
-    return marks, slot.serialize(), []
+    marks, slot, _lines, why = _place_with_lines(copies, address, root, imprints)
+    return marks, slot, why
 
 
-def quoted_sources(root: Path | None, sources: object) -> tuple[list | None, list[str]]:
-    """Every source with its `verbatim` filled from the cited line.
+def quoted_sources(
+    root: Path | None,
+    sources: object,
+    *,
+    cache: Cache | None = None,
+    cue_lookup: CueLookup | None = None,
+) -> tuple[list | None, list[str]]:
+    """Every source with its `verbatim` filled from the cited line or cue.
 
-    A source already carrying `verbatim` is kept as given. One carrying only a
-    `cite` has the line read out of the checkout and stripped -- the collator
-    asks whether the text sits within three lines of the cite, and a stripped
-    line does. ! The refusals are the collator's own, asked before the send: a
-    cite that is not `path:line`, a path that escapes the root, a file that
-    cannot be read, a line past the end.
+    A source already carrying `verbatim` is kept as given. For `path:line`,
+    `verbatim` is read from that exact starting line and stripped. For
+    `path@cue`, `verbatim` is taken from the place's text, or from its
+    non-sentinel anchor when the place holds no text.
     """
     if not isinstance(sources, list):
         return None, ["`sources` must be a list of `{cite, verbatim}` objects"]
     out: list = []
+    line_cache: Cache = {} if cache is None else cache
+    read_lines = line_reader(root, line_cache) if root is not None else None
+    active_lookup: CueLookup | None = cue_lookup
     for i, source in enumerate(sources, 1):
         shape = entry_problems(f"source {i}", source, completing=True)
         if shape:
@@ -299,33 +349,63 @@ def quoted_sources(root: Path | None, sources: object) -> tuple[list | None, lis
             out.append(dict(source))
             continue
         parsed = cite_at(cite)
-        if parsed is None:
-            return None, [f"source {i}: `cite` {cite!r} is not `path:line`"]
-        path, lineno = parsed
-        if can_escape(path):
+        if parsed is not None:
+            path, lineno = parsed
+            if constants.can_escape(path):
+                return None, [
+                    f"source {i}: `cite` {cite!r} names a path outside the checkout"
+                ]
+            if read_lines is None:
+                return None, [
+                    f"source {i}: `cite` {cite!r} carries no `verbatim` and there is"
+                    " no checkout to read the line from"
+                ]
+            lines = read_lines(path)
+            if lines is None:
+                return None, [
+                    f"source {i}: `cite` {cite!r} does not resolve -- the file "
+                    "cannot be read"
+                ]
+            if lineno > len(lines):
+                return None, [
+                    f"source {i}: `cite` {cite!r} names a line past the end of the file"
+                ]
+            verbatim = lines[lineno - 1].strip()
+            if not verbatim:
+                return None, [
+                    f"source {i}: the line {cite!r} names is blank; give `verbatim`"
+                ]
+            out.append({**source, "verbatim": verbatim})
+            continue
+        addr = cite_address(cite)
+        if addr is None:
+            return None, [
+                f"source {i}: `cite` {cite!r} is not `path:line` or `path@cue`"
+            ]
+        addr_path, _cue = addr
+        if address_path_escapes(addr_path):
             return None, [
                 f"source {i}: `cite` {cite!r} names a path outside the checkout"
             ]
         if root is None:
             return None, [
                 f"source {i}: `cite` {cite!r} carries no `verbatim` and there is no "
-                "checkout to read the line from"
+                "checkout to resolve the cue from"
             ]
-        try:
-            lines = constants.text_lines(read_raw(root / path))
-        except READ_ERRORS:
-            return None, [
-                f"source {i}: `cite` {cite!r} does not resolve -- the file "
-                "cannot be read"
-            ]
-        if lineno > len(lines):
-            return None, [
-                f"source {i}: `cite` {cite!r} names a line past the end of the file"
-            ]
-        verbatim = lines[lineno - 1].strip()
+        if active_lookup is None:
+            active_lookup = make_cue_lookup([], root, {})
+        resolved, why = active_lookup(cite)
+        if resolved is None:
+            return None, [f"source {i}: `cite` {cite!r} does not resolve -- {why}"]
+        if filled(resolved.text):
+            verbatim = resolved.text.strip()
+        elif resolved.has_real_anchor:
+            verbatim = resolved.anchor.strip()
+        else:
+            verbatim = ""
         if not verbatim:
             return None, [
-                f"source {i}: the line {cite!r} names is blank; give `verbatim`"
+                f"source {i}: the place {cite!r} holds no text; give `verbatim`"
             ]
         out.append({**source, "verbatim": verbatim})
     for i, source in enumerate(out, 1):
@@ -333,26 +413,6 @@ def quoted_sources(root: Path | None, sources: object) -> tuple[list | None, lis
         if shape:
             return None, shape
     return out, []
-
-
-def marks_on(copy: dict) -> list[Mark]:
-    """Every entry on this copy that parses as a mark, in sheet then mark order.
-
-    A slot nobody ruled on is not one, and neither is an entry the parse
-    refuses -- `flows.mark_errors` is what names those, and a walk that has to
-    read what a role already placed is not the place to name them again.
-    """
-    out: list[Mark] = []
-    for sheet in copy.get("sheets", []):
-        if not isinstance(sheet, dict):
-            continue
-        for entry in sheet.get("marks") or []:
-            if untouched(entry):
-                continue
-            mark, _why = read_mark("", entry)
-            if mark is not None:
-                out.append(mark)
-    return out
 
 
 def _row_of(named: object):
@@ -399,14 +459,15 @@ def _composed_text(
     other end and nothing here stands in for it. A row that does not owes one
     only where the place already holds prose -- at an empty place the snippet
     and the paragraph as it will read are the same text. On a row that does not
-    carry its own `raw_text`, a `raw_text` in the entry is ignored and the seed's
-    text is placed.
+    carry its own `raw_text`, a `raw_text` in the entry is refused.
 
     Returns:
         `(the text, [])`, or `(None, [one message])`. The text is the seeded
         paragraph for every row that composes none.
     """
     if not row.carries_raw_text:
+        if "raw_text" in entry and entry["raw_text"] is not None:
+            return None, [f"{seeded['address']}: {instruction} takes no `raw_text`"]
         return seeded["raw_text"], []
     given = entry.get("raw_text")
     if filled(given):
@@ -477,12 +538,46 @@ def fill(
     instruction = Instruction(named)
     row = INSTRUCTIONS[instruction]
 
+    spec = mark_type(instruction)
+    dest_key = spec.names_destination
+    claim_raw = entry.get("claim")
+    dest = claim_raw.get(dest_key) if dest_key and isinstance(claim_raw, dict) else ""
+    places = (address, dest) if isinstance(dest, str) and dest else (address,)
+    matter_why = matter_mark_problem(
+        str(copy.get("role") or ""),
+        instruction,
+        places,
+        admitted_on_matter=spec.admitted_on_matter,
+        is_move=row.is_move,
+    )
+    if matter_why:
+        return None, [f"{address}: {matter_why}"]
+
     marks, hits = _slots_at(copy, address)
     at = hits[-1] if hits else -1
     if marks is None:
-        marks, seeded, why = place_on_the_page([copy], address, root, imprints)
+        raw_series = copy.get("series")
+        copy_series = (
+            tuple(str(one) for one in raw_series)
+            if isinstance(raw_series, list)
+            else ()
+        )
+        copy_stage = str(copy.get("stage") or "")
+        if copy_series:
+            series_why = not_dealt(copy_stage, copy_series, 0, address, 0)
+            if series_why:
+                return None, [series_why]
+        marks, seeded, lines, why = _place_with_lines([copy], address, root, imprints)
         if marks is None:
             return None, why
+        raw_cap = copy.get("cap")
+        copy_cap = (
+            raw_cap if isinstance(raw_cap, int) and not isinstance(raw_cap, bool) else 0
+        )
+        if copy_cap:
+            cap_why = not_dealt(copy_stage, (), copy_cap, address, lines)
+            if cap_why:
+                return None, [cap_why]
         in_place = False
     else:
         seeded, why = _seeded_beside(copy, marks[at], address, root, imprints)
@@ -521,8 +616,14 @@ def fill(
         return None, why
     mark["raw_text"] = composed
 
+    pages: PageCache = {}
     if "sources" in mark:
-        quoted, why = quoted_sources(root, mark["sources"])
+        lookup = (
+            make_cue_lookup(list(imprints), root, pages, imprints=imprints)
+            if root is not None
+            else None
+        )
+        quoted, why = quoted_sources(root, mark["sources"], cue_lookup=lookup)
         if why:
             return None, why
         mark["sources"] = quoted
@@ -556,7 +657,7 @@ def fill(
     # already held elsewhere is not this ruling's doing, and refusing it here
     # would leave the role no call that lands.
     touched = frozenset(where for where, _ in row.places(parsed))
-    admission = admit([placed], root, only=touched, imprints=imprints)
+    admission = admit([placed], root, only=touched, imprints=imprints, pages=pages)
     if admission.unadmitted or admission.problems:
         return None, [
             f"{one.address or address}: {one.message}"

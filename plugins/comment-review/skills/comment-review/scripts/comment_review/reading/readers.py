@@ -4,18 +4,37 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol, TypeAlias
 
 from comment_review.reading.definitions import LanguageDefinition
 from comment_review.reading.diagnostics import ReadDiagnostic, ReadFailure, ReadStage
 from comment_review.reading.language import INSTALLED_REGISTRY
 from comment_review.reading.python import read_python
 from comment_review.reading.python.definition import validate_python
+from comment_review.reading.python.docstring import scan_python_paragraph
 from comment_review.reading.python.records import PythonRead
 from comment_review.reading.registry import LanguageRegistry
 from comment_review.reading.rust import read_rust
 from comment_review.reading.rust.definition import validate_rust
 from comment_review.reading.rust.records import RustRead
+from comment_review.reading.rust.scanner import scan_rust_paragraph
+from comment_review.reading.series import Series
+from comment_review.reading.source import CommentSpan
+
+if TYPE_CHECKING:
+    from comment_review.reading.comment import Comment
+
+ParagraphScan: TypeAlias = "Comment | tuple[CommentSpan, ...] | None"
+
+
+class ParagraphScanner(Protocol):
+    """Callable signature for scanning one paragraph's raw text."""
+
+    def __call__(
+        self, raw_text: str, series: Series | None, newline: str = "\n"
+    ) -> ParagraphScan:
+        """Scan `raw_text` at `series` using decided `newline`."""
+        ...
 
 
 class SourceReader(Protocol):
@@ -40,6 +59,7 @@ class ReaderBinding:
     capabilities: tuple[str, ...]
     read: SourceReader
     validate: Callable[[LanguageDefinition], ReadFailure | None]
+    scan_paragraph: Callable[[LanguageDefinition], ParagraphScanner] | None = None
 
     def __post_init__(self) -> None:
         """Require an explicit identity, unique capabilities and callable operations."""
@@ -54,6 +74,8 @@ class ReaderBinding:
         for field in ("read", "validate"):
             if not callable(getattr(self, field)):
                 raise ValueError(f"{field} must be callable")
+        if self.scan_paragraph is not None and not callable(self.scan_paragraph):
+            raise ValueError("scan_paragraph must be callable")
 
 
 def bind_reader(
@@ -133,6 +155,7 @@ INSTALLED_BINDINGS = MappingProxyType(
             ),
             _read_rust,
             validate_rust,
+            scan_rust_paragraph,
         ),
         "python-lexical": ReaderBinding(
             "python-lexical",
@@ -146,6 +169,7 @@ INSTALLED_BINDINGS = MappingProxyType(
             ),
             _read_python,
             validate_python,
+            scan_python_paragraph,
         ),
     }
 )

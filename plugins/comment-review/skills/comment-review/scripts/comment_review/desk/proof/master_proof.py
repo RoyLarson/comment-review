@@ -8,10 +8,17 @@ original sha. `deserialize` asks it before decoding a proof.
 from dataclasses import dataclass, field
 from typing import cast
 
-from comment_review.desk.proof.edit_copy import EditCopy
-from comment_review.desk.proof.mark import filled, read_text
+from comment_review.desk.proof.edit_copy import EditCopy, _admits_of
+from comment_review.desk.proof.mark import (
+    INSTRUCTION_NAMES,
+    Instruction,
+    filled,
+    mark_type,
+    read_text,
+)
 from comment_review.desk.proof.move import Move
 from comment_review.desk.proof.place import Place
+from comment_review.differences import DEFAULT_WRAP_WIDTH, wrap_width_problem
 from comment_review.read_from import read_from_problem
 from comment_review.reading.addresser import cue_of, flatten, unflatten
 from comment_review.reading.context import ReadingContext
@@ -37,12 +44,17 @@ class MasterProof:
         moves: every move one fold of this stage decided, as the proof records
             it (`Move.recorded`).
         page_shas: real path -> sha for pages touched outside the copies.
-        dispatched: the copies the stage dispatched, as the run's jacket
+        dispatched: the copies the stage dispatched, as the jacket
             names them; empty for a proof folded without a jacket.
-        returned: the copies folded into this proof, named the same way.
-
-    Each place carries its answers, state and owed readers. Each move carries
-    its placement answers. These records determine the proof's turn and rulings.
+        role_places: post-role-turn, pre-disposition places frozen for
+            revisable dispositions.
+        role_moves: post-role-turn, pre-disposition moves frozen for revisable
+            dispositions.
+        downstream_readers: whether a later non-compaction multi-role stage
+            reads this stage's settled tree, allowing lone non-drop changes to
+            auto-settle across turns and dispositions of this stage.
+        wrap_width: column wrap width used for wrap-aware comment merging.
+        admits: instructions admitted during this stage's turns; empty admits all.
     """
 
     stage: str
@@ -51,9 +63,23 @@ class MasterProof:
     page_readings: dict[str, ReadingContext]
     places: tuple[Place, ...] = ()
     moves: tuple[Move, ...] = ()
+    role_places: tuple[Place, ...] = ()
+    role_moves: tuple[Move, ...] = ()
     page_shas: dict[str, str] = field(default_factory=dict)
     dispatched: tuple[str, ...] = ()
-    returned: tuple[str, ...] = ()
+    downstream_readers: bool = False
+    wrap_width: int = DEFAULT_WRAP_WIDTH
+    admits: tuple[str, ...] = ()
+
+    @property
+    def baseline_places(self) -> tuple[Place, ...]:
+        """Post-role-turn, pre-disposition places."""
+        return self.role_places if self.role_places else self.places
+
+    @property
+    def baseline_moves(self) -> tuple[Move, ...]:
+        """Post-role-turn, pre-disposition moves."""
+        return self.role_moves if self.role_moves else self.moves
 
     def __post_init__(self) -> None:
         """Detach caller-owned metadata mappings."""
@@ -238,16 +264,61 @@ class MasterProof:
         problems += why
         moves, why = _moves_in(where, data.get("moves", []))
         problems += why
+        role_places, why = _places_in(
+            where, data.get("role_places", []), tuple(copies), label="role_place"
+        )
+        problems += why
+        for i, place in enumerate(role_places, 1):
+            if place.disposition is not None:
+                problems.append(
+                    f"{where}: role_place {i} at {place.address}: baseline place"
+                    " must not carry a disposition"
+                )
+        role_moves, why = _moves_in(where, data.get("role_moves", []), key="role_moves")
+        problems += why
+        for i, move in enumerate(role_moves, 1):
+            if move.disposition is not None:
+                problems.append(
+                    f"{where}: role_move {i} at {move.key}: baseline move must"
+                    " not carry a disposition"
+                )
         # Absent is empty, as `places` and `moves` are: a proof folded without
         # a jacket names no dispatch.
-        named = {key: data.get(key, []) for key in ("dispatched", "returned")}
-        for key, value in named.items():
-            if not isinstance(value, list) or not all(
-                isinstance(one, str) for one in value
-            ):
-                problems.append(f"{where}: master_proof's `{key}` must list copies")
+        dispatched = data.get("dispatched", [])
+        if not isinstance(dispatched, list) or not all(
+            isinstance(one, str) for one in dispatched
+        ):
+            problems.append(f"{where}: master_proof's `dispatched` must list copies")
         raw_shas = data.get("page_shas", {})
         page_shas: dict = raw_shas if isinstance(raw_shas, dict) else {}
+        raw_downstream = data.get("downstream_readers", False)
+        if not isinstance(raw_downstream, bool):
+            problems.append(
+                f"{where}: master_proof's `downstream_readers` must be a boolean"
+            )
+            raw_downstream = False
+        raw_width = data.get("wrap_width", DEFAULT_WRAP_WIDTH)
+        width_why = wrap_width_problem(raw_width)
+        if width_why:
+            problems.append(f"{where}: master_proof's {width_why}")
+            wrap_width = DEFAULT_WRAP_WIDTH
+        else:
+            wrap_width = cast(int, raw_width)
+            for i, copy in enumerate(copies, 1):
+                if copy.wrap_width != wrap_width:
+                    problems.append(
+                        f"{where}: edit_copy {i}'s `wrap_width` {copy.wrap_width}"
+                        f" disagrees with the master_proof's {wrap_width}"
+                    )
+        admits, why = _admits_of(f"{where}: master_proof", data.get("admits"))
+        problems += why
+        if not why:
+            for i, copy in enumerate(copies, 1):
+                if copy.admits != admits:
+                    problems.append(
+                        f"{where}: edit_copy {i}'s `admits` {list(copy.admits)!r}"
+                        f" disagrees with the master_proof's {list(admits)!r}"
+                    )
         if problems:
             return None, problems
         return (
@@ -258,29 +329,38 @@ class MasterProof:
                 page_readings=page_readings,
                 places=places,
                 moves=moves,
+                role_places=role_places,
+                role_moves=role_moves,
                 page_shas=dict(page_shas),
-                dispatched=tuple(cast(list[str], named["dispatched"])),
-                returned=tuple(cast(list[str], named["returned"])),
+                dispatched=tuple(cast(list[str], dispatched)),
+                downstream_readers=raw_downstream,
+                wrap_width=wrap_width,
+                admits=admits,
             ),
             [],
         )
 
     def serialize(self) -> dict:
         """This master_proof as the wire dict `deserialize` reads back."""
-        return {
+        wire = {
             "stage": self.stage,
             "read_from": {**self.read_from},
             "edit_copies": [copy.serialize() for copy in self.edit_copies],
             "places": [place.serialize() for place in self.places],
             "moves": [move.serialize() for move in self.moves],
+            "role_places": [place.serialize() for place in self.role_places],
+            "role_moves": [move.serialize() for move in self.role_moves],
             "page_shas": dict(self.page_shas),
             "dispatched": list(self.dispatched),
-            "returned": list(self.returned),
             "page_readings": {
                 path: context_to_wire(context)
                 for path, context in self.page_readings.items()
             },
+            "downstream_readers": self.downstream_readers,
+            "wrap_width": self.wrap_width,
+            "admits": list(self.admits),
         }
+        return wire
 
 
 def referenced_reading_problems(data: dict, where: str) -> list[str]:
@@ -302,7 +382,12 @@ def referenced_reading_problems(data: dict, where: str) -> list[str]:
                 if path:
                     references.add(flatten(path))
 
-    for key, fields in (("places", ("address",)), ("moves", ("origin", "destination"))):
+    for key, fields in (
+        ("places", ("address",)),
+        ("role_places", ("address",)),
+        ("moves", ("origin", "destination")),
+        ("role_moves", ("origin", "destination")),
+    ):
         records = data.get(key, [])
         if isinstance(records, list):
             for record in records:
@@ -324,8 +409,14 @@ def referenced_reading_problems(data: dict, where: str) -> list[str]:
                 if isinstance(marks, list):
                     for mark in marks:
                         collect(mark, ("address",))
-                        if isinstance(mark, dict) and mark.get("instruction") == "move":
-                            collect(mark.get("claim"), ("to",))
+                        if isinstance(mark, dict):
+                            named = mark.get("instruction")
+                            if isinstance(named, str) and named in INSTRUCTION_NAMES:
+                                dest_key = mark_type(
+                                    Instruction(named)
+                                ).names_destination
+                                if dest_key:
+                                    collect(mark.get("claim"), (dest_key,))
     problems: list[str] = []
     known = [path for path in contexts.keys() | sources.keys() if isinstance(path, str)]
     for reference in sorted(references):
@@ -343,19 +434,23 @@ def referenced_reading_problems(data: dict, where: str) -> list[str]:
 
 
 def _places_in(
-    where: str, raw: object, copies: tuple[EditCopy, ...]
+    where: str,
+    raw: object,
+    copies: tuple[EditCopy, ...],
+    *,
+    label: str = "place",
 ) -> "tuple[tuple[Place, ...], list[str]]":
-    """A proof's `places`, each read against its copies.
+    """A proof's `places` or `role_places`, each read against its copies.
 
     One message is named per entry that will not read.
     """
     if not isinstance(raw, list):
-        return (), [f"{where}: master_proof's `places` must be a list"]
+        return (), [f"{where}: master_proof's `{label}s` must be a list"]
     places: list[Place] = []
     problems: list[str] = []
     for i, entry in enumerate(raw, 1):
         address = entry.get("address") if isinstance(entry, dict) else None
-        at = f"{where}: place {i}" + (f" at {address}" if filled(address) else "")
+        at = f"{where}: {label} {i}" + (f" at {address}" if filled(address) else "")
         place, why = Place.deserialize(at, entry, copies)
         if place is None:
             problems += why
@@ -364,14 +459,20 @@ def _places_in(
     return tuple(places), problems
 
 
-def _moves_in(where: str, raw: object) -> "tuple[tuple[Move, ...], list[str]]":
-    """A proof's `moves`, each read, and one message per entry that will not."""
+def _moves_in(
+    where: str,
+    raw: object,
+    *,
+    key: str = "moves",
+) -> "tuple[tuple[Move, ...], list[str]]":
+    """A proof's `moves` or `role_moves`, each read, one message per bad entry."""
     if not isinstance(raw, list):
-        return (), [f"{where}: master_proof's `moves` must be a list"]
+        return (), [f"{where}: master_proof's `{key}` must be a list"]
+    label = key.removesuffix("s")
     moves: list[Move] = []
     problems: list[str] = []
     for i, entry in enumerate(raw, 1):
-        move, why = Move.deserialize(f"{where}: move {i}", entry)
+        move, why = Move.deserialize(f"{where}: {label} {i}", entry)
         if move is None:
             problems += why
         else:

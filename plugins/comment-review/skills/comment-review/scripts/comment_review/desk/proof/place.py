@@ -60,6 +60,9 @@ class Place:
     state: State | None = None
     text: str | None = None
     sides: dict[str, str] = field(default_factory=dict)
+    composed_sides: dict[str, str] = field(default_factory=dict)
+    prior_stage: str = ""
+    prior_reason: str = ""
     reasons: tuple[str, ...] = ()
     #: What the chief is told about the marks filed here without any of them
     #: being refused for it, as `"<role>: <note>"` -- the same shape `reasons`
@@ -100,6 +103,9 @@ class Place:
             "state": str(self.state) if self.state else None,
             "text": self.text,
             "sides": dict(self.sides),
+            "composed_sides": dict(self.composed_sides),
+            "prior_stage": self.prior_stage,
+            "prior_reason": self.prior_reason,
             "reasons": list(self.reasons),
             "notes": list(self.notes),
             "owed": list(self.owed),
@@ -149,6 +155,22 @@ class Place:
         if data.get("question"):
             question, why = read_member(where, "question", data["question"], Question)
             problems += why
+        raw_composed = data.get("composed_sides") or {}
+        if not isinstance(raw_composed, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in raw_composed.items()
+        ):
+            problems.append(f"{where}: `composed_sides` must map strings to strings")
+            composed_sides: dict[str, str] = {}
+        else:
+            composed_sides = dict(raw_composed)
+        raw_prior_stage = data.get("prior_stage", "")
+        raw_prior_reason = data.get("prior_reason", "")
+        if not isinstance(raw_prior_stage, str):
+            problems.append(f"{where}: `prior_stage` must be a string")
+            raw_prior_stage = ""
+        if not isinstance(raw_prior_reason, str):
+            problems.append(f"{where}: `prior_reason` must be a string")
+            raw_prior_reason = ""
         if problems:
             return None, problems
         return (
@@ -163,6 +185,9 @@ class Place:
                 state=state,
                 text=data.get("text"),
                 sides=dict(data.get("sides") or {}),
+                composed_sides=composed_sides,
+                prior_stage=raw_prior_stage,
+                prior_reason=raw_prior_reason,
                 reasons=tuple(data.get("reasons") or ()),
                 notes=tuple(data.get("notes") or ()),
                 owed=tuple(data.get("owed") or ()),

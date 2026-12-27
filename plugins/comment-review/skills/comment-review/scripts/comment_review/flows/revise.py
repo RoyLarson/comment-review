@@ -39,23 +39,17 @@ from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.reading_context import admit_pages, context_for
 from comment_review.machine.repo import remove_tree, undraftable
-from comment_review.reading.addresser import address_for
 from comment_review.reading.context import Imprint, ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 
 
 class Pulled(NamedTuple):
-    """One revise: where it landed and who set what.
+    """One revise: where it landed, refusals, and documented cues.
 
     Attributes:
         root: the revise -- each page the docket schedules, as drafted, at its
             repo path under this directory, and no other file. Absent when
             `refusals` is non-empty.
-        set_by: address -> the role that set it, over every alteration the
-            docket named. `role` is one per page of the docket and optional
-            -- `flows.transcribe.transcribe_copy` writes the source copy's own
-            role and `docket_of_proof` writes the copy chief's; a page with
-            none maps every one of its addresses to `""`.
         refusals: every `proof_setter.Refusal`, or `[]` on success. Non-empty
             means `root` was discarded and does not exist.
         documented: each drafted page's path -> the `a` places whose
@@ -64,7 +58,6 @@ class Pulled(NamedTuple):
     """
 
     root: Path
-    set_by: dict[str, str]
     refusals: list[proof_setter.Refusal]
     documented: dict[str, tuple[str, ...]]
 
@@ -98,26 +91,17 @@ def validate_revise_out(raw_out: Path, repo: Path) -> tuple[Path | None, str]:
     return out, ""
 
 
-def validate_docket_out(raw_docket_out: Path, repo: Path) -> tuple[Path | None, str]:
-    """Validate a fresh `--to-docket` destination outside `repo`."""
-    docket_out = raw_docket_out.resolve()
-    if raw_docket_out.is_symlink() or docket_out.exists() or docket_out.is_symlink():
-        shown = raw_docket_out if raw_docket_out.is_symlink() else docket_out
-        return None, f"{shown} already exists -- nothing written"
-    why = undraftable(docket_out, repo)
-    if why:
-        return None, f"{why} -- nothing written"
-    for ancestor in (*raw_docket_out.parents, *docket_out.parents):
-        if (ancestor.is_symlink() or ancestor.exists()) and not ancestor.is_dir():
-            return None, f"{ancestor} is not a directory -- nothing written"
-    return docket_out, ""
-
-
-def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
+def pull(
+    docket: Docket,
+    repo: Path,
+    into: Path,
+    *,
+    manuscript_root: Path | None = None,
+) -> Pulled:
     """The docket's pages, with its corrections set -- or nothing at all.
 
     Args:
-        docket: the deserialized docket -- the decided alterations for
+        docket: the transcribed docket -- the decided alterations for
             one editorial boundary.
         repo: the checkout the docket's pages are read from.
         into: where the revise lands. Must not exist yet: `pull` makes it, and
@@ -128,11 +112,13 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
             too, and `undraftable` then refuses the whole run before any page
             is read. Call `validate_revise_out(out, repo)` before getting here;
             `pull` as a flow does not, so the caller owns this.
+        manuscript_root: optional original checkout root whose bytes are
+            checked against `schedule.sha` when `repo` holds a stage worktree.
 
     Returns:
-        `Pulled(into, set_by, [], documented)` when every page in the docket
-        passed, or `Pulled(into, {}, refusals, {})` with `into` removed again
-        when any page refused.
+        `Pulled(into, [], documented)` when every page in the docket passed, or
+        `Pulled(into, refusals, {})` with `into` removed again when any page
+        refused.
 
     Nothing partial is left on any path. Once `into` is made, any exception
     -- in the drafting, the writing of the drafts into `into`, or the address
@@ -145,7 +131,6 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
     if problems:
         return Pulled(
             into,
-            {},
             [proof_setter.Refusal("read", "", p.text) for p in problems],
             {},
         )
@@ -163,7 +148,9 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
         # repo it drafts from, so scratch must be disjoint from `repo`; a fresh,
         # randomly named directory is disjoint from `into`.
         scratch = Path(tempfile.mkdtemp(prefix="revise-scratch-", dir=into.parent))
-        drafted, refusals = proof_setter.run(docket, repo, scratch)
+        drafted, refusals = proof_setter.run(
+            docket, repo, scratch, manuscript_root=manuscript_root
+        )
         if refusals:
             # !! One rule, carried up a level. `proof_setter.run` already
             # discarded every draft it wrote on this refusal; what is left
@@ -174,7 +161,7 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
             # Nothing has been written into `into` on this path: the drafts go
             # in only once every page has passed.
             remove_tree(into)
-            return Pulled(root=into, set_by={}, refusals=refusals, documented={})
+            return Pulled(root=into, refusals=refusals, documented={})
 
         # Each draft is written at the path the docket names for its page, and
         # nothing else is written: the revise holds only the files the write
@@ -186,7 +173,6 @@ def pull(docket: Docket, repo: Path, into: Path) -> Pulled:
 
         pulled = Pulled(
             root=into,
-            set_by=_set_by(docket),
             refusals=[],
             documented={made.path: made.documented for made in drafted},
         )
@@ -304,23 +290,3 @@ def _binder_over(
             raise AddressesMoved(format_failure(page, path=rel))
         held.append(page)
     return bind(held, read_from={"root": str(root)}, absent=True)
-
-
-def _set_by(docket: Docket) -> dict[str, str]:
-    """Every altered address, mapped to the role that set it.
-
-    ! Reads an optional field. `role` is per page and `flows.transcribe` writes
-    it; a page with no `role` yields `""` for each of its addresses, as
-    `Pulled.set_by` states.
-
-    Args:
-        docket: the deserialized docket.
-
-    Returns:
-        address -> role, one entry per alteration across every page.
-    """
-    return {
-        address_for(page.path, one.cue): page.role
-        for page in docket.schedules
-        for one in page.alterations
-    }

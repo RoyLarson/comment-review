@@ -1,14 +1,16 @@
 """Comparison views written beside the drafted pages in `proof`'s `--out`.
 
-    save_copy(out, transcription)    `.diff` (DiffMark and pending human queries)
-                                     and `.diff3` (multi-mark compositions)
-    save_docket(out, docket, repo)   `.diff` (DiffMark) for each changed place
+    save_copy(out, transcription)    `.diff` (unified diff and pending human
+                                     queries) and `.diff3` (multi-mark
+                                     compositions)
     save_replay(out, repo, views)    `.diff` (initial base to final text) and
                                      `.diff3` (composed places) across stages
+    save_views(out, transcription)   `save_copy`, removing `out` on `OSError`
 
-Each view is written beside its drafted source page at `<out>/<rel>.diff` and
-`<out>/<rel>.diff3`, after `revise.pull` or stage replay has succeeded, never
-inside `flows.revise.pull`.
+Each view is written directly under `out` at `<out>/<rel>.diff` and
+`<out>/<rel>.diff3` (callers pass `<bundle>/views` for `save_copy`/`save_views`
+or `views<stage>` for `save_replay`), after `revise.pull` or stage replay has
+succeeded, never inside `flows.revise.pull`.
 """
 
 from collections.abc import Mapping, Sequence
@@ -19,24 +21,27 @@ from comment_review import differences
 from comment_review.binder.page import Page
 from comment_review.desk.evaluate.passes import proposing
 from comment_review.desk.marks.table import INSTRUCTIONS
-from comment_review.desk.proof.master_proof import MasterProof
+from comment_review.desk.proof.chief_copy import ChiefPlace, PlaceOutcome
 from comment_review.desk.proof.place import Place
-from comment_review.docket.docket import Docket
-from comment_review.flows.human import HumanQuery
+from comment_review.flows.human import (
+    CodeConcernPrompt,
+    HumanPrompt,
+    RoleQuestion,
+)
 from comment_review.flows.on_the_page import real_path
 from comment_review.flows.page_for import page_of
 from comment_review.flows.read_diagnostics import format_failure
 from comment_review.flows.transcribe import CopyTranscription, cue_order_key
 from comment_review.machine.repo import remove_tree, write_raw
-from comment_review.reading.addresser import address_for, cue_of
+from comment_review.reading.addresser import cue_of
 from comment_review.reading.context import ReadingContext
 from comment_review.reading.diagnostics import ReadFailure
 
 
 class StageView(NamedTuple):
-    """One accepted stage proof and the paths and readings its docket used."""
+    """One accepted stage chief copy's settled places and paths/readings used."""
 
-    proof: MasterProof
+    places: tuple[ChiefPlace, ...]
     only: tuple[str, ...] | None
     paths: dict[str, str]
     readings: dict[str, ReadingContext | None]
@@ -57,9 +62,17 @@ def _order_key(address: str, order: Mapping[str, int]) -> tuple[int, str]:
     return (cue_order_key(address.split(" -> ", 1)[0], order)[0], address)
 
 
-def _render_pending(query: HumanQuery) -> str:
-    """One pending human review entry for `<rel>.diff`."""
-    return _terminate(f"--- {query.at} (pending human review)\n{query.question}")
+def _render_pending(prompt: HumanPrompt) -> str:
+    """One pending human review or matter approval entry for `<rel>.diff`."""
+    if isinstance(prompt, RoleQuestion):
+        return _terminate(f"--- {prompt.at} (pending human review)\n{prompt.question}")
+    if isinstance(prompt, CodeConcernPrompt):
+        body = "\n".join(f"{claim.role}: {claim.question}" for claim in prompt.asked)
+        return _terminate(f"--- {prompt.at} (pending code concern)\n{body}")
+    return _terminate(
+        f"--- {prompt.at} (pending matter approval)\n"
+        f"{prompt.action} [{prompt.digest}]: {prompt.reason}"
+    )
 
 
 def _render_diff3(address: str, base: str, sides: dict[str, str], composed: str) -> str:
@@ -80,13 +93,6 @@ def _mark_sides(place: Place) -> dict[str, str] | None:
         )
         for i, one in enumerate(here)
     }
-
-
-def _composed_sides(place: Place) -> dict[str, str] | None:
-    """Role sides when two or more roles hold sides, else per-mark sides."""
-    if len(place.sides) >= 2:
-        return {role: (text or "") for role, text in place.sides.items()}
-    return _mark_sides(place)
 
 
 def _write_diff_entries(
@@ -171,24 +177,6 @@ def save_copy(out: Path, transcription: CopyTranscription) -> None:
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)
 
 
-def save_docket(out: Path, docket: Docket, repo: Path) -> None:
-    """Write `.diff` views for each changed paragraph in `docket`."""
-    for schedule in sorted(docket.schedules, key=lambda s: s.path):
-        page = _load_page(repo, schedule.path, schedule.reading)
-        texts = {
-            cue_of(p.address).cue: p.raw_text for p in page.paragraphs if p.address
-        }
-        entries: list[tuple[str, int, str]] = []
-        for alteration in schedule.alterations:
-            base = texts.get(alteration.cue, "")
-            after = alteration.text or ""
-            if base != after:
-                address = address_for(schedule.path, alteration.cue)
-                rendered = "".join(differences.unified(base, after, address))
-                entries.append((address, 1, rendered))
-        _write_diff_entries(out, schedule.path, entries, _cue_order(page))
-
-
 def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
     """Write accumulated `.diff` and per-stage `.diff3` views for a replay."""
     diffs: dict[tuple[str, str], list[str]] = {}
@@ -196,8 +184,9 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
     readings: dict[str, ReadingContext | None] = {}
 
     for view in views:
-        for place in view.proof.places:
-            if not place.changed:
+        for place in view.places:
+            has_sides = len(place.composed_sides) >= 2
+            if place.outcome is PlaceOutcome.STANDS and not has_sides:
                 continue
             if view.only is not None and place.address not in view.only:
                 continue
@@ -206,16 +195,16 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
                 continue
             if rel not in readings:
                 readings[rel] = view.readings.get(rel)
-            after = place.text or ""
-            key = (rel, place.address)
-            if key not in diffs:
-                diffs[key] = [place.base, after]
-            else:
-                diffs[key][1] = after
-            sides = _composed_sides(place)
-            if sides is not None:
+            after = place.text
+            if place.outcome is not PlaceOutcome.STANDS:
+                key = (rel, place.address)
+                if key not in diffs:
+                    diffs[key] = [place.base, after]
+                else:
+                    diffs[key][1] = after
+            if has_sides:
                 diff3_by_rel.setdefault(rel, []).append(
-                    (place.address, place.base, sides, after)
+                    (place.address, place.base, dict(place.composed_sides), after)
                 )
 
     diffs_by_rel: dict[str, list[tuple[str, int, str]]] = {}
@@ -230,18 +219,10 @@ def save_replay(out: Path, repo: Path, views: Sequence[StageView]) -> None:
         _write_diff3_entries(out, rel, diff3_by_rel.get(rel, []), order)
 
 
-def save_views(
-    out: Path,
-    repo: Path,
-    docket: Docket,
-    transcription: CopyTranscription | None = None,
-) -> None:
-    """Save comparison views for `transcription` or `docket`; remove `out` on error."""
+def save_views(out: Path, transcription: CopyTranscription) -> None:
+    """Save comparison views for `transcription`; remove `out` on `OSError`."""
     try:
-        if transcription is not None:
-            save_copy(out, transcription)
-        else:
-            save_docket(out, docket, repo)
+        save_copy(out, transcription)
     except OSError:
         remove_tree(out, ignore_errors=True)
         raise

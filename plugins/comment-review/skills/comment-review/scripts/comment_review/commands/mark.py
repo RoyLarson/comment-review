@@ -16,7 +16,7 @@ The flow is `flows.fill`; this parses the console and reads and writes the copy.
 The ruling is admitted against `--repo`, or the checkout the copy's own
 `read_from` names, as `collate` admits the copy.
 
-One invocation per ruling, one flag per field, and any value may be `@path`. A
+One invocation per ruling, one flag per field, and prose flags may be `@path`. A
 value spelled `@path` is read from that file, so a clause that wraps a comment
 line or a `change` that is a whole paragraph never crosses the shell; a
 one-line clause goes inline. A false clause is one statement, not several
@@ -39,7 +39,7 @@ An `add` gives the snippet in `--change` and the paragraph as it will read in
 destination paragraph as it will read. `--raw-text` is owed on every `move`
 and on an `add` at a place that already holds prose; at an empty place the
 two are the same text and it may be left off. Every other instruction takes
-its paragraph from the page, and a `--raw-text` given to it is ignored.
+its paragraph from the page, and a `--raw-text` given to it is refused.
 
 Exits `OK` with the placed mark named on stdout, `BROKEN` with the flow's
 reasons on stdout and the copy untouched, and `UNREADABLE` on stderr when the
@@ -54,7 +54,13 @@ paragraph under its remit, one invocation at a time.
 import argparse
 from pathlib import Path
 
-from comment_review.commands.report import BROKEN, OK, refused
+from comment_review.commands.report import (
+    BROKEN,
+    OK,
+    SourceAction,
+    expand_args,
+    refused,
+)
 from comment_review.commands.report import UNREADABLE as UNREADABLE
 from comment_review.flows.fill import (
     CLAIM_FLAGS,
@@ -62,66 +68,14 @@ from comment_review.flows.fill import (
     admitted,
     build_entry,
     fill,
-    read_at_value,
+    prose_claim_flags,
     withdraw,
 )
 from comment_review.flows.proof_io import load_copy, repo_root_of, save_wire
 
-#: String-valued options whose `@path` values are resolved after `parse_args`.
-_VALUE_FIELDS = (
-    "edit_copy",
-    "address",
-    "quote",
-    *CLAIM_FLAGS,
-    "reason",
-    "change",
-    "raw_text",
-    "repo",
-)
-
-
-class _Source(argparse.Action):
-    """`--cite` opens a source; `--verbatim` and `--ran` land on the last one."""
-
-    def __call__(
-        self,
-        parser: argparse.ArgumentParser,
-        namespace: argparse.Namespace,
-        values,
-        option_string: str | None = None,
-    ) -> None:
-        sources = getattr(namespace, self.dest, None) or []
-        if option_string == "--cite":
-            sources.append({"cite": values})
-        elif not sources:
-            parser.error(f"{option_string} needs a --cite before it")
-        else:
-            sources[-1][str(option_string).lstrip("-")] = values
-        setattr(namespace, self.dest, sources)
-
-
-def _expand_args(args: argparse.Namespace) -> list[str]:
-    """Resolve every `@path` value on parsed `args`; return any read problems."""
-    problems: list[str] = []
-
-    def resolve(value: object) -> str | None:
-        if not isinstance(value, str):
-            return None
-        text, why = read_at_value(value)
-        if text is None:
-            problems.append(why)
-        return text
-
-    for field in _VALUE_FIELDS:
-        text = resolve(getattr(args, field))
-        if text is not None:
-            setattr(args, field, text)
-    for source in args.sources or ():
-        for key, value in source.items():
-            text = resolve(value)
-            if text is not None:
-                source[key] = text
-    return problems
+#: Base prose-valued options whose `@path` values are resolved after `parse_args`.
+#: Claim prose flags are added per `--instruction` via `prose_claim_flags`.
+_VALUE_FIELDS = ("quote", "reason", "change", "raw_text")
 
 
 def _entry(args: argparse.Namespace) -> tuple[dict, list[str]]:
@@ -181,13 +135,23 @@ def main() -> int:
         " added or moved text in",
     )
     ap.add_argument(
-        "--cite", dest="sources", action=_Source, metavar="PATH:LINE", help="one source"
+        "--cite",
+        dest="sources",
+        action=SourceAction,
+        metavar="PATH:LINE|PATH@CUE",
+        help="one source (exact starting line or canonical path@cue)",
     )
     ap.add_argument(
-        "--verbatim", dest="sources", action=_Source, help="the text at the last --cite"
+        "--verbatim",
+        dest="sources",
+        action=SourceAction,
+        help="the text at the last --cite",
     )
     ap.add_argument(
-        "--ran", dest="sources", action=_Source, help="the command that settled it"
+        "--ran",
+        dest="sources",
+        action=SourceAction,
+        help="the command that settled it",
     )
     ap.add_argument(
         "--repo",
@@ -195,11 +159,12 @@ def main() -> int:
         " (default: the copy's own read_from.root)",
     )
     args = ap.parse_args()
-    why = _expand_args(args)
-    if why:
-        return refused(why)
     if not args.instruction:
         ap.error("--instruction is required, and with --withdraw names what goes")
+    claim_prose = () if args.withdraw else prose_claim_flags(args.instruction)
+    why = expand_args(args, (*_VALUE_FIELDS, *claim_prose))
+    if why:
+        return refused(why)
     if args.quote is not None and not args.withdraw:
         ap.error("--quote names a ruling to withdraw; it takes --withdraw")
     # A withdraw places nothing, so a flag that only placing reads is refused

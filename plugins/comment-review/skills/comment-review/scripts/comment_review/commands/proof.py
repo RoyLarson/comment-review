@@ -1,90 +1,61 @@
 """The `proof` command: its argument parsing and its exit code.
 
     comment_review proof --jacket J.json [--only STAGE:ADDRESS] --repo . --out DIR
-    comment_review proof --copy C.json --repo . --out DIR
-    comment_review proof --copy C.json --repo . --to-docket D.json
-    comment_review proof --from-docket D.json --repo . --out DIR
+    comment_review proof --copy C.json [--repo R] --out DIR
 
-The work is `flows.stage.replay` and `flows.revise.pull`; this is only the
-console face of them.
+The work is `flows.stage.replay` and `flows.set_proof.publish_docket`; this is
+only the console face of them.
 
-`--jacket` sets the whole run: `flows.stage.replay` builds the manuscript's
-tree and sets every stage's closed proof over it in topology order. `--only`
-is the author's partial approval, each accepted place named as
-`<stage>:<address>`, and nothing set anywhere else. `--out` then holds one
-draft per page a proof set, and `imprimatur.json`, the `a` places (docstrings)
-and `f0` (approved interpreter-line changes) each page's proof admitted, which
-`prove_unchanged --imprimatur` reads.
+`--jacket` sets the whole run: `flows.stage.replay` replays every stage's closed
+post-fold `ChiefCopy` over the manuscript in topology order and publishes
+`<out>/{pages,views,imprimatur.json}`. `--only` is the author's partial
+approval, each accepted place named as `<stage>:<address>`, and nothing set
+anywhere else.
 
-`--copy` takes a role's own edit_copy, for that role's own draft.
-
-`--to-docket` stops the run at the transcribe and writes the docket there;
-`--from-docket` starts a run from such a docket, below the transcribe. They
-are the two ends of one flow, so naming both is refused.
-
-This file parses arguments, loads its input through `flows.proof_io`, prints,
-and with `--to-docket` writes the docket; the order of the chain this command
-exposes lives in `flows/revise.py`, and `flows/proof_setter.py` orders the
-per-page draft steps `revise.pull` calls into.
-
-`--out` is the revise root: it holds only the pages the docket schedules, as
-drafted, and no other file -- the write phase copies only the files it
-modifies. `pull` is what stage 7a reads, and its own `into.mkdir` requires
-`--out` not to exist yet.
+`--copy` takes a single edit copy, discovers an adjacent `jacket.json` for its
+stage root, manuscript root, and ancestor documented cues when present, and
+publishes `<out>/{pages,views,imprimatur.json}` through `flows.set_proof`.
 """
 
 import argparse
+import sys
 from pathlib import Path
 
 from comment_review import exceptions
 from comment_review.commands import report
-from comment_review.flows import proof_views, revise, transcribe
-from comment_review.flows.proof_io import load_copy, load_docket, save_json
+from comment_review.flows import revise, set_proof, transcribe
+from comment_review.flows.jacket import discover_run_roots
+from comment_review.flows.proof_io import load_copy
 from comment_review.flows.stage import UnreadableInput, replay
 from comment_review.flows.verify import parse_copy
 
 
 def main() -> int:
-    """Read a jacket, a copy or a docket, run the chain, report what refused.
+    """Read a jacket or a copy, run the chain, report what refused.
 
     Returns:
-        0 when the drafts or the docket were written; 1 when the transcribe
-        or the pull refused, or a jacket's run is not closed; 2 when an
-        argument or an input file is wrong, or the docket cannot be written.
+        0 when the bundle was written; 1 when the transcribe, pull, or
+        `prove_unchanged` refused, or a jacket's run is not closed; 2 when an
+        argument or an input file is wrong.
     """
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--repo", default=".", help="repo root the addresses resolve against"
+        "--repo",
+        default=None,
+        help="repo root the addresses resolve against"
+        " (default: discovered stage root for --copy, or '.')",
     )
-    # !! The three inputs are exclusive and one is required. `--jacket` sets
-    # every stage's closed proof; `--copy` enters at the top of the flow and
-    # transcribes; `--from-docket` enters below the transcribe, at the docket a
-    # `--to-docket` run stopped on. Two together would name two inputs for one
-    # run, and argparse states that itself rather than leaving it to a
-    # hand-written check.
     source = ap.add_mutually_exclusive_group(required=True)
-
-    # The flow's first step transcribes an `edit_copy` into a docket --
-    # `flows.transcribe.transcribe_copy` -- so the input is the artifact the
-    # middle actually produces, and the docket is an internal value.
-    #
     source.add_argument(
         "--copy",
         help='JSON: an edit_copy -- {"role", "read_from", "sheets"} -- for a'
         " role's own draft",
     )
     source.add_argument(
-        "--from-docket",
-        help="JSON: a docket a --to-docket run wrote -- skips the transcribe",
-    )
-    source.add_argument(
         "--jacket",
-        help="the run's jacket.json -- every stage's closed proof, set in order",
+        help="the run's jacket.json -- every stage's closed post-fold ChiefCopy,"
+        " set in order",
     )
-    # `--only` is the partial approval. The author approves some decided places
-    # and not others, and what they ruled is a set of addresses over the closed
-    # proofs rather than a second artifact. Repeatable, and a place it does not
-    # name is left as the page has it.
     ap.add_argument(
         "--only",
         action="append",
@@ -93,68 +64,26 @@ def main() -> int:
         help="set this decided place alone; repeat for each place the author"
         " approved (requires --jacket)",
     )
-    # !! `--to-docket` stops the run at the transcribe. It is also what gives
-    # `Docket.serialize` a production caller, so the format is exercised rather
-    # than merely kept.
-    ap.add_argument(
-        "--to-docket",
-        help="write the transcribed docket here and stop -- no revise is pulled",
-    )
-    # ! Not `required=True`. `--out` is the revise root, and a run that stops at
-    # the docket pulls none; requiring it would make the caller name a directory
-    # nothing writes to. Asked for below, where it is needed.
     ap.add_argument(
         "--out",
-        help="the revise root the pulled drafts are written to (must not exist yet)",
+        required=True,
+        help="proof bundle directory to write (must not exist yet)",
     )
     args = ap.parse_args()
 
-    repo = Path(args.repo).resolve()
-    # ! READING A DOCKET IN ORDER TO WRITE IT BACK OUT IS NEVER THE INTENT.
-    # The two flags are the two BOUNDARIES of one flow, so naming both leaves
-    # no flow between them.
-    if args.from_docket and args.to_docket:
-        print(
-            "REFUSED: --from-docket and --to-docket are the two ends of the"
-            " transcribe, and naming both leaves nothing to run"
-        )
-        return 2
-    # `--only` filters places, and only a closed proof has any. A copy holds
-    # marks and a docket holds alterations already chosen, so the flag has
-    # nothing to filter on either -- an input error rather than a refusal
-    # further down, where it would read as a fact about the file.
     if args.only and not args.jacket:
-        print("REFUSED: --only names places of the closed proofs, so it needs --jacket")
-        return 2
-    if args.jacket and args.to_docket:
         print(
-            "REFUSED: --jacket sets one docket per stage, and --to-docket writes"
-            " one -- nothing written"
+            "REFUSED: --only names places of the closed copy-chief edit copies,"
+            " so it needs --jacket",
+            file=sys.stderr,
         )
         return 2
-    # !! ONE FORK, ASKED ONCE: is a revise being pulled, or does the run stop at
-    # the docket? Every `--out` rule below belongs to the pulling path alone,
-    # and `--to-docket` touches no revise root -- so they are answered inside
-    # this branch rather than each re-testing the same flag. `out` stays None on
-    # the stop path, which is what makes "nothing reads it" a fact the code
-    # states rather than a comment a reader has to trust.
-    out = None
-    docket_out = None
-    if not args.to_docket:
-        if not args.out:
-            print("REFUSED: --out is required unless --to-docket stops the run")
-            return 2
+    if args.jacket:
+        repo = Path(args.repo).resolve() if args.repo else Path(".").resolve()
         out, why = revise.validate_revise_out(Path(args.out), repo)
         if out is None:
-            print(f"REFUSED: --out {why}")
+            print(f"REFUSED: --out {why}", file=sys.stderr)
             return 2
-    else:
-        docket_out, why = revise.validate_docket_out(Path(args.to_docket), repo)
-        if docket_out is None:
-            print(f"REFUSED: --to-docket {why}")
-            return 2
-    if args.jacket:
-        assert out is not None
         try:
             lines, problems = replay(
                 Path(args.jacket), repo, out, only=tuple(args.only) or None
@@ -169,94 +98,92 @@ def main() -> int:
         for line in lines:
             print(line)
         return 0
-    # Each load runs through `flows.proof_io`, which reads strict UTF-8, decodes
-    # the JSON object, and (for a docket) deserializes the container. The noun
-    # names the flag the caller passed rather than an internal type.
-    source = args.from_docket or args.copy
-    noun = "DOCKET" if args.from_docket else "COPY"
-    transcription = None
-    if args.from_docket:
-        held, problems = load_docket(Path(source))
-    else:
-        loaded, problems = load_copy(Path(source))
-        if problems:
-            for line in problems:
-                print(f"CANNOT READ THE {noun}: {line} -- nothing written")
+    if args.repo:
+        out, why = revise.validate_revise_out(Path(args.out), Path(args.repo).resolve())
+        if out is None:
+            print(f"REFUSED: --out {why}", file=sys.stderr)
             return 2
-        copy, problems = parse_copy(source, loaded)
-        # The transcribe folds, so it can refuse. `transcribe_copy` runs the
-        # Unit of Work over the copy's own places, so a mark whose row cannot
-        # read it against the page rolls the fold back and nothing is drafted.
-        # A console face prints the reasons rather than handing over a
-        # traceback, the same way `AddressesMoved` is reported below.
-        try:
-            transcription = (
-                transcribe.transcribe_copy(copy, repo) if copy is not None else None
-            )
-            held = transcription.docket if transcription is not None else None
-        # A page identity that will not admit is an input that cannot be read,
-        # on stderr at 2 as every command reports one.
-        except transcribe.CannotAdmit as unread:
-            return report.refused(list(unread.reasons))
-        except transcribe.CannotTranscribe as refused:
-            print("REFUSED: the copy's own marks were sent back -- nothing written")
-            for line in refused.reasons:
-                print(line)
-            return 1
-    if held is None:
+    loaded, problems = load_copy(Path(args.copy))
+    if problems:
         for line in problems:
-            print(f"CANNOT READ THE {noun}: {line} -- nothing written")
+            print(f"CANNOT READ THE COPY: {line} -- nothing written", file=sys.stderr)
         return 2
-
-    # Serialize through the container and save through `flows.proof_io.save_json`.
-    # The same fork as the `--out` branch above: `out` is None exactly when
-    # `--to-docket` stopped the run, so the pull below runs only with a path.
-    if out is None:
-        assert docket_out is not None
-        try:
-            save_json(docket_out, held.serialize())
-        except exceptions.READ_ERRORS as e:
-            print(f"CANNOT WRITE ({type(e).__name__}) -- nothing written")
-            return 2
-        pages = len(held.schedules)
-        print(f"{args.to_docket}: {pages} page(s) scheduled -- no revise pulled")
-        return 0
-
-    # !! Routed through `revise.pull`, not `proof_setter.run` directly. `pull`
-    # writes each draft into the revise root at its page's repo path and runs
-    # the address gate over those pages; `proof_setter.run` alone does neither.
-    # !! `AddressesMoved` is caught and reported. Letting it escape would end
-    # this command on a traceback, while every other failure in this file prints
-    # a reason and returns 1 or 2.
-    #
-    # ! The raise itself stays right, and `flows/revise.py` keeps it: a moved
-    # address space is a defect to surface loudly, not a state to paper over.
-    # What changes is that the console face of a flow does not hand a user a
-    # stack trace -- and this is the rarest input path, which is where a
-    # traceback is least actionable. `pull` has already removed the revise
-    # root by the time this runs, so there is nothing to clean up here.
+    copy, problems = parse_copy(args.copy, loaded)
+    if copy is None:
+        for line in problems:
+            print(f"REFUSED: {line} -- nothing written")
+        return 1
+    copy_path = Path(args.copy)
+    stage_name = copy.stage
+    explicit_repo = Path(args.repo) if args.repo else None
     try:
-        pulled = revise.pull(held, repo, out)
+        discovered_stage_root, manuscript_root, ancestor_documented = (
+            discover_run_roots(
+                copy_path,
+                repo=explicit_repo,
+                stage_name=stage_name,
+            )
+        )
+    except exceptions.Refused as refused:
+        print(f"REFUSED: {refused}")
+        return 1
+    if explicit_repo is not None:
+        repo = explicit_repo.resolve()
+    elif discovered_stage_root is not None:
+        repo = discovered_stage_root
+    elif manuscript_root is not None:
+        print(f"REFUSED: stage {stage_name!r} root no longer exists")
+        return 1
+    else:
+        repo = Path(".").resolve()
+    protected_roots = [repo]
+    if manuscript_root is not None:
+        protected_roots.append(manuscript_root.resolve())
+    for protected in protected_roots:
+        out, why = revise.validate_revise_out(Path(args.out), protected)
+        if out is None:
+            print(f"REFUSED: --out {why}", file=sys.stderr)
+            return 2
+    try:
+        transcription = transcribe.transcribe_copy(
+            copy, repo, manuscript_root=manuscript_root
+        )
+    except transcribe.CannotAdmit as unread:
+        return report.refused(list(unread.reasons))
+    except transcribe.CannotTranscribe as refused:
+        print("REFUSED: the copy's own marks were sent back -- nothing written")
+        for line in refused.reasons:
+            print(line)
+        return 1
+
+    try:
+        result = set_proof.publish_docket(
+            repo,
+            out,
+            manuscript_root=manuscript_root,
+            ancestor_documented=ancestor_documented,
+            transcription=transcription,
+        )
     except revise.AddressesMoved as moved:
         print(f"REFUSED: the address space moved -- {moved}")
         print("nothing drafted -- the revise could not be trusted")
         return 1
-    for stopped in pulled.refusals:
+    except OSError as err:
+        print(f"REFUSED: cannot write proof bundle into {out}: {err}")
+        return 1
+    for stopped in result.refusals:
         where = stopped.path or "<the set>"
         print(f"REFUSED at {stopped.step}: {where} -- {stopped.why}")
-    if pulled.refusals:
-        print(f"{len(pulled.refusals)} refusal(s) -- nothing drafted")
+    if result.refusals:
+        print(f"{len(result.refusals)} refusal(s) -- nothing drafted")
         return 1
-    try:
-        proof_views.save_views(pulled.root, repo, held, transcription)
-    except OSError as err:
-        print(f"REFUSED: cannot write comparison views into {pulled.root}: {err}")
+    if result.unproven:
+        for line in result.proof_messages:
+            print(line)
+        print("nothing drafted -- prove_unchanged failed")
         return 1
-    # !! LISTED FROM THE DOCKET'S OWN SCHEDULES, NOT FROM A `Drafted` LIST --
-    # `pull` returns the assembled revise, not a per-page record of what it
-    # drafted. `sorted` matches the order `proof_setter.run` itself drafts in.
-    schedules = sorted(held.schedules, key=lambda s: s.path)
+    schedules = sorted(transcription.docket.schedules, key=lambda s: s.path)
     for schedule in schedules:
-        print(f"{schedule.path} -> {pulled.root / schedule.path}")
+        print(f"{schedule.path} -> {result.bundle / 'pages' / schedule.path}")
     print(f"{len(schedules)} page(s) drafted for review")
     return 0
