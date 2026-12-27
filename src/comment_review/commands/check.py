@@ -184,6 +184,8 @@ def _check_copy(
         root = Path(repo)
     elif discovered_stage_root is not None:
         root = discovered_stage_root
+    elif manuscript_root is not None:
+        return refused([f"stage {stage_name!r} root no longer exists"])
     else:
         root = repo_root_of(None, (binder.read_from,)) or binder.root
     admission = admit(

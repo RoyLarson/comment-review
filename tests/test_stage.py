@@ -1575,6 +1575,55 @@ def test_discard_refuses_before_touching_shared_dirs_or_freeform_drafts(
     assert jacket_file.read_bytes() == jacket_before
 
 
+def test_discard_freeform_rollback_failure_preserves_shared_dirs_and_jacket(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    from comment_review.flows import stage as stage_mod
+
+    repo = tmp_path / "repo"
+    a_real_binder_over(repo, {"a.py@b1": BASE})
+    (repo / "notes.js").write_text("// one\n", encoding="utf-8", newline="\n")
+    git_in(repo, "init", "-q")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-q", "-m", "fixture")
+
+    run_dir = tmp_path / "run"
+    jacket_file = _run_two_stage_clean(
+        tmp_path, monkeypatch, capsys, repo, run_dir, ("a.py", "notes.js")
+    )
+    lines_4c, reasons_4c = open_stage(jacket_file, "4c", repo)
+    assert reasons_4c == [] and lines_4c
+
+    shared_sentinels = [
+        run_dir / "proof" / "keep.txt",
+        run_dir / "accepted" / "keep.txt",
+        run_dir / "scratch" / "keep.txt",
+    ]
+    for path in shared_sentinels:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("keep", encoding="utf-8")
+
+    draft_target = run_dir / "freeform" / "draft" / "notes.js"
+    draft_target.parent.mkdir(parents=True, exist_ok=True)
+    draft_target.write_text("// draft\n", encoding="utf-8")
+
+    jacket_before = jacket_file.read_bytes()
+    real_remove_path = stage_mod._remove_path
+
+    def fail_on_freeform_draft(target: Path, left: list[str]) -> None:
+        if target == draft_target:
+            left.append(f"{target} (permission denied)")
+            return
+        real_remove_path(target, left)
+
+    monkeypatch.setattr(stage_mod, "_remove_path", fail_on_freeform_draft)
+    _lines, problems = reopen_stage(jacket_file, "4c", repo)
+    assert problems and any(str(draft_target) in line for line in problems), problems
+    for path in shared_sentinels:
+        assert path.read_text(encoding="utf-8") == "keep", path
+    assert jacket_file.read_bytes() == jacket_before
+
+
 @pytest.mark.parametrize("had_prior", [True, False])
 def test_open_and_close_restore_original_binder_on_failure_after_persist(
     tmp_path: Path, monkeypatch, capsys, had_prior: bool

@@ -94,7 +94,10 @@ MALFORMED = {
     "stage not a row": lambda w: w.update(stages={"9": _stage(w)}),
     "stage unknown key": lambda w: _stage(w).update(read={}),
     "root absolute": lambda w: _stage(w).update(root=str(Path.cwd().resolve())),
+    "root posix absolute": lambda w: _stage(w).update(root="/etc/passwd"),
     "root windows drive": lambda w: _stage(w).update(root="C:\\secret\\root"),
+    "root windows drive slash": lambda w: _stage(w).update(root="C:/x"),
+    "root windows unc": lambda w: _stage(w).update(root="\\\\server\\share\\x"),
     "root drive relative": lambda w: _stage(w).update(root="C:root"),
     "root not a string": lambda w: _stage(w).update(root=7),
     "binder not a string": lambda w: _stage(w).update(binder=None),
@@ -130,6 +133,19 @@ def test_a_malformed_jacket_is_refused_with_a_reason(edit):
     got, problems = jacket_from_wire("jacket.json", _broken(edit))
     assert got is None
     assert problems and all(p.startswith("jacket.json") for p in problems)
+
+
+def test_stored_uses_pure_posix_and_windows_paths_without_host_path(monkeypatch):
+    from comment_review.flows import jacket as jacket_mod
+
+    def forbid_host_path(*_args, **_kwargs):
+        raise AssertionError("_stored must not instantiate host Path")
+
+    monkeypatch.setattr(jacket_mod, "Path", forbid_host_path)
+    for bad in ("/etc/passwd", "C:/x", "\\\\server\\share\\x"):
+        why = jacket_mod._stored(bad, "root")
+        assert "not relative to the jacket file" in why, (bad, why)
+    assert jacket_mod._stored("sub/chief.json", "closed chief") == ""
 
 
 def test_a_wire_that_is_not_an_object_is_refused():

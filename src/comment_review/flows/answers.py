@@ -10,9 +10,13 @@
                                           -> (slot key -> Answer, the problems)
 
 `flows.bus` derives what a role was asked from the places the proof carries;
-`commands/check.py` reads the same question off the batch that went out. Both
-answer one role's file through `answers_of`, so a file the check passes is a
-file the turn takes, and a refusal has one wording.
+`commands/check.py` and `commands/human.py` read the same question off the
+batch that went out. Each reads one role's file through `answers_of` with one
+wording for refusals: `flows.bus` passes `allow_unsent_templates=False` and
+refuses any unsent entry, whereas `commands/check.py` and `commands/human.py`
+pass `allow_unsent_templates=True` so single-shard checks skip untouched
+`{address, instruction: null}` template entries left from unedited slots in a
+sharded copy.
 
 The sent slot carries the question and the returned one never does: an
 `Answer` belongs to one of three questions and a role writes none of them. A

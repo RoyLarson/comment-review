@@ -218,6 +218,74 @@ class TestACopy:
         assert code == 2
         assert err
 
+    def test_a_removed_stage_root_inside_a_run_exits_unreadable(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        import shutil
+
+        from comment_review.flows.gather import gather
+        from comment_review.flows.jacket import (
+            JACKET_FILE,
+            Jacket,
+            StageEntry,
+            save_jacket,
+        )
+
+        repo = tmp_path / "repo"
+        a_real_binder_over(repo, {"m.py@b1": BASE})
+        run_dir = tmp_path / "run"
+        root_4c = run_dir / "root4c"
+        a_real_binder_over(root_4c, {"m.py@b1": BASE})
+        binder_4c = gather(root_4c, [root_4c / "m.py"], stage="4c").binder
+        copy = copies_over(
+            binder_4c, {"block-context": {"m.py@b1": a_clean("m.py@b1")}}
+        )[0]
+        copy_path = run_dir / "copies" / "4c_block-context.json"
+        copy_path.parent.mkdir(parents=True, exist_ok=True)
+        copy_path.write_text(json.dumps(copy), encoding="utf-8")
+        binder_path = run_dir / "binder4c.json"
+        binder_path.write_text(json.dumps(binder_4c.serialize()), encoding="utf-8")
+
+        topology = (
+            '[[stage]]\nname = "4a"\nkind = "editorial"\nreads = "original"\n'
+            '  [[stage.dispatch]]\n  role = "ownership-context"\n'
+            '[[stage]]\nname = "4c"\nkind = "editorial"\nreads = "revise:4a"\n'
+            '  [[stage.dispatch]]\n  role = "block-context"\n'
+        )
+        save_jacket(
+            run_dir / JACKET_FILE,
+            Jacket(
+                ref="0" * 40,
+                scope=("m.py",),
+                topology=topology,
+                stages={
+                    "4a": StageEntry(
+                        root="../repo",
+                        binder="binder4a.json",
+                        dispatched=("copies/4a_ownership-context.json",),
+                    ),
+                    "4c": StageEntry(
+                        root="root4c",
+                        binder="binder4c.json",
+                        dispatched=("copies/4c_block-context.json",),
+                    ),
+                },
+            ),
+        )
+        shutil.rmtree(root_4c)
+
+        code, out, err = _run(
+            monkeypatch,
+            capsys,
+            "--edit-copy",
+            str(copy_path),
+            "--binder",
+            str(binder_path),
+        )
+        assert code == command.UNREADABLE, (code, out, err)
+        assert "stage '4c' root no longer exists" in err
+        assert out == ""
+
 
 class TestAHumanQuestionInACopy:
     """`decision-log.md Process: #197`: a human question is named here as the

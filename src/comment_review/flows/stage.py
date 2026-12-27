@@ -1070,6 +1070,7 @@ def _discard(jacket_file: Path, name: str, repo: Path) -> None:
 
     _refuse_left()
     _rollback_freeform_drafts(run_dir, prev_snapshot, known_freeform, left)
+    _refuse_left()
 
     for shared in (run_dir / "proof", run_dir / "accepted", run_dir / "scratch"):
         _remove_path(shared, left)
