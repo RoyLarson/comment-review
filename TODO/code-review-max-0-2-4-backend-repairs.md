@@ -1,0 +1,45 @@
+# Repair 0.2.4 backend defects from code-review max
+
+```
+Status:   open
+Progress: 0 of 21 tasks closed
+Owner:    backend
+Requires-Roy: false
+Raised:   2026-12-26 (code-review max (2026-12-26))
+```
+
+## Objective
+
+Repair 0.2.4 backend correctness defects surfaced by the whole-branch
+code-review max pass across move disposition evaluation, multi-mover snippets,
+comment composition, turn answer admission, freeform cue lookups, stage
+lifecycle rollback ordering, ancestor ChiefCopy checks, lost sentence survival,
+missing checkout roots, git raw byte decoding, Windows path escape checks, and
+shipped docstrings.
+
+## Tasks
+
+- [ ] T1 | Fix prior-stage move contestation under move disposition
+- [ ] T2 | Flag multi-mover moves subtracting distinct origin snippets
+- [ ] T3 | Refuse same-batch endpoint rulings when a move taken_side flips
+- [ ] T4 | Hoist unparsed side fallback above envelope comparison in
+      compose_comment
+- [ ] T5 | Route mixed VERBATIM prose runs to line compose in compose_comment
+- [ ] T6 | Split lines with constants.line_spans in _compose_tokens
+- [ ] T7 | Split lines with constants.line_spans in unified
+- [ ] T8 | Take turn answer anchors from sent slots while scoping template skips
+- [ ] T9 | Return reading-context admission errors from freeform cue lookups
+- [ ] T10 | Clear freeform entries before line bounds while guarding symlinks
+- [ ] T11 | Thread checkout root with jacket path into refresh_stage_proof
+- [ ] T12 | Guard stage discard rollback ordering with directory scope
+      containment
+- [ ] T13 | Refuse corrupted ancestor ChiefCopy files with manuscript out
+      overlap
+- [ ] T14 | Report UnreadableOverlay on unparsed page drafts in lost_sentences
+- [ ] T15 | Scope freeform move survival in lost_sentences to moved origin prose
+- [ ] T16 | Refuse missing checkout roots across turn answer commands
+- [ ] T17 | Read git stdout as raw UTF-8 bytes without universal newlines
+- [ ] T18 | Guard PureWindowsPath drive paths in path escape helpers
+- [ ] T19 | Refuse boolean compose caps in topology parsing
+- [ ] T20 | Remove shipped mark citation from desk docstrings
+- [ ] T21 | Update ChiefCopy prose in desk docstrings
