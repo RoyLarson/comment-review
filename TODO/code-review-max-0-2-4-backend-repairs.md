@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 3 of 21 tasks closed
+Progress: 7 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-26 (code-review max (2026-12-26))
@@ -25,11 +25,14 @@ shipped docstrings.
       multi-mover moves subtracting distinct origin snippets
 - [x] T3 | _on_dispositions refuses same-batch endpoint rulings on move flips | 1719caa0 | Refuse
       same-batch endpoint rulings when a move taken_side flips
-- [ ] T4 | Hoist unparsed side fallback above envelope comparison in
-      compose_comment
-- [ ] T5 | Route mixed VERBATIM prose runs to line compose in compose_comment
-- [ ] T6 | Split lines with constants.line_spans in _compose_tokens
-- [ ] T7 | Split lines with constants.line_spans in unified
+- [x] T4 | valid_edited_envs checked; fallback enforces syntax projection | aa87e430 | Hoist
+      unparsed side fallback above envelope comparison in compose_comment
+- [x] T5 | Mixed VERBATIM and prose runs raise CannotCompose; 2 tests pass | aa87e430 | Route
+      mixed VERBATIM prose runs to line compose in compose_comment
+- [x] T6 | _compose_tokens splits solely on LINE_BREAK via lines_keepends | aa87e430 | Split
+      lines with constants.line_spans in _compose_tokens
+- [x] T7 | unified splits solely on LINE_BREAK via lines_keepends | aa87e430 | Split
+      lines with constants.line_spans in unified
 - [ ] T8 | Take turn answer anchors from sent slots while scoping template skips
 - [ ] T9 | Return reading-context admission errors from freeform cue lookups
 - [ ] T10 | Clear freeform entries before line bounds while guarding symlinks
