@@ -17,12 +17,14 @@ outcomes to `commands.report` exit codes (`OK`, `BROKEN`, `UNREADABLE`).
 """
 
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from comment_review.commands.report import (
     BROKEN,
     OK,
+    _safe_print,
     code_for,
     expand_args,
     print_report,
@@ -214,8 +216,16 @@ def _load_turn_source(
         }
         root = repo_root_of(
             None,
-            (*default_read_froms, *(slot.get("read_from") for slot in sent.values())),
-        ) or Path(".")
+            (*(slot.get("read_from") for slot in sent.values()), *default_read_froms),
+        )
+        if root is None:
+            return (
+                None,
+                [],
+                refused(
+                    [f"{sent_path}: no checkout root in batch slots; pass --from-proof"]
+                ),
+            )
         answers, problems = answers_of(
             role, sent, returned, _never_sent, root, allow_unsent_templates=True
         )
@@ -240,11 +250,17 @@ def _load_prompt_source(
             return None, [], refused(unread.reasons)
         if stage is None:
             return None, [], refused(why)
-        returned_paths = [one.copy for one in stage.dispatched if one.copy.is_file()]
+        returned_paths: list[Path] = []
+        notes: list[str] = []
+        for one in stage.dispatched:
+            if one.copy.is_file():
+                returned_paths.append(one.copy)
+            else:
+                notes.append(f"not returned {one.copy}: {one.role}")
         copies, err = _load_copies(returned_paths)
         if err is not None:
             return None, [], err
-        return StageCopiesSource(tuple(copies)), [], None
+        return StageCopiesSource(tuple(copies)), notes, None
     if args.from_copy:
         copies, err = _load_copies([Path(path) for path in args.from_copy])
         if err is not None:
@@ -281,8 +297,10 @@ def main() -> int:
 
     resolved = resolve_round_prompts(source, existing)
     if args.show:
+        for note in notes:
+            _safe_print(note, file=sys.stderr)
         print(format_prompts(resolved))
-        return OK
+        return BROKEN if notes else OK
 
     chosen, problem = match_prompt(
         resolved.prompts,

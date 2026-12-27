@@ -245,7 +245,13 @@ def file_answer(
     )
     if entry is None:
         return None, why, []
-    root = repo_root_of(repo, (slot.get("read_from"),)) or Path(".")
+    root = repo_root_of(repo, (slot.get("read_from"),))
+    if root is None:
+        return (
+            None,
+            [],
+            [f"no checkout root in slot {target_key}; pass --repo"],
+        )
     cache: Cache = {}
     pages: PageCache = {}
     lookup = make_cue_lookup([], root, pages)

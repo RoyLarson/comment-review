@@ -779,3 +779,161 @@ def test_from_answers_single_shard_batch_skips_unsent_template_slot(
     )
     assert code == report.OK, out
     assert "needs author" in out
+
+
+def test_from_answers_prefers_batch_slot_root_over_from_proof(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "repo"
+    other = tmp_path / "other"
+    other.mkdir()
+    binder = a_real_binder_over(root, {"m.py@b1": TYPOS})
+    copies = [returned(wire) for wire in copies_over(binder, patched("m.py@b1"))]
+    out, result = handle(CopiesReturned("4c", copies, binder, root))
+    assert result is not None and result.batch, out
+
+    proof_wire = result.proof.serialize()
+    proof_wire["read_from"] = {"root": str(other)}
+    for entry in proof_wire["edit_copies"]:
+        entry["read_from"] = {"root": str(other)}
+    proof_path = _write_json(tmp_path / "proof.json", proof_wire)
+    batch_path = tmp_path / "batch.json"
+    save_batch(batch_path, result.batch)
+    (slot,) = result.batch["block-context"]
+    filled = {
+        **slot,
+        "instruction": "clean",
+        "reason": "reads true",
+        "sources": a_source(),
+    }
+    ans_path = _write_json(tmp_path / "ans.json", {"block-context": [filled]})
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--sent",
+        str(batch_path),
+        "--from-answers",
+        f"block-context={ans_path}",
+        "--from-proof",
+        str(proof_path),
+        "--show",
+        with_stderr=True,
+    )
+    assert code == report.OK, out
+    assert "does not resolve" not in out
+
+
+def test_from_answers_without_checkout_root_is_unreadable(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "repo"
+    binder = a_real_binder_over(root, {"m.py@b1": TYPOS})
+    copies = [returned(wire) for wire in copies_over(binder, patched("m.py@b1"))]
+    out, result = handle(CopiesReturned("4c", copies, binder, root))
+    assert result is not None and result.batch, out
+    (slot,) = result.batch["block-context"]
+    slot_no_root = {k: v for k, v in slot.items() if k != "read_from"}
+    batch_path = _write_json(tmp_path / "batch.json", {"block-context": [slot_no_root]})
+    filled = {
+        **slot_no_root,
+        "instruction": "query",
+        "reason": "needs author",
+        "claim": {
+            "shape": str(Shape.HUMAN_REVIEW_NECESSARY),
+            "attempted": "checked",
+            "settles": "the author",
+        },
+    }
+    ans_path = _write_json(tmp_path / "ans.json", {"block-context": [filled]})
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--sent",
+        str(batch_path),
+        "--from-answers",
+        f"block-context={ans_path}",
+        "--show",
+        with_stderr=True,
+    )
+    assert code == report.UNREADABLE, out
+    assert "no checkout root in batch slots; pass --from-proof" in out
+
+
+def test_show_reports_missing_dispatched_copy_on_stderr(tmp_path, monkeypatch, capsys):
+    binder = a_real_binder_over(tmp_path / "repo", {B1: BASE})
+    wires = copies_over(
+        binder,
+        {
+            "block-context": {B1: _query_mark(B1, "kept question")},
+            "function-context": {B1: a_clean(B1)},
+        },
+    )
+    binder_path = _write_json(tmp_path / "binder.json", binder.serialize())
+    kept_path = _write_json(tmp_path / "block-context.json", wires[0])
+    missing_path = tmp_path / "function-context.json"
+    jacket_flags = a_jacket_naming(binder_path, [kept_path, missing_path])
+
+    code, out = run_command(
+        monkeypatch, capsys, human_command, *jacket_flags, "--show", with_stderr=True
+    )
+    assert code == report.BROKEN, out
+    assert "not returned" in out
+    assert "function-context" in out
+    assert "kept question" in out
+
+
+def test_show_reports_rejected_turn_answer_notes_on_stderr(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "repo"
+    binder = a_real_binder_over(root, {"m.py@b1": TYPOS, "m.py@b2": TYPOS})
+    marks = {
+        "block-context": {
+            **patched("m.py@b1")["block-context"],
+            **patched("m.py@b2")["block-context"],
+        },
+        "function-context": {
+            **patched("m.py@b1")["function-context"],
+            **patched("m.py@b2")["function-context"],
+        },
+    }
+    copies = [returned(wire) for wire in copies_over(binder, marks)]
+    out, result = handle(CopiesReturned("4c", copies, binder, root))
+    assert result is not None and result.batch, out
+    batch_path = tmp_path / "batch.json"
+    save_batch(batch_path, result.batch)
+    slots = result.batch["block-context"]
+    valid_query = {
+        **slots[0],
+        "instruction": "query",
+        "reason": "visible author question",
+        "claim": {
+            "shape": str(Shape.HUMAN_REVIEW_NECESSARY),
+            "attempted": "checked",
+            "settles": "the author",
+        },
+    }
+    invalid_answer = {
+        **slots[1],
+        "instruction": "banana",
+        "reason": "not an instruction",
+    }
+    ans_path = _write_json(
+        tmp_path / "ans.json", {"block-context": [valid_query, invalid_answer]}
+    )
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        human_command,
+        "--sent",
+        str(batch_path),
+        "--from-answers",
+        f"block-context={ans_path}",
+        "--show",
+        with_stderr=True,
+    )
+    assert code == report.BROKEN, out
+    assert "banana" in out
+    assert "visible author question" in out

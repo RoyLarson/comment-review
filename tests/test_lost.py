@@ -788,3 +788,277 @@ def test_tampered_freeform_decisions_are_refused_by_lost(tmp_path, capsys):
     drafts = _draft(tmp_path / "drafts", "a.js", "const a = 1;\n")
     assert _exit(repo, jacket, drafts) == 1
     assert "changed since it closed" in capsys.readouterr().out
+
+
+def test_unparseable_reader_backed_draft_raises_unreadable_overlay(tmp_path, capsys):
+    import pytest
+
+    from comment_review.flows.lost import UnreadableOverlay, lost_sentences
+
+    repo = _repo(tmp_path, {"mod.py": MODULE})
+    bad_draft = _draft(tmp_path / "bad_draft", "mod.py", "def f(:\n")
+    with pytest.raises(UnreadableOverlay) as exc:
+        lost_sentences(repo, [bad_draft])
+    assert "mod.py" in str(exc.value)
+    assert "lex/" in str(exc.value) or "place/" in str(exc.value)
+
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    save_json(tmp_path / "empty.json", empty.serialize())
+    jacket = _jacket(tmp_path, tmp_path / "empty.json")
+    assert _exit(repo, jacket, bad_draft) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "mod.py" in captured.err
+
+    bin_draft = tmp_path / "bin_draft"
+    bin_draft.mkdir()
+    (bin_draft / "mod.py").write_bytes(b"\xff\xfe")
+    with pytest.raises(UnreadableOverlay) as exc_bin:
+        lost_sentences(repo, [bin_draft])
+    assert "invalid-utf8" in str(exc_bin.value)
+
+
+def test_freeform_moved_to_saves_only_sentences_from_moved_comment_block(
+    tmp_path, capsys
+):
+    from comment_review.desk.proof.freeform import (
+        DecidedFreeformFinding,
+        FreeformDecisions,
+    )
+
+    body = "".join(f"const v{i} = {i};\n" for i in range(1, 19))
+    a_before = f"// Relocated note.\n{body}// See config.\nconst cfg = 2;\n"
+    b_before = "// See config.\nconst b = 2;\n"
+    repo = _repo(tmp_path, {"a.js": a_before, "b.js": b_before})
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    proof = tmp_path / "empty.json"
+    save_json(proof, empty.serialize())
+    decisions = FreeformDecisions(
+        stage="4a",
+        decisions=(
+            DecidedFreeformFinding(
+                at="a.js:1",
+                path="a.js",
+                instruction="drop",
+                roles=(CHIEF,),
+                reason="moved to b.js",
+                moved_to="b.js:1",
+            ),
+        ),
+    )
+    dec_path = tmp_path / "decided_4a.json"
+    save_json(dec_path, decisions.serialize())
+    jacket = _jacket_with_freeform_decisions(tmp_path, proof, dec_path)
+
+    drafts = _draft(tmp_path / "drafts", "a.js", f"{body}const cfg = 2;\n")
+    _draft(drafts, "b.js", b_before + "// Relocated note.\n")
+    assert _lost(capsys, repo, "--jacket", jacket, drafts) == [
+        "a.js\tSee config.",
+        "1 sentences in no file",
+    ]
+
+
+def test_freeform_transitive_move_checks_each_hops_origin_comment(tmp_path, capsys):
+    from comment_review.desk.proof.freeform import (
+        DecidedFreeformFinding,
+        FreeformDecisions,
+    )
+
+    a_before = "// Hop note.\nconst a = 1;\n// Existing in c.\nconst x = 2;\n"
+    b_before = "const b = 1;\n"
+    c_before = "// Existing in c.\nconst c = 1;\n"
+    b_after_4a = "// Hop note.\nconst b = 1;\n// Other note.\nconst y = 2;\n"
+    repo = _repo(tmp_path, {"a.js": a_before, "b.js": b_before, "c.js": c_before})
+    topology = (
+        '[[stage]]\nname = "4a"\nkind = "editorial"\nreads = "original"\n'
+        '  [[stage.dispatch]]\n  role = "ownership-context"\n'
+        '[[stage]]\nname = "4c"\nkind = "editorial"\nreads = "revise:4a"\n'
+        '  [[stage.dispatch]]\n  role = "block-context"\n'
+    )
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    manuscript = run_dir / "manuscript"
+    manuscript.mkdir()
+    for rel, text in (("a.js", a_before), ("b.js", b_before), ("c.js", c_before)):
+        (manuscript / rel).write_text(text, encoding="utf-8", newline="")
+    snap_4a = run_dir / "freeform" / "snapshots" / "4a"
+    snap_4a.mkdir(parents=True)
+    (snap_4a / "b.js").write_text(b_after_4a, encoding="utf-8", newline="")
+
+    c4a = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    c4c = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4c", dispatched=(), sheets=())
+    p4a, p4c = tmp_path / "c4a.json", tmp_path / "c4c.json"
+    save_json(p4a, c4a.serialize())
+    save_json(p4c, c4c.serialize())
+    dec4a = FreeformDecisions(
+        stage="4a",
+        decisions=(
+            DecidedFreeformFinding(
+                at="a.js:1",
+                path="a.js",
+                instruction="drop",
+                roles=(CHIEF,),
+                reason="hop 1",
+                moved_to="b.js:1",
+            ),
+        ),
+    )
+    dec4c = FreeformDecisions(
+        stage="4c",
+        decisions=(
+            DecidedFreeformFinding(
+                at="b.js:1",
+                path="b.js",
+                instruction="drop",
+                roles=(CHIEF,),
+                reason="hop 2",
+                moved_to="c.js:1",
+            ),
+        ),
+    )
+    dp4a, dp4c = tmp_path / "d4a.json", tmp_path / "d4c.json"
+    save_json(dp4a, dec4a.serialize())
+    save_json(dp4c, dec4c.serialize())
+    jacket = run_dir / "jacket.json"
+
+    def write_jacket() -> None:
+        save_jacket(
+            jacket,
+            Jacket(
+                "0" * 40,
+                ("a.js", "b.js", "c.js"),
+                topology,
+                {
+                    "4a": StageEntry(
+                        "root",
+                        "b4a.json",
+                        (),
+                        Closed(
+                            stored_path(p4a, jacket),
+                            sha256_hex(p4a.read_bytes()),
+                            freeform_decided=stored_path(dp4a, jacket),
+                            freeform_decided_sha256=sha256_hex(dp4a.read_bytes()),
+                            freeform_snapshot={
+                                "b.js": sha256_hex(b_after_4a.encode("utf-8"))
+                            },
+                        ),
+                    ),
+                    "4c": StageEntry(
+                        "root4c",
+                        "b4c.json",
+                        (),
+                        Closed(
+                            stored_path(p4c, jacket),
+                            sha256_hex(p4c.read_bytes()),
+                            freeform_decided=stored_path(dp4c, jacket),
+                            freeform_decided_sha256=sha256_hex(dp4c.read_bytes()),
+                        ),
+                    ),
+                },
+            ),
+        )
+
+    write_jacket()
+    drafts = _draft(tmp_path / "drafts", "a.js", "const a = 1;\nconst x = 2;\n")
+    _draft(drafts, "c.js", c_before + "// Hop note.\n")
+    assert _lost(capsys, repo, "--jacket", jacket, drafts) == [
+        "a.js\tExisting in c.",
+        "1 sentences in no file",
+    ]
+
+    # Moving an unrelated line (b.js:3) into c.js does not carry a.js:1's note.
+    dec4c_other = FreeformDecisions(
+        stage="4c",
+        decisions=(
+            DecidedFreeformFinding(
+                at="b.js:3",
+                path="b.js",
+                instruction="drop",
+                roles=(CHIEF,),
+                reason="unrelated hop",
+                moved_to="c.js:1",
+            ),
+        ),
+    )
+    save_json(dp4c, dec4c_other.serialize())
+    write_jacket()
+    assert _lost(capsys, repo, "--jacket", jacket, drafts) == [
+        "a.js\tHop note.",
+        "a.js\tExisting in c.",
+        "2 sentences in no file",
+    ]
+
+
+def test_freeform_add_with_moved_from_uses_origin_comment_line(tmp_path, capsys):
+    from comment_review.desk.proof.freeform import (
+        DecidedFreeformFinding,
+        FreeformDecisions,
+    )
+
+    a_before = "// Moved via add.\nconst a = 1;\n// Dropped other.\n"
+    b_before = "// Dropped other.\nconst b = 1;\n"
+    repo = _repo(tmp_path, {"a.js": a_before, "b.js": b_before})
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    proof = tmp_path / "empty.json"
+    save_json(proof, empty.serialize())
+    decisions = FreeformDecisions(
+        stage="4a",
+        decisions=(
+            DecidedFreeformFinding(
+                at="b.js:1",
+                path="b.js",
+                instruction="add",
+                roles=(CHIEF,),
+                reason="moved via add",
+                moved_from="a.js:1",
+                moved_to="b.js:1",
+            ),
+        ),
+    )
+    dec_path = tmp_path / "decided_4a.json"
+    save_json(dec_path, decisions.serialize())
+    jacket = _jacket_with_freeform_decisions(tmp_path, proof, dec_path)
+
+    drafts = _draft(tmp_path / "drafts", "a.js", "const a = 1;\n")
+    _draft(drafts, "b.js", b_before + "// Moved via add.\n")
+    assert _lost(capsys, repo, "--jacket", jacket, drafts) == [
+        "a.js\tDropped other.",
+        "1 sentences in no file",
+    ]
+
+
+def test_freeform_delimited_comment_move_scopes_to_paragraph(tmp_path, capsys):
+    from comment_review.desk.proof.freeform import (
+        DecidedFreeformFinding,
+        FreeformDecisions,
+    )
+
+    a_before = "/*\n * Moved para.\n *\n * Unrelated para.\n */\nint a = 1;\n"
+    b_before = "/* Unrelated para. */\nint b = 1;\n"
+    repo = _repo(tmp_path, {"a.c": a_before, "b.c": b_before})
+    empty = ChiefCopy(format=CHIEF_COPY_FORMAT, stage="4a", dispatched=(), sheets=())
+    proof = tmp_path / "empty.json"
+    save_json(proof, empty.serialize())
+    decisions = FreeformDecisions(
+        stage="4a",
+        decisions=(
+            DecidedFreeformFinding(
+                at="a.c:2",
+                path="a.c",
+                instruction="drop",
+                roles=(CHIEF,),
+                reason="moved para",
+                moved_to="b.c:1",
+            ),
+        ),
+    )
+    dec_path = tmp_path / "decided_4a.json"
+    save_json(dec_path, decisions.serialize())
+    jacket = _jacket_with_freeform_decisions(tmp_path, proof, dec_path)
+
+    drafts = _draft(tmp_path / "drafts", "a.c", "int a = 1;\n")
+    _draft(drafts, "b.c", b_before + "/* Moved para. */\n")
+    assert _lost(capsys, repo, "--jacket", jacket, drafts) == [
+        "a.c\tUnrelated para.",
+        "1 sentences in no file",
+    ]

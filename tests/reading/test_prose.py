@@ -10,6 +10,7 @@ from comment_review.reading.prose import (
     ProseRun,
     fold_sections,
     fragment_paragraphs,
+    freeform_comment_block_at,
     freeform_paragraphs,
     normalize_prose,
     project_comment,
@@ -297,3 +298,52 @@ def test_project_comment_preserves_unicode_space_separator_alignment():
         "\u00a0",
         " ",
     ]
+
+
+def test_freeform_comment_block_at_scopes_line_delimited_and_prose_blocks():
+    js_text = (
+        "// First wrapped\n"
+        "// sentence.\n"
+        "//\n"
+        "// Second sentence.\n"
+        "const x = 1; // Inline note.\n"
+    )
+    assert freeform_comment_block_at("a.js", js_text, 1) == "First wrapped sentence."
+    assert freeform_comment_block_at("a.js", js_text, 2) == "First wrapped sentence."
+    assert freeform_comment_block_at("a.js", js_text, 3) == ""
+    assert freeform_comment_block_at("a.js", js_text, 4) == "Second sentence."
+    assert freeform_comment_block_at("a.js", js_text, 5) == "Inline note."
+    assert freeform_comment_block_at("a.js", js_text, 99) == ""
+
+    c_text = "/*\n * Moved para.\n *\n * Other para.\n */\nint a = 1;\n"
+    assert freeform_comment_block_at("a.c", c_text, 1) == "Moved para.\0Other para."
+    assert freeform_comment_block_at("a.c", c_text, 2) == "Moved para."
+    assert freeform_comment_block_at("a.c", c_text, 3) == ""
+    assert freeform_comment_block_at("a.c", c_text, 4) == "Other para."
+
+    md_text = "# Heading\n\nFirst para.\n\n> Quoted\n> line.\n\n<!-- HTML note. -->\n"
+    assert freeform_comment_block_at("notes.md", md_text, 3) == "First para."
+    assert freeform_comment_block_at("notes.md", md_text, 5) == "Quoted line."
+    assert freeform_comment_block_at("notes.md", md_text, 8) == "HTML note."
+
+
+def test_hash_comment_masks_angle_bracket_comment_opener():
+    sh_text = (
+        "echo ok # trailing note with <!-- literal\n"
+        "# full-line note with <!-- literal\n"
+        "/* Real block comment. */\n"
+    )
+    assert freeform_paragraphs("run.sh", sh_text) == [
+        "full-line note with <!-- literal",
+        "Real block comment.",
+    ]
+    assert freeform_comment_block_at("run.sh", sh_text, 1) == ""
+    assert (
+        freeform_comment_block_at("run.sh", sh_text, 2)
+        == "full-line note with <!-- literal"
+    )
+    assert freeform_comment_block_at("run.sh", sh_text, 3) == "Real block comment."
+
+    css_text = "body { color: #fff; /* Dropped note. */ }\n"
+    assert freeform_paragraphs("style.css", css_text) == ["Dropped note."]
+    assert freeform_comment_block_at("style.css", css_text, 1) == "Dropped note."

@@ -873,3 +873,44 @@ def test_turn_with_explicit_repo_from_other_cwd_refreshes_stage_proof(
     assert code == report.OK, out
     drafted = (run_dir / "proof_4c" / "pages" / "m.py").read_text(encoding="utf-8")
     assert DOS.rstrip("\n") in drafted
+
+
+def test_turn_without_checkout_root_or_repo_is_unreadable(
+    tmp_path, monkeypatch, capsys
+):
+    from dataclasses import replace
+
+    from comment_review.flows.proof_io import load_proof
+
+    deal(tmp_path, monkeypatch, capsys, contested("m.py@b1"))
+    proof_path = tmp_path / "proof0.json"
+    loaded, why = load_proof(proof_path)
+    assert loaded is not None and why == []
+    monkeypatch.setattr(
+        turn_command,
+        "load_proof",
+        lambda _path: (replace(loaded, read_from={}), []),
+    )
+    spec_b = answer(
+        tmp_path, 1, "block-context", "m.py@b1", instruction="hold", reason="stands"
+    )
+    spec_f = answer(
+        tmp_path, 1, "function-context", "m.py@b1", instruction="hold", reason="stands"
+    )
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        turn_command,
+        "--proof",
+        str(proof_path),
+        "--answers",
+        spec_b,
+        "--answers",
+        spec_f,
+        "--proof-out",
+        str(tmp_path / "proof1.json"),
+        with_stderr=True,
+    )
+    assert code == report.UNREADABLE, out
+    assert "no checkout root in read_from; pass --repo" in out
+    assert not (tmp_path / "proof1.json").exists()

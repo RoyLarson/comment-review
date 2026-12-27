@@ -249,9 +249,9 @@ def _check_answers(
         for slot in slots
         if isinstance(slot, dict) and slot.get("address")
     }
-    root = repo_root_of(
-        repo, (slot.get("read_from") for slot in sent.values())
-    ) or Path(".")
+    root = repo_root_of(repo, (slot.get("read_from") for slot in sent.values()))
+    if root is None:
+        return refused([f"{sent_path}: no checkout root in batch slots; pass --repo"])
     answers, problems = answers_of(
         role, sent, returned, _never_sent, root, allow_unsent_templates=True
     )

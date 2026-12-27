@@ -126,7 +126,9 @@ def main() -> int:
     # The proof names the tree its copies were gathered from, which is the one
     # their citations were written against, so a caller that passed it to
     # `gather` does not pass it again.
-    root = repo_root_of(args.repo, (proof.read_from,)) or Path(".")
+    root = repo_root_of(args.repo, (proof.read_from,))
+    if root is None:
+        return refused([f"{args.proof}: no checkout root in read_from; pass --repo"])
     out, result = handle(AnswersReturned(proof, answers, root, human))
     if result is None:
         print_report(out)

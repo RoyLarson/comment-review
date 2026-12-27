@@ -1127,3 +1127,55 @@ def test_load_existing_refuses_dangling_symlink_via_is_symlink(tmp_path, monkeyp
         to="",
     )
     assert cleared is None and clear_broken == [] and clear_unreadable
+
+
+def test_file_answer_without_checkout_root_is_unreadable(tmp_path, monkeypatch, capsys):
+    from comment_review.flows.diff_mark import file_answer
+
+    ans = tmp_path / "ans.json"
+    slot = {
+        "address": "m.py@b1",
+        "question": "escalation",
+        "anchor": "x = 1",
+        "raw_text": "# a",
+        "sides": {"block-context": "# b"},
+    }
+    done, broken, unreadable = file_answer(
+        slots=[slot],
+        answers_path=ans,
+        role="block-context",
+        address="m.py@b1",
+        to="",
+        instruction="hold",
+        claim_values={},
+        reason="keep",
+    )
+    assert done is None and broken == []
+    assert any(
+        "no checkout root in slot" in msg and "pass --repo" in msg for msg in unreadable
+    ), unreadable
+    assert not ans.exists()
+
+    batch_path = tmp_path / "batch.json"
+    batch_path.write_text(json.dumps({"block-context": [slot]}), encoding="utf-8")
+    code, out = run_command(
+        monkeypatch,
+        capsys,
+        diff_mark_command,
+        "--sent",
+        str(batch_path),
+        "--answers",
+        str(ans),
+        "--role",
+        "block-context",
+        "--address",
+        "m.py@b1",
+        "--instruction",
+        "hold",
+        "--reason",
+        "keep",
+        with_stderr=True,
+    )
+    assert code == report.UNREADABLE, out
+    assert "no checkout root in slot" in out
+    assert not ans.exists()

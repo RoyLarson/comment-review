@@ -781,3 +781,31 @@ class TestExactAddressMatching:
         assert code == command.BROKEN, out
         assert "never sent to this role" in out
         assert "unanswered" in out
+
+
+def test_check_answers_without_checkout_root_is_unreadable(
+    tmp_path, monkeypatch, capsys
+):
+    result = _folded(tmp_path)
+    slot = {
+        k: v for k, v in result.batch["block-context"][0].items() if k != "read_from"
+    }
+    sent_path = tmp_path / "batch.json"
+    sent_path.write_text(json.dumps({"block-context": [slot]}), encoding="utf-8")
+    ans_path = _answers_file(
+        tmp_path,
+        "block-context",
+        [{"address": "m.py@b1", "instruction": "hold", "reason": "stands"}],
+    )
+    code, _out, err = _run(
+        monkeypatch,
+        capsys,
+        "--answers",
+        ans_path,
+        "--sent",
+        str(sent_path),
+        "--role",
+        "block-context",
+    )
+    assert code == command.UNREADABLE
+    assert "no checkout root in batch slots; pass --repo" in err

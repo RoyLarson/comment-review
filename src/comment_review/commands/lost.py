@@ -29,8 +29,8 @@ def main() -> int:
     Returns:
         0 when the list was printed; 1 when a stage of the jacket has not
         closed, or a closed copy-chief edit copy changed since its stage closed;
-        2 when an overlay is not a directory, holds a file absent from `--repo`,
-        or the jacket or a proof will not load.
+        2 when an overlay is not a directory, holds a file absent from `--repo`
+        or an unreadable reader-backed draft, or the jacket or a proof will not load.
     """
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("overlays", nargs="+", help="directories of drafts")
@@ -47,8 +47,9 @@ def main() -> int:
         if not overlay.is_dir():
             print(f"CANNOT READ {overlay}: not a directory", file=sys.stderr)
             return 2
+    jacket_path = Path(args.jacket)
     try:
-        closed, freeform_decisions, problems = closed_run_records(Path(args.jacket))
+        closed, freeform_decisions, problems = closed_run_records(jacket_path)
     except UnreadableInput as unread:
         return report.refused(unread.reasons)
     if problems:
@@ -62,6 +63,7 @@ def main() -> int:
             overlays,
             copies,
             freeform_decisions=freeform_decisions,
+            run_dir=jacket_path.resolve().parent,
         )
     except UnreadableOverlay as bad:
         return report.refused(bad.reasons)

@@ -667,14 +667,74 @@ def wrap_key(address: str, anchor: str, text: str) -> tuple[object, ...]:
     return wrap_key_of(project_comment(address, anchor, text))
 
 
-def freeform_paragraphs(rel: str, text: str) -> list[str]:
-    """Extract and fold comment or prose paragraphs from a freeform file."""
+def join_normalized_paragraphs(paragraphs: Iterable[str]) -> str:
+    """Join normalized nonempty paragraphs with NUL separators."""
+    return "\0".join(
+        part for part in (normalize_prose(item) for item in paragraphs) if part
+    )
+
+
+def _freeform_paragraphs(
+    rel: str, text: str, *, target_line: int | None = None
+) -> list[str]:
+    """Extract freeform prose/comment paragraphs, optionally scoped to `target_line`."""
     path = Path(rel)
     suffix = path.suffix.lower()
     lines = constants.scan_lines(text)
+    if target_line is not None and not (0 <= target_line < len(lines)):
+        return []
     if suffix in _PROSE_SUFFIXES or path.name.upper() in _PROSE_NAMES:
-        return _prose_file_paragraphs(lines, is_markdown=(suffix in _MARKDOWN_SUFFIXES))
-    return _freeform_code_paragraphs(lines, _line_leaders_for(suffix))
+        return _prose_file_paragraphs(
+            lines,
+            is_markdown=(suffix in _MARKDOWN_SUFFIXES),
+            target_line=target_line,
+        )
+    return _freeform_code_paragraphs(
+        lines, _line_leaders_for(suffix), target_line=target_line
+    )
+
+
+def freeform_paragraphs(rel: str, text: str) -> list[str]:
+    """Extract and fold comment or prose paragraphs from a freeform file."""
+    return _freeform_paragraphs(rel, text)
+
+
+def freeform_comment_block_at(rel: str, text: str, lineno: int) -> str:
+    """Normalized paragraphs from the comment or prose block at 1-based `lineno`."""
+    return join_normalized_paragraphs(
+        _freeform_paragraphs(rel, text, target_line=lineno - 1)
+    )
+
+
+def _section_paragraphs_for_line(
+    entry_lines: list[tuple[int, BodyLine]],
+    target_line: int | None,
+    *,
+    allow_first_hanging: bool = False,
+    whole_if_absent: bool = False,
+) -> list[str]:
+    """Fold `entry_lines`, keeping all sections or only the one at `target_line`."""
+    if not entry_lines:
+        return []
+    target_entry: BodyLine | None = None
+    if target_line is not None:
+        target_entry = next(
+            (entry for line_no, entry in entry_lines if line_no == target_line), None
+        )
+        if target_entry is None and not whole_if_absent:
+            return []
+        if target_entry is not None and not target_entry.raw.strip():
+            return []
+    sections = fold_sections(
+        [entry for _, entry in entry_lines],
+        allow_first_hanging=allow_first_hanging,
+    )
+    if target_entry is None:
+        return _sections_to_paragraphs(sections)
+    for section in sections:
+        if any(bl is target_entry for run in section for bl in run.lines):
+            return _sections_to_paragraphs((section,))
+    return []
 
 
 def _entry_from(raw: str, offset: int = 0) -> BodyLine:
@@ -722,16 +782,18 @@ def _heading_entry(heading: re.Match[str]) -> BodyLine:
     return BodyLine(0, title, is_heading=True) if title else BodyLine(0, "")
 
 
-def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
+def _prose_file_paragraphs(
+    lines: list[str], *, is_markdown: bool, target_line: int | None = None
+) -> list[str]:
     """Fold prose lines, headings, blockquotes, and angle-bracket delimited comments."""
     paragraphs: list[str] = []
-    entries: list[BodyLine] = []
+    entry_lines: list[tuple[int, BodyLine]] = []
     in_fence: str | None = None
 
     def flush_entries() -> None:
-        if entries:
-            paragraphs.extend(_sections_to_paragraphs(fold_sections(entries)))
-            entries.clear()
+        if entry_lines:
+            paragraphs.extend(_section_paragraphs_for_line(entry_lines, target_line))
+            entry_lines.clear()
 
     i = 0
     n = len(lines)
@@ -742,13 +804,13 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
             _FENCE.match(stripped) if stripped.startswith(("```", "~~~")) else None
         )
         if in_fence is not None:
-            entries.append(BodyLine(0, stripped))
+            entry_lines.append((i, BodyLine(0, stripped)))
             in_fence = _next_fence(in_fence, fence_match)
             i += 1
             continue
         opened_fence = _next_fence(None, fence_match)
         if opened_fence is not None:
-            entries.append(BodyLine(0, stripped))
+            entry_lines.append((i, BodyLine(0, stripped)))
             in_fence = opened_fence
             i += 1
             continue
@@ -756,13 +818,13 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
             flush_entries()
             at = line.find("<!--")
             sub_paragraphs, next_i, next_col = _collect_delimited_comment(
-                lines, i, at, "<!--", "-->"
+                lines, i, at, "<!--", "-->", target_line=target_line
             )
             paragraphs.extend(sub_paragraphs)
             if next_i >= n:
                 break
             tail = lines[next_i][next_col:].strip()
-            if tail:
+            if tail and (target_line is None or target_line == next_i):
                 paragraphs.extend(
                     _prose_file_paragraphs([tail], is_markdown=is_markdown)
                 )
@@ -771,13 +833,13 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
         if is_markdown:
             heading = _MD_HEADING.match(stripped)
             if heading is not None:
-                entries.append(_heading_entry(heading))
+                entry_lines.append((i, _heading_entry(heading)))
                 i += 1
                 continue
             quote = _QUOTE_PREFIX.match(line)
             if quote is not None:
                 flush_entries()
-                quote_entries: list[BodyLine] = []
+                quote_lines: list[tuple[int, BodyLine]] = []
                 while i < n:
                     qm = _QUOTE_PREFIX.match(lines[i])
                     if qm is None:
@@ -785,17 +847,19 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
                     rest = qm.group(2)
                     q_stripped = rest.strip()
                     if not q_stripped:
-                        quote_entries.append(BodyLine(0, ""))
+                        q_entry = BodyLine(0, "")
                     else:
                         hm = _MD_HEADING.match(q_stripped)
-                        if hm is not None:
-                            quote_entries.append(_heading_entry(hm))
-                        else:
-                            quote_entries.append(_entry_from(rest))
+                        q_entry = (
+                            _heading_entry(hm) if hm is not None else _entry_from(rest)
+                        )
+                    quote_lines.append((i, q_entry))
                     i += 1
-                paragraphs.extend(_sections_to_paragraphs(fold_sections(quote_entries)))
+                paragraphs.extend(
+                    _section_paragraphs_for_line(quote_lines, target_line)
+                )
                 continue
-        entries.append(_entry_from(line))
+        entry_lines.append((i, _entry_from(line)))
         i += 1
 
     flush_entries()
@@ -803,11 +867,15 @@ def _prose_file_paragraphs(lines: list[str], *, is_markdown: bool) -> list[str]:
 
 
 def _freeform_code_paragraphs(
-    lines: list[str], allowed_leaders: frozenset[str]
+    lines: list[str],
+    allowed_leaders: frozenset[str],
+    *,
+    target_line: int | None = None,
 ) -> list[str]:
     """Extract and fold delimited comments and line-comment runs from freeform code."""
     paragraphs: list[str] = []
     allow_slashes = "//" in allowed_leaders
+    allow_hash = allowed_leaders == _HASH_LEADERS
     i = 0
     col = 0
     n = len(lines)
@@ -816,7 +884,8 @@ def _freeform_code_paragraphs(
             matched = _match_line_comment(lines[i], i, allowed_leaders)
             if matched is not None:
                 base_ws, leader, _ = matched
-                entries: list[BodyLine] = []
+                run_start = i
+                entry_lines: list[tuple[int, BodyLine]] = []
                 while i < n:
                     nxt = _match_line_comment(lines[i], i, allowed_leaders)
                     if nxt is None or nxt[0] != base_ws or nxt[1] != leader:
@@ -824,11 +893,16 @@ def _freeform_code_paragraphs(
                     after = nxt[2]
                     if after.startswith((" ", "\t")):
                         after = after[1:]
-                    entries.append(_entry_from(after))
+                    entry_lines.append((i, _entry_from(after)))
                     i += 1
-                paragraphs.extend(_sections_to_paragraphs(fold_sections(entries)))
+                if target_line is None or run_start <= target_line < i:
+                    paragraphs.extend(
+                        _section_paragraphs_for_line(entry_lines, target_line)
+                    )
                 continue
-        found = _scan_code_comment(lines[i], col, allow_slashes=allow_slashes)
+        found = _scan_code_comment(
+            lines[i], col, allow_slashes=allow_slashes, allow_hash=allow_hash
+        )
         if found is None:
             i += 1
             col = 0
@@ -836,13 +910,13 @@ def _freeform_code_paragraphs(
         at, opener, closer = found
         if not closer:
             text = lines[i][at + len(opener) :].strip()
-            if text:
+            if text and (target_line is None or target_line == i):
                 paragraphs.append(text)
             i += 1
             col = 0
             continue
         sub_paragraphs, next_i, next_col = _collect_delimited_comment(
-            lines, i, at, opener, closer
+            lines, i, at, opener, closer, target_line=target_line
         )
         paragraphs.extend(sub_paragraphs)
         if next_i >= n:
@@ -856,7 +930,11 @@ def _freeform_code_paragraphs(
 
 
 def _scan_code_comment(
-    line: str, start: int, *, allow_slashes: bool = True
+    line: str,
+    start: int,
+    *,
+    allow_slashes: bool = True,
+    allow_hash: bool = False,
 ) -> tuple[int, str, str] | None:
     """First delimited opener or whitespace-preceded `//` outside single-line quotes."""
     i = start
@@ -876,6 +954,8 @@ def _scan_code_comment(
             quote = ch
             i += 1
             continue
+        if allow_hash and ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return None
         if line.startswith("<!--", i):
             return i, "<!--", "-->"
         if line.startswith("/*", i):
@@ -891,7 +971,13 @@ def _scan_code_comment(
 
 
 def _collect_delimited_comment(
-    lines: list[str], start_line: int, col: int, opener: str, closer: str
+    lines: list[str],
+    start_line: int,
+    col: int,
+    opener: str,
+    closer: str,
+    *,
+    target_line: int | None = None,
 ) -> tuple[list[str], int, int]:
     """Fold one `/* ... */` or `<!-- ... -->` comment, returning end cursor."""
     line = lines[start_line]
@@ -906,39 +992,45 @@ def _collect_delimited_comment(
     close_col = line.find(closer, col + open_len)
     if close_col != -1:
         inner = line[col + open_len : close_col].strip()
-        return ([inner] if inner else []), start_line, close_col + len(closer)
+        keep = bool(inner) and (target_line is None or target_line == start_line)
+        return ([inner] if keep else []), start_line, close_col + len(closer)
 
-    entries: list[BodyLine] = []
+    entry_lines: list[tuple[int, BodyLine]] = []
     head = line[col + open_len :]
     if head.startswith((" ", "\t")):
         head = head[1:]
     head_entry = _entry_from(head)
     inline_head = bool(head_entry.raw.strip())
     if inline_head:
-        entries.append(head_entry)
+        entry_lines.append((start_line, head_entry))
 
+    end_line = len(lines)
+    end_col = 0
     for j in range(start_line + 1, len(lines)):
         cur = lines[j]
         close_col = cur.find(closer)
         if close_col != -1:
             entry = _delimited_interior_entry(cur[:close_col], opener, base_indent)
             if entry.raw.strip():
-                entries.append(entry)
-            return (
-                _sections_to_paragraphs(
-                    fold_sections(entries, allow_first_hanging=inline_head)
-                ),
-                j,
-                close_col + len(closer),
-            )
-        entries.append(_delimited_interior_entry(cur, opener, base_indent))
-    return (
-        _sections_to_paragraphs(
-            fold_sections(entries, allow_first_hanging=inline_head)
-        ),
-        len(lines),
-        0,
+                entry_lines.append((j, entry))
+            end_line = j
+            end_col = close_col + len(closer)
+            break
+        entry_lines.append((j, _delimited_interior_entry(cur, opener, base_indent)))
+    in_span = target_line is None or start_line <= target_line <= min(
+        end_line, len(lines) - 1
     )
+    kept = (
+        _section_paragraphs_for_line(
+            entry_lines,
+            target_line,
+            allow_first_hanging=inline_head,
+            whole_if_absent=True,
+        )
+        if in_span
+        else []
+    )
+    return kept, end_line, end_col
 
 
 def _delimited_interior_entry(segment: str, opener: str, base_indent: int) -> BodyLine:
