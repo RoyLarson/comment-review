@@ -11,7 +11,7 @@
 | [0.2.4-block-is-two-senses](0.2.4-block-is-two-senses.md) | closed | 7/7 | 7/7 |
 | [0.2.4-collate-admits-contexts-once](0.2.4-collate-admits-contexts-once.md) | closed | 1/1 | 1/1 |
 | [0.2.4-comment-unwrap-rewrap](0.2.4-comment-unwrap-rewrap.md) | closed | 17/17 | 38/38 |
-| [0.2.4-copy-chief-subagent-and-skill-alignment-agents](0.2.4-copy-chief-subagent-and-skill-alignment-agents.md) | in-progress | 31/44 | 57/67 |
+| [0.2.4-copy-chief-subagent-and-skill-alignment-agents](0.2.4-copy-chief-subagent-and-skill-alignment-agents.md) | in-progress | 34/44 | 61/67 |
 | [0.2.4-deployable-agents](0.2.4-deployable-agents.md) | closed | 42/42 | 6/6 |
 | [0.2.4-deployable-backend](0.2.4-deployable-backend.md) | closed | 60/60 | 10/10 |
 | [0.2.4-deployable-gates](0.2.4-deployable-gates.md) | closed | 11/11 | 4/4 |

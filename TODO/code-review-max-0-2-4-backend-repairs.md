@@ -2,7 +2,7 @@
 
 ```
 Status:   open
-Progress: 13 of 21 tasks closed
+Progress: 16 of 21 tasks closed
 Owner:    backend
 Requires-Roy: false
 Raised:   2026-12-26 (code-review max (2026-12-26))
@@ -45,9 +45,12 @@ shipped docstrings.
       stage discard rollback ordering with directory scope containment
 - [x] T13 | Corrupt ancestor ChiefCopy and manuscript --out refused in proof --copy | 75440cc1 | Refuse
       corrupted ancestor ChiefCopy files with manuscript out overlap
-- [ ] T14 | Report UnreadableOverlay on unparsed page drafts in lost_sentences
-- [ ] T15 | Scope freeform move survival in lost_sentences to moved origin prose
-- [ ] T16 | Refuse missing checkout roots across turn answer commands
+- [x] T14 | UnreadableOverlay raised on unparseable reader-backed draft pages | 961d117e | Report
+      UnreadableOverlay on unparsed page drafts in lost_sentences
+- [x] T15 | freeform moved_to survival scoped via freeform_comment_block_at | 961d117e | Scope
+      freeform move survival in lost_sentences to moved origin prose
+- [x] T16 | Missing checkout roots refused across turn, human, check, diff_mark | 961d117e | Refuse
+      missing checkout roots across turn answer commands
 - [ ] T17 | Read git stdout as raw UTF-8 bytes without universal newlines
 - [ ] T18 | Guard PureWindowsPath drive paths in path escape helpers
 - [ ] T19 | Refuse boolean compose caps in topology parsing

@@ -269,7 +269,7 @@ that changed a published name or rule:
 | [preservation-addressing-and-lost-gaps](preservation-addressing-and-lost-gaps.md) | backend | -- | 3/14 | Close Rust imprimatur, literal-gap addressing, lost, and referrers gaps |
 | [eval-denominator-and-ground-truth](eval-denominator-and-ground-truth.md) | testing | -- | 0/3 | Fix non-prose targets in ground_truth.py and >6L% denominator |
 | [code-review-max-0-2-4-systems-repairs](code-review-max-0-2-4-systems-repairs.md) | systems | -- | 0/2 | Repair 0.2.4 smoke stderr pipe and gate UTF-8 decoding |
-| [code-review-max-0-2-4-backend-repairs](code-review-max-0-2-4-backend-repairs.md) | backend | -- | 13/21 | Repair 0.2.4 backend defects from code-review max |
+| [code-review-max-0-2-4-backend-repairs](code-review-max-0-2-4-backend-repairs.md) | backend | -- | 16/21 | Repair 0.2.4 backend defects from code-review max |
 | [code-review-max-0-2-4-agents-repairs](code-review-max-0-2-4-agents-repairs.md) | agents | -- | 0/3 | Deduplicate 0.2.4 plugin rules and lowercase doc all-caps prose |
 
 ### in-progress  (8)
