@@ -500,8 +500,9 @@ function Invoke-SplitStreams {
     $psi.RedirectStandardError = $true
     $psi.UseShellExecute = $false
     $proc = [System.Diagnostics.Process]::Start($psi)
+    $stderrTask = $proc.StandardError.ReadToEndAsync()
     $stdout = $proc.StandardOutput.ReadToEnd()
-    $stderr = $proc.StandardError.ReadToEnd()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
     $proc.WaitForExit()
     if ($proc.ExitCode -ne $Expect) {
         Write-Host "stage failed: $Stage"

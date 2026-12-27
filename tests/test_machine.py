@@ -15,6 +15,7 @@ from helpers import git_in
 from comment_review.constants import can_escape
 from comment_review.machine.repo import (
     Source,
+    git,
     git_ls_files,
     read_raw,
     read_source,
@@ -83,6 +84,13 @@ def test_a_drive_relative_path_escapes():
 
 def test_a_path_that_walks_up_escapes():
     assert can_escape("../outside/secrets.txt")
+    assert can_escape("a\\..\\b")
+
+
+def test_windows_drive_and_rooted_paths_escape():
+    assert can_escape("C:\\secret\\file.py")
+    assert can_escape("C:util.py")
+    assert can_escape("\\rooted\\path")
 
 
 # --------------------------------------------------------------------------
@@ -139,3 +147,32 @@ def test_git_ls_files_lists_an_awkward_name_verbatim(tmp_path):
             info,
         )
     assert sorted(git_ls_files(tmp_path) or []) == sorted(AWKWARD)
+
+
+def test_git_preserves_raw_carriage_return_and_strict_utf8(tmp_path):
+    git_in(tmp_path, "init", "-q")
+    raw_bytes = b"one\rtwo\r\nthree\n"
+    raw_file = tmp_path / "raw.bin"
+    raw_file.write_bytes(raw_bytes)
+    blob = git_in(tmp_path, "hash-object", "-w", "raw.bin")
+    got = git(tmp_path, "cat-file", "-p", blob)
+    assert got.returncode == 0
+    assert got.stdout == "one\rtwo\r\nthree\n"
+
+    bad_file = tmp_path / "bad.bin"
+    bad_file.write_bytes(b"\xff\xfe")
+    bad_blob = git_in(tmp_path, "hash-object", "-w", "bad.bin")
+    with pytest.raises(UnicodeDecodeError):
+        git(tmp_path, "cat-file", "-p", bad_blob)
+
+    cr_name = "a\rb.py"
+    git_in(
+        tmp_path,
+        "-c",
+        "core.protectNTFS=false",
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"100644,{blob},{cr_name}",
+    )
+    assert cr_name in (git_ls_files(tmp_path) or [])

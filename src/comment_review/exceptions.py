@@ -55,11 +55,12 @@ READ_ERRORS = (OSError, UnicodeDecodeError)
 #: ending, which is why the read failures are folded in here too.
 PARSE_ERRORS = READ_ERRORS + (SyntaxError, ValueError)
 
-#: Asking GIT for something, and not getting an answer.
-#: ! `UnicodeDecodeError` is deliberate: `git()` pins `encoding="utf-8"` with the
-#: default `errors="strict"`, so a tracked path or blob outside UTF-8 raises OUT
-#: OF `subprocess.run` itself, before any caller sees a return code. Every caller
-#: already reads this as *git could not produce this* and degrades to `None`, and
-#: a decode failure is the same kind of non-answer -- so it is declared rather
-#: than left to crash the first walk over a non-UTF-8 path.
+#: Asking git for something, and not getting an answer.
+#: ! `UnicodeDecodeError` is deliberate: `git()` runs `subprocess.run` with
+#: `text=False` and decodes stdout/stderr as strict UTF-8, so a tracked path or
+#: blob outside UTF-8 raises inside `git()`, before any caller sees a return
+#: code. Every caller already reads this as *git could not produce this* and
+#: degrades to `None`, and a decode failure is the same kind of non-answer --
+#: so it is declared rather than left to crash the first walk over a non-UTF-8
+#: path.
 GIT_ERRORS = (OSError, subprocess.SubprocessError, UnicodeDecodeError)

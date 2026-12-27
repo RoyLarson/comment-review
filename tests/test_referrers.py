@@ -280,3 +280,21 @@ def test_files_naming_matches_non_ascii_identifier_citations_only(tmp_path):
     single, single_why = referrers_flow.files_naming(repo, ident)
     assert single_why == ""
     assert single == ["attr.py", "backtick.md", "call.py"]
+
+
+def test_files_naming_matches_citations_in_crlf_file(tmp_path):
+    repo = _checkout(
+        tmp_path / "repo",
+        {
+            "docs/crlf.md": (
+                "See `alpha_fn`\r\n"
+                "Call beta_fn()\r\n"
+                "Attr mod.gamma_fn\r\n"
+                "Path pkg/alpha.py\r\n"
+            ),
+        },
+    )
+    tokens = ["alpha_fn", "beta_fn", "gamma_fn", "pkg/alpha.py"]
+    found, why = referrers_flow.files_naming(repo, tokens)
+    assert why == ""
+    assert found == {token: ["docs/crlf.md"] for token in tokens}

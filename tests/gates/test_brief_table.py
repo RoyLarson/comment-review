@@ -27,6 +27,7 @@ def _fresh_render() -> str:
         [sys.executable, str(RENDER_SCRIPT), "--print"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
         cwd=ROOT,
     )

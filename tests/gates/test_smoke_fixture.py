@@ -497,6 +497,7 @@ class TestTheCopiesFileWhatTheLandingTableSays(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             cwd=str(ROOT),
         )
         assert done.returncode == 0, done.stdout + done.stderr

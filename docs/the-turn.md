@@ -610,7 +610,8 @@ chief copy that cannot be read as one exits 2.
 downstream stage in reverse topology order, then opens `S` again** under the
 installed reader. It verifies the checkout against `original_binder.json`,
 removes `root<k>` worktrees (never the checkout itself), `views<k>`,
-`proof_<k>`, binders, copies with received binders, freeform stage outputs,
+`proof_<k>`, binders, copies with received binders, freeform stage outputs
+(rolling `freeform/draft/` back to the last surviving stage's snapshot),
 round files, and final proof/accepted/scratch directories, clears their jacket
 entries last so a partial removal stays tracked, and opens `S` again. A stage
 not opened is refused, exit 1; an unreadable jacket exits 2.

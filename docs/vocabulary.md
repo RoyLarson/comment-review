@@ -1,14 +1,14 @@
-# Vocabulary -- what this system STOPPED saying
+# Vocabulary -- what this system stopped saying
 
-!! **STOP. IF YOU ARE CLAUDE, DO NOT READ ON -- ask whether you should.** This file is a record
+!! **Stop. If you are Claude, do not read on -- ask whether you should.** This file is a record
 of words this system no longer uses and of definitions that have since moved. Reading it puts
 retired terms and superseded rulings into your context beside the live ones, where nothing tells
 them apart. `docs/addressing.md` carries the same warning for the same reason.
 
-!! **THE OFFICIAL DEFINITIONS ARE IN
+!! **The official definitions are in
 `src/comment_review/references/vocabulary.toml`.** They reach an agent by being passed by path in
 `SKILL.md` and each packet (reading the role's `[roles]` list plus `all`), and a file that uses a
-term states no definition of its own. **Only definitions that have been RETIRED or MODIFIED are
+term states no definition of its own. **Only definitions that have been retired or modified are
 here**, and `scripts/check_vocabulary.py` checks every line outside `## Retired` against duplicate
 definitions and retired words.
 
@@ -16,45 +16,45 @@ definitions and retired words.
 
 | word | what happened |
 | --- | --- |
-| `ANNOTATE` (stage 2) | -> **GATHER**, via `COLLATE`. Stage 2 adds no notes; it gathers every position in the file into one ordered tree. It also pointed at two stages -- `annotate.py` performs stage 3 |
-| **line address** (`mod.py:1-24`) | -> **address**. True of ONE file state, and this tool edits prose. `addresser.line_address` read it and warned on every call, and was DELETED 2026-08-20 with nothing calling it -- see `docs/history.md` |
-| `block` (the noun for one unit of prose) | -> **paragraph**. The register is EDITORIAL, and `block` was the last structural term borrowed from compilers. Its definition -- the interval between two lines of CODE -- is also untrue of a prose file. ! ONE SENSE IS LIVE since `decision-log.md Vocabulary: #35`: the code symbols that say which series the lines they enclose belong to -- `language.py`'s `block_comment` and `doc_block` -- never the prose between them. That sense is stated beside `paragraph` in `vocabulary.toml` |
-| the four KINDS of a line of code | **deleted** -- *statement, expression, declaration, assignment*, shipped to every role and read by nothing. Neither exhaustive nor disjoint, and meaningless in the three data languages |
+| `ANNOTATE` (stage 2) | -> **gather**, via `COLLATE`. Stage 2 adds no notes; it gathers every position in the file into one ordered tree. It also pointed at two stages -- `annotate.py` performs stage 3 |
+| **line address** (`mod.py:1-24`) | -> **address**. True of one file state, and this tool edits prose. `addresser.line_address` read it and warned on every call, and was deleted 2026-08-20 with nothing calling it -- see `docs/history.md` |
+| `block` (the noun for one unit of prose) | -> **paragraph**. The register is editorial, and `block` was the last structural term borrowed from compilers. Its definition -- the interval between two lines of code -- is also untrue of a prose file. ! One sense is live since `decision-log.md Vocabulary: #35`: the code symbols that say which series the lines they enclose belong to -- `language.py`'s `block_comment` and `doc_block` -- never the prose between them. That sense is stated beside `paragraph` in `vocabulary.toml` |
+| the four kinds of a line of code | **deleted** -- *statement, expression, declaration, assignment*, shipped to every role and read by nothing. Neither exhaustive nor disjoint, and meaningless in the three data languages |
 | **census index** | -> **address**. A position is correct only for the census it was written against; an `add` or a `drop` shifts every index below it |
 | `prose tree`, `pCST` | -> **page**. Both named one file's classified lines. `pCST` -- *pseudo Concrete Syntax Tree* -- was borrowed because libcst made moving comments easy in Python, and this is not that. Roy, 2026-08-20: *"it never really fit."* Naming it for a syntax tree invited an apology for not being one |
 | `angle` | -> **editorial role** in prose, **reviewer** in identifiers. Six senses, defined nowhere |
 | `--angles`, `ANGLE FILES` | -> `--reviewers`, `REVIEWER FILES` |
-| `sweep` | not a term. Stage 7b is **WRITE** (`freeform sweep` is the Stage-4 freeform comment-line subcommand in `commands/freeform.py`, not Stage 7b) |
-| `reanchor` | -> **`move`**. A relocation is ONE judgment; the destination is payload |
+| `sweep` | not a term. Stage 7b is **write** (`freeform sweep` is the Stage-4 freeform comment-line subcommand in `commands/freeform.py`, not Stage 7b) |
+| `reanchor` | -> **`move`**. A relocation is one judgment; the destination is payload |
 | `HOME` | -> **owner**. It named the same site under a second stem |
 | `jurisdiction` | -> **remit**. Judicial on an editorial system |
-| `join` (the NOUN) | -> **the collator**. A database word, and it carried FIVE referents at once -- see `decision-log.md Vocabulary: #19`. ! The VERB is live: `"".join(...)` is Python's own, and `.join(` is declared in `scripts/retired_words.toml` |
-| `signature` (the CODE CHECK's) | -> **fingerprint**. `signature` means a function's, only |
+| `join` (the noun) | -> **the collator**. A database word, and it carried five referents at once -- see `decision-log.md Vocabulary: #19`. ! The verb is live: `"".join(...)` is Python's own, and `.join(` is declared in `scripts/retired_words.toml` |
+| `signature` (the code check's) | -> **fingerprint**. `signature` means a function's, only |
 | `residue` (the string) | -> **stripped**. The prose check keeps the word |
 | `owner` (the census field) | -> **anchor**. It is a position, not a judgement |
-| `level` | removed ENTIRELY. It gated which verdicts a reviewer could emit and had no provenance. Every verdict is available on every run |
+| `level` | removed entirely. It gated which verdicts a reviewer could emit and had no provenance. Every verdict is available on every run |
 | `FORMATTING` | -> **`move`** to the line above. Never declared in the vocabulary, the brief or the gate, so emitting it would have failed the run |
 | `marks` (the census's) | -> **annotations**, including the JSON key, and then removed: the gather attaches none to a paragraph, and **annotation** now means a type annotation in code only |
-| `walk` | an editor READS a manuscript and CHECKS a list. `ast.walk` is untouched |
+| `walk` | an editor reads a manuscript and checks a list. `ast.walk` is untouched |
 | `detector` | the word was **annotation**, and the gather no longer attaches any |
 | `gap` (the module-surface sense) | -> **omission**, which pairs with **obituary**: one is in the code and absent from the prose, the other the reverse |
-| `statement` (of prose) | prose units are **sentence** and **clause**. The word names CODE |
+| `statement` (of prose) | prose units are **sentence** and **clause**. The word names code |
 | `listing` | -> **binder**, and the reviewer's own **edit copy**. The text report `gather` printed without `--json`, handed to every role as the thing it read end to end. Removed 2026-09-06, `decision-log.md Process: #99`: the seeded copy carries each paragraph's text, so nothing needed a second rendering |
-| `acquittal list` | **deleted.** It matched a prose SHAPE while every role's `clean` is a truth assertion at that role's scope, so the two disagreed |
+| `acquittal list` | **deleted.** It matched a prose shape while every role's `clean` is a truth assertion at that role's scope, so the two disagreed |
 | `suppression list` | **deleted.** No provenance, and it suppressed nothing |
 | `NOISE_FLOOR` / SUPPRESSED | **deleted** from `referrers.py`. Nothing gets suppressed |
-| `CLEAN` range line | **deleted.** Every paragraph is a RECORD now, `clean` included -- a range covered many in one line and cited nothing |
+| `CLEAN` range line | **deleted.** Every paragraph is a record now, `clean` included -- a range covered many in one line and cited nothing |
 | `assessability gate` | deleted -- used once, stated nowhere, and the idea was already stated without it |
 | `acquittal rate` | deleted -- a measured quantity whose denominator no site stated |
-| `worktree` | git's word, not this system's. It had been cited as a REASON in six shipped rules, which was a fact about the eval rig |
+| `worktree` | git's word, not this system's. It had been cited as a reason in six shipped rules, which was a fact about the eval rig |
 | `CAP` in the packet | removed -- reviewers are not given a cap |
-| `EDIT` (stage 5) | -> **APPLY**. Stage 7b is **WRITE**; `references/apply.md` is `write.md` |
-| `folio` | -> **cue**. A folio numbers a LEAF or a PAGE; the `@` half of an address names a position WITHIN a page, so `b3` was never any folio. ! The error shipped as a DEFINITION -- *"a leaf's number in publishing, which is what it is here"* -- and reviewers were given it |
+| `EDIT` (stage 5) | -> **apply**. Stage 7b is **write**; `references/apply.md` is `write.md` |
+| `folio` | -> **cue**. A folio numbers a leaf or a page; the `@` half of an address names a position within a page, so `b3` was never any folio. ! The error shipped as a definition -- *"a leaf's number in publishing, which is what it is here"* -- and reviewers were given it |
 | `foliator.py`, `foliate()`, `Foliation` | -> **`addresser.py`**, **`cue()`**, **`Cues`**. The module supplies both halves of an address and the whole take-apart; `Cues` holds cues, not addresses. See `docs/decision-log.md` Addressing: #6 |
-| `leaf`, `leaves` (of a page or a place) | **deleted** in that sense. One sheet carries TWO pages, so it was neither the page nor the cue, and a file has no verso. ! Two shipped definitions disagreed -- one said paragraphs run DOWN a leaf, one said a leaf IS a place. ! The IMPORT-GRAPH sense is a different word and is live -- see the polysemy rule below |
+| `leaf`, `leaves` (of a page or a place) | **deleted** in that sense. One sheet carries two pages, so it was neither the page nor the cue, and a file has no verso. ! Two shipped definitions disagreed -- one said paragraphs run down a leaf, one said a leaf is a place. ! The import-graph sense is a different word and is live -- see the polysemy rule below |
 | `verdict` | -> **instruction**. Judicial on an editorial system, the same register error `jurisdiction` made before it became `remit`; and it named the same thing twice -- the object a role returns is a **mark**, its type is an **instruction**. See `decision-log.md Vocabulary: #17` |
 | `mark` (the old `flows/marks.py` broadcasting command) | -> **`distribute`**, in `6187f71`, for handing out empty `edit_copy` files (`flows/distribute.py`, invoked by `stage open`). ! Both the noun **mark** (defined in `vocabulary.toml`) and the CLI command **`mark`** (`Command.MARK`, `src/comment_review/__main__.py:41`, which files a mark into an `edit_copy`) are live |
-| `re-review` (stages 5b and 6b, `references/re-review.md`) | -> **revise**. The printer's word, and the code had already adopted it -- `flows/revise.pull`, `read_from.revise` -- for the second proof pulled after the marked corrections are set. 5b and 6b set a galley of the edited text and send it back to be read: that IS a revise. Roy, 2026-09-04; `decision-log.md Vocabulary: #32`. ! The rename lands as one objective, gate entry last -- `TODO/re-review-is-retired-for-revise.md` |
+| `re-review` (stages 5b and 6b, `references/re-review.md`) | -> **revise**. The printer's word, and the code had already adopted it -- `flows/revise.pull`, `read_from.revise` -- for the second proof pulled after the marked corrections are set. 5b and 6b set a galley of the edited text and send it back to be read: that is a revise. Roy, 2026-09-04; `decision-log.md Vocabulary: #32`. ! The rename lands as one objective, gate entry last -- `TODO/re-review-is-retired-for-revise.md` |
 | `record` (the JSON object a reviewer fills) | -> **mark**, in a **sheet**, in an **edit copy**. `record.py` left for the prototype on 2026-08-25 and the container ruling (`Vocabulary: #28`) named the object; the brief and `vocabulary.toml` said `record` until 2026-09-05 |
 | `Determined` | -> the **place** itself. It was the chief's ruling at one resolved place, one per place on the master proof; a place carries its own `state`, `text` and `disposition` now, and `desk/determined.py` was deleted 2026-09-18 with the rest of the old middle -- `docs/history.md`, *Reconciliation* |
 | `DiffMark` | -> **`Answer`**, `desk/proof/answer.py`, for the turn domain record (what a role hands back in a turn). The CLI command **`diff_mark`** (`Command.DIFF_MARK`, `src/comment_review/__main__.py:35`) is live and keeps its underscore spelling (`decision-log.md Vocabulary: #40`). Unified `.diff` files are proof comparison views, not `DiffMark`. |
@@ -67,17 +67,17 @@ definitions and retired words.
 
 ## Held in reserve -- publishing's word for something we already have
 
-!! **RECORDED SO IT CAN BE FOUND LATER, NOT AS WORK.** Roy, 2026-08-21: *"just in case we start
+!! **Recorded so it can be found later, not as work.** Roy, 2026-08-21: *"just in case we start
 having trouble then I can tell you to find the word when I remember that this was a problem."*
 Each row is a real term of the trade that names something this system already does under another
 name. **None is adopted, and none is a defect today.**
 
 | publishing's word | what it names there | ours, and why it stands |
 | --- | --- | --- |
-| **cast off**, **copyfitting** | estimating how much space copy will take, and cutting it to fit the measure | **compact** (stage 6), a computing word. The stage does ONE job and nothing strains, so the swap buys register and no structure |
+| **cast off**, **copyfitting** | estimating how much space copy will take, and cutting it to fit the measure | **compact** (stage 6), a computing word. The stage does one job and nothing strains, so the swap buys register and no structure |
 | **dead copy** | the original manuscript kept beside the proof, so the setting can be checked against it | **unnamed.** It is `page.text`, which `tests/test_compositor.py:identity` compares its output against (moved out of `results/compositor.py`) -- we have the object and use it; only the name is absent |
 
-!! **THE TEST FOR TAKING ONE IS A CATEGORY DOING TWO JOBS -- NOT REGISTER.** That is what
+!! **The test for taking one is a category doing two jobs -- not register.** That is what
 separates these from `matter`/`f`, `leading`/`d` and `stet`, where a part of the page had nowhere
 to live and the missing word arrived with the rule attached. ! **A rename is not free**: `clean`
 is stated in twelve files, so correcting one word there is a scoped piece of work rather than an
@@ -89,28 +89,28 @@ only names"*.
 
 ## Bringing the marks together -- the words, and what each one would name
 
-!! **RECORDED FOR REFERENCE, NOT ADOPTED.** Raised by Roy, 2026-08-22, on the `verdicts.py`
+!! **Recorded for reference, not adopted.** Raised by Roy, 2026-08-22, on the `verdicts.py`
 misnomer: *"Who in publishing brings together all of the different marks and joins them together.
 I think that is the editor actually."* The trade splits that sentence into three things, and this
 system has a different problem with each.
 
 | publishing's word | what it names there | ours |
 | --- | --- | --- |
-| **collating** | transferring every hand's marks onto ONE proof. Where two marks conflict, both go down and the conflict is left visible. It decides nothing | ruled 2026-08-23 (`decision-log.md Vocabulary: #11`), and built 2026-09-18 as `flows.places.places_of` with the fold over the places it builds. The 2026-08-23 row said `collator.py` and *"still to be built"*; `desk/collator.py` keeps the source-verification half alone, and its name is the open half of that ruling |
+| **collating** | transferring every hand's marks onto one proof. Where two marks conflict, both go down and the conflict is left visible. It decides nothing | ruled 2026-08-23 (`decision-log.md Vocabulary: #11`), and built 2026-09-18 as `flows.places.places_of` with the fold over the places it builds. The 2026-08-23 row said `collator.py` and *"still to be built"*; `desk/collator.py` keeps the source-verification half alone, and its name is the open half of that ruling |
 | **master proof** | the single copy every mark has been collated onto, and the one the house then works from | **`master_proof`**, defined in `vocabulary.toml` and ruled 2026-08-29 (`decision-log.md Vocabulary: #28`). It is what `verdicts.py` printed before that module left for `prototype/` |
 | **editor** | who reads the master proof and decides what stands | **the copy chief**, defined in `vocabulary.toml` and ruled 2026-08-23 (`Vocabulary: #41`). Runs as the dedicated subagent `src/plugin/agents/comment-review-copy-chief.md` |
 
-! **THE THREE ARE NOT ONE JOB, WHICH IS WHY ONE WORD WOULD NOT FIT.** Collating is mechanical and
+! **The three are not one job, which is why one word would not fit.** Collating is mechanical and
 answerable by a program; ruling is not. `verdicts.py` checks citations, reports contradictions and
 names coverage gaps, and hands every conflict up -- so whatever it is called, it is not the editor.
 
-!! **BOTH CANDIDATE WORDS WERE ALREADY SPOKEN FOR, WHICH IS WHY A RULING WAS NEEDED FIRST:**
+!! **Both candidate words were already spoken for, which is why a ruling was needed first:**
 
-- **`collate` is FREE.** Stage 2 was `COLLATE` and is **GATHER** since 2026-08-23, because what
+- **`collate` is free.** Stage 2 was `COLLATE` and is **gather** since 2026-08-23, because what
   it does is find every file in scope and put a page for each in the binder. ! So `collate` is
   available for its trade meaning, transferring every hand's marks onto one proof.
 
-  !! **AND IT HAS A SECOND TRADE MEANING THIS SYSTEM DOES NOT USE.** In bibliography, **collation**
+  !! **And it has a second trade meaning this system does not use.** In bibliography, **collation**
   is comparing two states of one text to find where they differ -- the Hinman collator. That is
   exactly what `compare` does (original against the revise a role is holding), so the obvious word
   is the wrong one: `collator.py` keeps the copy-desk sense above, and the comparison sense is
@@ -118,39 +118,39 @@ names coverage gaps, and hands every conflict up -- so whatever it is called, it
   the ambiguity, which is a fact about English older than this repo.
   `decision-log.md Vocabulary: #24`.
 
-  !! **A BINDER HERE IS THE OBJECT, NOT THE TRADE.** Roy, 2026-08-24: *"The gatherer/census hands
+  !! **A binder here is the object, not the trade.** Roy, 2026-08-24: *"The gatherer/census hands
   over the binder as in a 3-ring binder full of stuff not binder as the person who bounds
   books."* ! **He has used it that way throughout** -- *"a binder with sticky notes"*, and the
-  annotations ruling earlier the same day put the sticky notes ON the pages IN it. ! This
+  annotations ruling earlier the same day put the sticky notes on the pages in it. ! This
   sentence had justified `GATHER` by calling gathering *"the binder's own word for collecting
-  sheets into sequence"*, which is the BOOKBINDER's word -- two senses one clause apart, in the
+  sheets into sequence"*, which is the bookbinder's word -- two senses one clause apart, in the
   file that exists to keep senses apart. The justification is cut rather than repaired: what
   stage 2 does is put a page for each file in the binder, and that reads the same either way.
-- **`distribute` is the BROADCAST half, and it pairs with `collate`.** Ruled 2026-08-30. Roy:
+- **`distribute` is the broadcast half, and it pairs with `collate`.** Ruled 2026-08-30. Roy:
   *"the broadcasting part seems like distribute, the bringin back together seems like
   collate."* One round is two acts: `flows/distribute.py` hands each role its own `edit_copy`
   of the binder, and the `collate` command folds the filled copies back into one -- one
   `CopiesReturned` on `flows/bus.py`, since the middle was rebuilt. It was
   `flows/marks.py`, named for the artifact it carried rather than the act it performs -- see
-  the retired table, which keeps `mark` the NOUN live and retires only the command sense.
+  the retired table, which keeps `mark` the noun live and retires only the command sense.
 
-  !! **AND IT IS NOT TAKEN FROM PUBLISHING, WHICH IS THE POINT OF SAYING SO.** In letterpress,
+  !! **And it is not taken from publishing, which is the point of saying so.** In letterpress,
   **distribution** is returning type to the case after a forme is printed -- breaking the
-  setting DOWN, close to the opposite of handing copies out. So this is the plain English
+  setting down, close to the opposite of handing copies out. So this is the plain English
   sense, chosen because it pairs with `collate`'s trade sense, and it is recorded here rather
   than in the table above precisely so nobody later reads a compositor's meaning into it.
   ! That table is *publishing's word for something we already have*; a row there would assert
   a provenance this term does not have.
 - **`editorial role` is one of the four reviewers.** Calling the joiner `editor` puts two
-  different jobs one syllable apart. In the trade the four are the hands that MARK -- a copy
+  different jobs one syllable apart. In the trade the four are the hands that mark -- a copy
   editor, a proofreader -- and only one hand rules.
 
-!! **RULED 2026-08-23: THE ONE WHO RULES IS THE `copy chief`.** Roy: *"copy chief works. We will
+!! **Ruled 2026-08-23: the one who rules is the `copy chief`.** Roy: *"copy chief works. We will
 want to have a specific agent file for that separate from the task agent."* In the trade the copy
 chief rules over the copy editors' marks -- one level above the four hands, which is exactly the
 relation here -- so it names the job without landing a syllable from `editorial role`.
 
-!! **AND THE RULING CARRIES A SHAPE, NOT ONLY A WORD.** Under `decision-log.md Vocabulary: #41`
+!! **And the ruling carries a shape, not only a word.** Under `decision-log.md Vocabulary: #41`
 and `Process: #447`, `copy-chief` runs as its own dispatched subagent
 (`src/plugin/agents/comment-review-copy-chief.md`), leaving `task-agent` to route paperwork
 without altering editorial results. `copy chief` is defined in
@@ -232,7 +232,7 @@ not given it.
 table below (`binder`/`docket`, `page`/`schedule`, row/`alteration`) has no equivalent for:
 
     master_proof
-      +-- edit_copy        one per role; one per SHARD under fan-out
+      +-- edit_copy        one per role; one per shard under fan-out
             +-- sheet      one per page
                   +-- mark one per place
 
@@ -245,16 +245,16 @@ at `"closed": {"chief": ...}` in `jacket.json`, `Vocabulary: #40`): no `marks` o
 holding `ChiefSheet` -> `ChiefPlace` (`STANDS | SET | DELETED`, `composed_sides` for `.diff3`
 views) and `ChiefMove` records, transcribed directly into `Docket` by `transcribe_chief`.
 
-! **`binder` AND `docket` HAVE NO ROLES LEVEL.** Roy: *"They are separate containers, and
+! **`binder` and `docket` have no roles level.** Roy: *"They are separate containers, and
 calling each of them as having a `master_proof` would be incorrect."* One binder goes out to
 every role; in between there are N marked copies, one per role; one docket comes back.
 
-!! **`sheet` CHANGES SENSE, AND THE OLD ONE WAS IN `flows/marks.py`'s OWN PROSE.** It named the
-PER-ROLE container there -- *"Hand a role a sheet to fill"* -- while the same docstring also used
+!! **`sheet` changes sense, and the old one was in `flows/marks.py`'s own prose.** It named the
+per-role container there -- *"Hand a role a sheet to fill"* -- while the same docstring also used
 it correctly for the page-unit one sentence later: *"one sheet per page."* It now names only the
 page-unit; the container is `edit_copy`.
 
-! **`edit_copy` BECAUSE THE REGISTER IS THE COPY DESK, NOT THE BINDERY.** Roy: *"it isn't
+! **`edit_copy` because the register is the copy desk, not the bindery.** Roy: *"it isn't
 overloaded with the other copy's it is adjacent and explicit."* This file already records that
 the binder is *"a 3-ring binder full of stuff not binder as the person who bounds books"* (see
 `binder`, below), and cut a justification reaching for the bookbinder's `gathering` -- so
@@ -268,16 +268,16 @@ of stuff not binder as the person who bounds books."*
 
 | | |
 | --- | --- |
-| the binder | **the ARTIFACT the gatherer hands over** -- a folder of pages, with sticky notes on them. Defined for the agents in `vocabulary.toml` since 2026-09-05; this row is the record of the ruling |
-| NOT | the bookbinder, the trade that sews and cases a book |
+| the binder | **the artifact the gatherer hands over** -- a folder of pages, with sticky notes on them. Defined for the agents in `vocabulary.toml` since 2026-09-05; this row is the record of the ruling |
+| not | the bookbinder, the trade that sews and cases a book |
 
-! **IT HAS BEEN USED THIS WAY THROUGHOUT** -- *"a binder with sticky notes"* -- and the
-`annotation` ruling of the same day put those notes on the pages IN it, which only reads one way.
+! **It has been used this way throughout** -- *"a binder with sticky notes"* -- and the
+`annotation` ruling of the same day put those notes on the pages in it, which only reads one way.
 
-!! **THE SENSE MATTERS BECAUSE IT DECIDES WHAT THE THING IS FOR.** A bookbinder is a ROLE, and a
-role does work; a binder is a CONTAINER, and a container is handed over. Read as the role, the
+!! **The sense matters because it decides what the thing is for.** A bookbinder is a role, and a
+role does work; a binder is a container, and a container is handed over. Read as the role, the
 package looks like a stage that acts on pages -- and every question about it becomes *what does
-the binder DO*. Read as the object, the question is the right one: **what is in it, and who is
+the binder do*. Read as the object, the question is the right one: **what is in it, and who is
 handed it.** That is what the field cut of 2026-08-24 was answering.
 
 ! **Originally confined to package docstrings.** When this ruling was recorded (2026-08-24), no
@@ -290,39 +290,39 @@ on 2026-09-05 for all roles.
 binder we have three levels of containers -- paragraph, page, binder. We have to be able to unwind
 the alterations pretty close to the same way."*
 
-| level | READ side | WRITE side |
+| level | read side | write side |
 | --- | --- | --- |
 | one place | a **paragraph** -- the cue and what is there | an **alteration** -- the cue and what it becomes |
 | one file | a **page** | a **schedule** |
 | the whole | the **binder** | the **docket** |
 
-!! **THIS TABLE SAID `row` IN THE READ SIDE'S TOP SLOT UNTIL 2026-08-31, ONE LINE BELOW THE
-RULING THAT SAYS `paragraph`.** `decision-log.md Process: #68`. The quote above is unchanged
-and always said paragraph; the table substituted the WIRE KEY -- a binder's JSON nests
+!! **This table said `row` in the read side's top slot until 2026-08-31, one line below the
+ruling that says `paragraph`.** `decision-log.md Process: #68`. The quote above is unchanged
+and always said paragraph; the table substituted the wire key -- a binder's JSON nests
 `pages -> rows` -- and the header carried it too.
 
-! **THE DOCUMENT WAS ALREADY FLAGGING IT.** `row` was the only term in that header not
+! **The document was already flagging it.** `row` was the only term in that header not
 backticked, and the only one of the six with no entry in the glossary below: it had never been
 ruled, so nothing defined it.
 
-!! **AND THE SENTENCE THAT STOOD HERE WAS NEVER AUTHORISED.** It read *"`row` IS NOT RETIRED,
+!! **And the sentence that stood here was never authorised.** It read *"`row` IS NOT RETIRED,
 because it was never a term -- it is the name of a key in a JSON file, and it stays that."*
 Nobody ruled that, and it sat one paragraph above the record of Roy catching the same invention.
 Roy, 2026-09-02: *"That was strictly not authorized and was supposed to be retired at the same
 time as the paragraph name. There was no authorization to keep anything as a row."*
 
-!! **RULING: `row` IS RETIRED (`decision-log.md Vocabulary: #31`), NOT YET EXECUTED.** The word
+!! **Ruling: `row` is retired (`decision-log.md Vocabulary: #31`), not yet executed.** The word
 for one place is **paragraph** (and `Vocabulary: #37` reaffirms `Passage` / `passage` replacing
 `Paragraph` in the separate measured `Process: #428` plan, per `Vocabulary: #41`).
 `src/comment_review/binder/page.py:137,276` still emits wire key `"rows"` today until that
 rename plan executes.
 
-! **NOTHING IN `scripts/check_vocabulary.py` CATCHES `row` YET.** `scripts/retired_words.toml` has
+! **Nothing in `scripts/check_vocabulary.py` catches `row` yet.** `scripts/retired_words.toml` has
 no `row` entry, so no shipped file is tested for the word. The entry lands with the `Process: #428`
 rename rather than before it, or the gate goes red with no rename behind it:
 `TODO/row-was-never-retired.md`.
 
-!! **AND IT HARDENED INTO A TYPE BEFORE IT WAS CAUGHT.** `BinderRow` and `BinderPage` were
+!! **And it hardened into a type before it was caught.** `BinderRow` and `BinderPage` were
 added 2026-08-31 (`1d9314d`) and deleted the same day, after Roy: *"So you invented a term
 'row' for something that is a Paragraph."* A `Binder` holds `Page`s or `RedactedPage`s, and
 both hold `Paragraph`s.
@@ -332,26 +332,26 @@ both hold `Paragraph`s.
 trade an alteration is a change to type already set, and a docket is the instruction paperwork
 that travels with a job.
 
-!! **`alteration` REPLACES `notations`, WHICH WAS A STAND-IN AND SAID SO.** Roy, 2026-08-25, when
+!! **`alteration` replaces `notations`, which was a stand-in and said so.** Roy, 2026-08-25, when
 it was named: *"It is a prototype or stand in for what might need to be built ... We need the
 shape not the concrete implementation."* The word collided with `annotation` -- one letter apart,
 in adjacent areas, both meaning marks attached to a paragraph -- which is
 `TODO/notations-collides-with-annotations.md`. `decision-log.md Vocabulary: #14` supersedes the
 ruling that named it.
 
-!! **AND THE INSTINCT BEHIND `notations` WAS RIGHT, WHICH IS WHY IT COLLIDED.** Roy, 2026-08-26:
+!! **And the instinct behind `notations` was right, which is why it collided.** Roy, 2026-08-26:
 *"if I was writing between the lines with marks in red pen I think of those red marks as
 notations."* The trade calls those **proof correction marks**, and this system already defines
 `mark` as *"what stage 4 emits: one role's ruling on one paragraph."* So the word was reaching for
 a thing the register had already named. ! What the desk produces from those marks is the thing
 that needed a name, and a change to text already set is an **alteration**.
 
-! **THE TRADE DETAIL THAT DECIDED THE LEVELS:** a proof correction is TWO marks -- a **textual
+! **The trade detail that decided the levels:** a proof correction is two marks -- a **textual
 mark** in the line saying *here*, and a **marginal mark** saying *what*. The compositor works from
 the margin. An alteration carries both halves in one row, the cue being the textual mark and the
 text being the marginal one.
 
-! **WHY THE SHA SITS ON THE SCHEDULE AND NOT THE DOCKET.** It is a fact about ONE file, read once,
+! **Why the SHA sits on the schedule and not the docket.** It is a fact about one file, read once,
 and putting it there is what lets the write chain check that the page it is about to set is the
 page the agents read -- without consulting the binder at all. Roy, 2026-08-25: *"besides reading
 the sha and file path/name you should not be assuming any binder things make it this far."*
@@ -376,22 +376,22 @@ all of the files in the project being reviewed."*
 Live definition for `binder` (the pages this run took off that shelf -- the scope the roles were
 given) is in `src/comment_review/references/vocabulary.toml`.
 
-!! **SO THE LIBRARY IS THE POPULATION AND THE BINDER IS THE SELECTION**, and that names something
-this system has needed and not had: **the set of things a mark MAY address.** A `move`
+!! **So the library is the population and the binder is the selection**, and that names something
+this system has needed and not had: **the set of things a mark may address.** A `move`
 destination, or an `add`, may cite a page the binder never carried -- it is still in the library.
-! That is the constraint Roy stated the same day: a destination must be ADDRESSABLE, *"not
+! That is the constraint Roy stated the same day: a destination must be addressable, *"not
 necessarily in the binder."*
 
-! **AND IT GIVES THE PULLED-IN PAGE ITS PROVENANCE.** A code file gathered mid-run is not
+! **And it gives the pulled-in page its provenance.** A code file gathered mid-run is not
 "external" to anything -- it was on the shelf all along. What is true of it is that **the roles
-never saw it**, which is a fact about the BINDER, not about the file.
+never saw it**, which is a fact about the binder, not about the file.
 
 ### `pulled` -- superseded 2026-08-27 design note (not carried by `Binder`)
 
 **Superseded on the live type.** The 2026-08-27 ruling pictured three sections on `Binder`:
 
-    pages        what the ROLES reviewed -- the scope they were given
-    pulled       a page taken from the library DURING the run, because a mark
+    pages        what the roles reviewed -- the scope they were given
+    pulled       a page taken from the library during the run, because a mark
                  needed it. Same shape as a page: path, sha, rows
     references   documents -- `path:line`, no cue series
 
@@ -399,47 +399,47 @@ The live `src/comment_review/binder/binder.py:95-110` carries four fields instea
 `read_from`, `pages`, and `freeform`. Neither `pulled` nor `references` exists on `Binder`.
 The 2026-08-27 notes are kept below as historical context only:
 
-! **THE NAME IS THE ACTION, AND IT IS ROY'S OWN**: *"an external program file should get a
+! **The name is the action, and it is Roy's own**: *"an external program file should get a
 `page_for` pull."* You pull a book off the shelf; `flows.page_for.page_of` pulls the page and
 attaches its sha at the moment of the pull.
 
-!! **THE DISTINGUISHING FACT IS THAT NO ROLE SAW IT**, so no role vouched for it. That is a fact
-about the BINDER, not about the file -- which is why `external` was rejected: a page gathered
+!! **The distinguishing fact is that no role saw it**, so no role vouched for it. That is a fact
+about the binder, not about the file -- which is why `external` was rejected: a page gathered
 mid-run is not external to anything, it was on the shelf all along.
 
-! **AND IT STAYS TRUE IF THE PAGE IS SET.** A `move` destination may land in `pulled`, so the
+! **And it stays true if the page is set.** A `move` destination may land in `pulled`, so the
 section is not read-only; `consulted` was rejected for asserting otherwise, and would have stopped
 being true the first time the chain wrote one.
 
-!! **THE TWO PYTHON-PACKAGING USES ARE A DIFFERENT WORD AND ARE NOT COVERED HERE.**
+!! **The two Python-packaging uses are a different word and are not covered here.**
 `machine/repo.py`'s *"some library happens to define that name"* and `language.py`'s *"not by the
-library that happens to answer it"* mean an INSTALLED package; `CLAUDE.md` and
-`test_shipped_imports.py` mean Python's STANDARD LIBRARY. ! Ordinary Python prose, not terms of
+library that happens to answer it"* mean an installed package; `CLAUDE.md` and
+`test_shipped_imports.py` mean Python's standard library. ! Ordinary Python prose, not terms of
 art in this system -- but they are a second sense of a word that now has a settled definition, and
 whether they get reworded is unruled.
 
-!! **IT WAS NEVER HIS, AND THE RECORD PROVES IT.** MEASURED 2026-08-27: **no quotation from Roy
+!! **It was never his, and the record proves it.** Measured 2026-08-27: **no quotation from Roy
 anywhere in this tree contains the word.** It entered in `decision-log.md Process: #12` -- an
 entry attributed to him -- and spread as boilerplate to **ten `commands/*.py` banners**, `src/`'s
 own `__init__`, `flows/__init__`, `results/galley.py`, a gate test and a release plan. 16 sites.
 
-! **THE ENTRY'S QUOTATION DOES NOT CONTAIN IT EITHER.** `#12` cites Roy on entry points --
+! **The entry's quotation does not contain it either.** `#12` cites Roy on entry points --
 *"the commands run through it not through the scripts that are doing double or triple duty"* --
 which says nothing about a layer called a library. **The headline stated more than its
 quotation, and the quotation lent authority to the whole sentence.**
 
-! **THE PRINCIPLE UNDER IT IS HIS**, and is quoted twice: *"don't try to make the list generic --
+! **The principle under it is his**, and is quoted twice: *"don't try to make the list generic --
 that is a failure of the single responsibility principle"* and *"anything else is failing the SRP
-rules"* (both 2026-08-22). ! Both are about LANGUAGE DEFINITION ROWS, not modules -- so even the
+rules"* (both 2026-08-22). ! Both are about language definition rows, not modules -- so even the
 supported half was carried across a subject boundary.
 
-!! **IT IS NOT RETIRED, IT IS NARROWED.** `check_retired` scans `src/` (and non-retired
+!! **It is not retired, it is narrowed.** `check_retired` scans `src/` (and non-retired
 `docs/vocabulary.md`), and two shipped files use the word correctly -- `machine/repo.py`'s *"some library happens to define that name"* about
 an installed package, and `language.py`'s *"not by the library that happens to answer it"* about a
 third-party parser. **Retiring the word would refuse both.** This is declared polysemy of the
 same kind as [`leaf`](#) -- one live sense, and a struck one that must not come back.
 
-! **WHAT CAUGHT IT WAS ROY'S MEMORY**, not a gate. Everything in the tree agreed with itself: the
+! **What caught it was Roy's memory**, not a gate. Everything in the tree agreed with itself: the
 entry cited a real quotation, carried a real measurement, and was cross-referenced from a release
 plan. He said *"I don't remember making this rule."* **The decision log is the one file where a
 false attribution is most expensive, and it is the file with no reader but him.**
@@ -480,17 +480,17 @@ file one. Under `Process: #195` a reader answers a move's placement with `stet`,
 the word's one meaning. `#393` also superseded `Vocabulary: #12`'s compositor sense of `taken
 in`: the compositor's taking in of every mark is no longer called by the chief's word.
 
-! **`the original stands` IS TOO NARROW A GLOSS.** Roy: *"stet -- let this stand."* What it points
-at may be the original OR one role's mark; the pointing is the whole of it, and the original is
+! **`the original stands` is too narrow a gloss.** Roy: *"stet -- let this stand."* What it points
+at may be the original or one role's mark; the pointing is the whole of it, and the original is
 one of the two things it can point at. That pointing is now `taken in`'s, whose side is a role or
 the original (`Process: #332`).
 
-!! **`settled` WAS PROPOSED FOR `taken in` AND MEASURED OUT.** Roy, 2026-08-24: *"close to set but
+!! **`settled` was proposed for `taken in` and measured out.** Roy, 2026-08-24: *"close to set but
 not confused with set"*, and *"not overly generic like set"* -- the shape is right and the word
-fails the second test. MEASURED the same day: `settle` appears **94 times across 19 shipped files
+fails the second test. Measured the same day: `settle` appears **94 times across 19 shipped files
 and 35 more in `docs/`**. ! Two of those are collisions with the neighbour: `re-review.md:139`
 already writes *"a paragraph stage 5 **settled**"*, which is a `decided` place, and `SKILL.md:68`
-lists `query` as **unsettled**, an axis about whether a QUESTION is open rather than whether a
+lists `query` as **unsettled**, an axis about whether a question is open rather than whether a
 mark reached the text. **`taken in` returns zero occurrences.**
 
 ! **And it reads without the trade.** Roy: *"also fits the common use of the word"* -- ordinary
@@ -506,15 +506,15 @@ anything records a declined proposal for a later run.
 ## `turn` -- one cycle inside a stage's collate
 
 **Three cycles nest, and each has its own word.** Ruled 2026-09-04, `decision-log.md
-Vocabulary: #32` and `#33`; `turn` is ADOPTED rather than held in reserve.
+Vocabulary: #32` and `#33`; `turn` is adopted rather than held in reserve.
 
 | the word | what it names | where it runs |
 | --- | --- | --- |
 | **`revise`** | the corrected proof, pulled after the marked corrections are set -- and the reading of it. Stages 5b and 6b are revises | at a stage boundary; `flows/revise.pull` |
 | **`round`** | one distribute-then-collate: each role is handed its `edit_copy`, the filled copies are folded back | a stage's own cycle |
-| **`turn`** | one batch-answer-fold: every place carried forward goes out to the roles it is owed to, comes back as answers, and the places are folded again | INSIDE one collate, before any pull. A round may hold several turns |
+| **`turn`** | one batch-answer-fold: every place carried forward goes out to the roles it is owed to, comes back as answers, and the places are folded again | inside one collate, before any pull. A round may hold several turns |
 
-!! **THE COUNTER IS `turn`, AND THE CAP IS NOT IN THE CODE.** Turn one, turn two; how many are
+!! **The counter is `turn`, and the cap is not in the code.** Turn one, turn two; how many are
 allowed is what the task agent is told -- `decision-log.md Process: #78` -- and one runs by
 default where `collate` composes (`Process: #298`). A stage's tree is named by its stage,
 `read_from.stage`, and never by a count.
@@ -533,7 +533,7 @@ appears, including ordinary English, so adding it is a measured change rather th
 
 ## `handed` and `dealt` -- two questions about the same slot
 
-**A place a role is HANDED is one a role may ever rule on; a place a stage DEALS it is one this
+**A place a role is handed is one a role may ever rule on; a place a stage deals it is one this
 stage gives it.** Two questions, and the second is always a subset of the first
 (`decision-log.md Process: #193`).
 
@@ -545,7 +545,7 @@ stage gives it.** Two questions, and the second is always a subset of the first
 **Both are asked at the seed and at the coverage count**, in that order, so a stage cannot deal
 what no role may be handed, and a role is not owed a ruling at a place its stage never dealt.
 
-**Neither belongs in `vocabulary.toml`.** That file holds what agents are GIVEN, and no agent
+**Neither belongs in `vocabulary.toml`.** That file holds what agents are given, and no agent
 file uses either word: a role reads its copy, which holds the places and says nothing about how
 they were chosen. `cap` is in it already, for the compact role, and is not restated here.
 
@@ -557,21 +557,21 @@ they were chosen. `cap` is in it already, for the compact role, and is not resta
 It appears nowhere in the shipped tree except as the root of a role's name, and is kept so the
 word cannot return without a ruling behind it.
 
-! **Do not add it to `vocabulary.toml`.** That file holds what agents are GIVEN, and the drift
+! **Do not add it to `vocabulary.toml`.** That file holds what agents are given, and the drift
 check refuses a term no role uses. Adding it to tidy the numbers is writing to the check.
 
 ## Rules about the words themselves
 
-- **The metaphor is EDITORIAL.** Editorial roles read a manuscript and write editorial marks;
-  a PROOFREADER reads the finished proof and says whether it deserves more marks. A new term
+- **The metaphor is editorial.** Editorial roles read a manuscript and write editorial marks;
+  a proofreader reads the finished proof and says whether it deserves more marks. A new term
   comes from publishing, and is checked against the register **before** it is proposed.
   `CLAUDE.md` carries this rule and the reason.
-- **A definition lives in exactly one place and reaches an agent by being EMITTED.** A file that
+- **A definition lives in exactly one place and reaches an agent by being emitted.** A file that
   uses a term states no definition of its own.
 - **A definition states only what is necessary** -- not the measurement that produced it, not the
   date, not what it replaced. Every word in `vocabulary.toml` is shipped into a prompt and
   charged for; this table is where a superseded term stays legible.
-- **Polysemy is allowed when it is DECLARED and the contexts do not overlap** -- `opener` (a
+- **Polysemy is allowed when it is declared and the contexts do not overlap** -- `opener` (a
   comment delimiter, and a record's `--- RECORD`), `node` (a page's node, and an AST node), **`leaf`** (a module that imports
   no sibling, and -- retired -- a sheet of paper), and **`Kind`** (two distinct `StrEnum` types
   in `src/comment_review/`, never in `src/plugin/`).
@@ -582,8 +582,8 @@ check refuses a term no role uses. Adding it to tidy the numbers is writing to t
     - `desk.stages.Kind` (`src/comment_review/desk/stages.py:72`, one member: `EDITORIAL`)
       answers *what does a stage hand back*.
     - A module needing both aliases one. Neither appears in agent-facing prose under `src/plugin/`.
-  - !! **`leaf` IS THE ONE WHERE ONE SENSE WAS RETIRED AND THE OTHER KEPT.** Ruled by Roy,
-    2026-08-23. The PAGE sense is gone; the IMPORT-GRAPH sense is his own term from 2026-08-22 --
+  - !! **`leaf` is the one where one sense was retired and the other kept.** Ruled by Roy,
+    2026-08-23. The page sense is gone; the import-graph sense is his own term from 2026-08-22 --
     *"Constants.py is the ultimate leaf and no other module may reimport from another module"* --
     and it is standard in that domain. ! The two operate on different things, which is the test
     this rule states, and `leaves` is an ordinary English verb besides: measured 2026-08-23,
@@ -601,16 +601,16 @@ check refuses a term no role uses. Adding it to tidy the numbers is writing to t
 
     | sense | what it is about | where |
     | --- | --- | --- |
-    | **a CLAIM settled by evidence** | `query` names *what would settle* it; an unsettled claim is an open one | live -- `settles` and `mark --settles`, plus `truthy` and `query` in `vocabulary.toml` |
-    | **a PLACE or decision closed by the fold/chief** | use **`decided`**, never `settled` (`Process: #333`) | live -- `desk.proof.state.DECIDED`, `Decided`, `decided <address>`, and `vocabulary.toml` `"copy chief"` and `original` |
+    | **a claim settled by evidence** | `query` names *what would settle* it; an unsettled claim is an open one | live -- `settles` and `mark --settles`, plus `truthy` and `query` in `vocabulary.toml` |
+    | **a place or decision closed by the fold/chief** | use **`decided`**, never `settled` (`Process: #333`) | live -- `desk.proof.state.DECIDED`, `Decided`, `decided <address>`, and `vocabulary.toml` `"copy chief"` and `original` |
 
     ! **Residual wording outside `vocabulary.toml`:** `flows/chief_copy.py` and
     `desk/proof/chief_copy.py` docstrings still contain historical `settled` phrasing for places;
     the contract is `decided` per `Process: #333`.
 
-    ! **MEASURED 2026-08-24: 94 uses across 19 shipped files, 35 more in `docs/`.** Of the
+    ! **Measured 2026-08-24: 94 uses across 19 shipped files, 35 more in `docs/`.** Of the
     shipped, 40 are the claim sense (`settles` 32, `needs_settles` 6, `unsettled` 2). **43 are
-    in what an agent is HANDED** -- `SKILL.md` 15, `reviewer-brief.md` 16, the four role files 7,
+    in what an agent is handed** -- `SKILL.md` 15, `reviewer-brief.md` 16, the four role files 7,
     `compact`/`write`/`re-review` 5 -- so the pre-`#333` overlap failed the confinement test
     `leaf` passes.
 

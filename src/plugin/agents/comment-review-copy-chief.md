@@ -74,7 +74,7 @@ Otherwise apply each ruling incrementally, writing multi-line `--prose` or `--re
 
 While places or move ends remain carried forward, `disposition` writes `--proof-out`, refreshes `STAGE PROOF`, withholds `--out`, and exits `3` or `4`; feed that `--proof-out` into the next call with a fresh filename. Exit `0` refreshes `STAGE PROOF` and writes `CHIEF OUT`.
 
-**Stage 7a repair.** When dispatched for a Stage 7a repair, `MASTER PROOF` is the restored master proof. For a set-page defect, apply `recast` via `disposition` and leave already-decided freeform drafts untouched. For a freeform defect, update the draft, record the change with `freeform decide`, and re-emit `CHIEF OUT` from `MASTER PROOF` with `disposition --proof "<last proof>" --out "<run-dir>/<stage>_chief.json"`.
+**Stage 7a repair.** When dispatched for a Stage 7a repair, `MASTER PROOF` is the restored master proof. For a set-page defect, apply `recast` via `disposition` and leave already-decided freeform drafts untouched. For a freeform defect, update the draft, record the change with `freeform decide`, and re-emit `CHIEF OUT` from `MASTER PROOF` with `disposition --proof "<MASTER PROOF>" --out "<run-dir>/<stage>_chief.json"`.
 
 ## 5. Freeform adjudication
 

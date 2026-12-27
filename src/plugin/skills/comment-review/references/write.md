@@ -86,25 +86,31 @@ the report states it as unchecked, never as proven.
 
 ## Step 2 -- validate locally
 
-After `prove_unchanged` succeeds, check the drafts in a temporary worktree holding the working
-tree as it is now, and on every exit from this stage -- written, refused, or declined -- run
+After `prove_unchanged` succeeds, build `"<run-dir>/build"` using **Temporary validation
+worktree** below, and on every exit from this stage -- written, refused, or declined -- run
 **Worktree cleanup** below:
 
-1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing (capturing all
-   current tracked working-tree edits, including out-of-scope edits made mid-run), and run
-   `git worktree add --detach "<run-dir>/build" <that commit>`.
-2. Copy every current unignored untracked file reported by
-   `git -c core.quotePath=false ls-files --others --exclude-standard` from `<repo>` to its
-   repo-relative path under `"<run-dir>/build"`, creating parent directories. Then run the check
-   command stage 1 recorded in `"<run-dir>/build"`, the project's doctests where it has them, and
-   any compilation or syntax check the project's local tools support, and keep the results as the
-   baseline.
-3. Copy each accepted page from `"<bundle>/pages/<path>"` (and each accepted freeform draft from
+1. Run the check command stage 1 recorded in `"<run-dir>/build"`, the project's doctests where it
+   has them, and any compilation or syntax check the project's local tools support, and keep the
+   results as the baseline.
+2. Copy each accepted page from `"<bundle>/pages/<path>"` (and each accepted freeform draft from
    `"<run-dir>/freeform/draft/<path>"`) over its `<path>` in `"<run-dir>/build"` and run the same
    checks again.
 
 The drafts pass when they pass everything the baseline passed. Where they fail something the
 baseline passed, write nothing: bring the author the output and the pages it names.
+
+## Temporary validation worktree
+
+To validate drafts against the working tree as it stands at `<worktree>` (for example,
+`"<run-dir>/freeform-build"` at stage 7a or `"<run-dir>/build"` at stage 7b):
+
+1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing (capturing all
+   current tracked working-tree edits, including out-of-scope edits made mid-run), and run
+   `git worktree add --detach "<worktree>" <that commit>`.
+2. Copy every current unignored untracked file reported by
+   `git -c core.quotePath=false ls-files --others --exclude-standard` from `<repo>` to its
+   repo-relative path under `"<worktree>"`, creating parent directories.
 
 ## Step 3 -- write
 

@@ -252,7 +252,9 @@ def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProces
 
     ! The encoding is pinned for the same reason: git writes UTF-8, and
     `text=True` alone decodes with the machine's locale, so a non-ASCII path
-    arrives corrupted on a cp1252 machine.
+    arrives corrupted on a cp1252 machine. Running with `text=False` and
+    decoding strict UTF-8 avoids universal-newline translation so lone CR and
+    CRLF bytes in NUL-delimited streams survive intact.
 
     Routing every text-mode call through here makes the next git-decoding
     hazard a one-place fix.
@@ -271,13 +273,18 @@ def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProces
         The completed process, with `check=False` -- the caller reads
         `returncode` itself.
     """
-    return subprocess.run(
+    raw = subprocess.run(
         ["git", "-c", "core.quotePath=false", "-C", str(repo), *args],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
+        text=False,
         timeout=timeout,
         check=False,
+    )
+    return subprocess.CompletedProcess(
+        raw.args,
+        raw.returncode,
+        (raw.stdout or b"").decode("utf-8"),
+        (raw.stderr or b"").decode("utf-8"),
     )
 
 

@@ -640,7 +640,7 @@ def test_a_move_out_of_the_code_is_refused_and_routed_to_a_query():
         assert len(why) == 1, why
         assert repr(destination) in why[0]
         assert "human-review-necessary" in why[0]
-        assert "#173" in why[0]
+        assert "decision-log" not in why[0]
 
 
 def test_a_move_to_a_bare_cue_is_refused():

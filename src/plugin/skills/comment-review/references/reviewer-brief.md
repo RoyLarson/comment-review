@@ -289,6 +289,9 @@ A third question: is the sentence the rule, or one instance of it? When a reader
 case the code governs and the sentence leaves out, it is written too narrowly, and the ruling
 is a `patch` to the general rule.
 
+A count standing in for the things it counts, or a passive that drops or delays the actor, is a
+`patch`: name the things, and the actor first.
+
 ### `add`
 
 An `add` cites the empty place the prose belongs in, and its finding is a constraint the code

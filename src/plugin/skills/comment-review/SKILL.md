@@ -675,18 +675,14 @@ When it refuses, it prints what refused and where; read that, fix the input, and
 author answered `add a TODO`, with its place and the role's question, so the author can file
 it.
 
-**Freeform files.** Check the drafts stage 5 wrote, in this order:
+**Freeform files.** Check the drafts stage 5 wrote using **Temporary validation worktree** in
+[`references/write.md`](references/write.md) at `"<run-dir>/freeform-build"`:
 
-1. Record the commit `git stash create` prints, or `HEAD` when it prints nothing (capturing all
-   current tracked working-tree edits, including out-of-scope edits made mid-run), and run
-   `git worktree add --detach "<run-dir>/freeform-build" <that commit>`.
-2. Copy every current unignored untracked file reported by
-   `git -c core.quotePath=false ls-files --others --exclude-standard` from `<repo>` to its
-   repo-relative path under `"<run-dir>/freeform-build"`, creating parent directories. Then run the
-   stage 1 check command in `"<run-dir>/freeform-build"` and keep its result as the baseline.
-3. Copy each draft over its `<path>` in `"<run-dir>/freeform-build"`, run the formatter on those
+1. Run the stage 1 check command in `"<run-dir>/freeform-build"` and keep its result as the
+   baseline.
+2. Copy each draft over its `<path>` in `"<run-dir>/freeform-build"`, run the formatter on those
    paths, and run the check command again.
-4. Copy the formatted files back over the drafts when a formatter ran.
+3. Copy the formatted files back over the drafts when a formatter ran.
 
 The check passes when the second run passes everything the baseline passed. When it fails
 something the baseline passed, hold the run at this stage and run **Stage 7a repair** below for the

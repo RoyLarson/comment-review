@@ -667,8 +667,8 @@ def wrap_key(address: str, anchor: str, text: str) -> tuple[object, ...]:
     return wrap_key_of(project_comment(address, anchor, text))
 
 
-def join_normalized_paragraphs(paragraphs: Iterable[str]) -> str:
-    """Join normalized nonempty paragraphs with NUL separators."""
+def combine_normalized_paragraphs(paragraphs: Iterable[str]) -> str:
+    """Combine normalized nonempty paragraphs with NUL separators."""
     return "\0".join(
         part for part in (normalize_prose(item) for item in paragraphs) if part
     )
@@ -699,9 +699,9 @@ def freeform_paragraphs(rel: str, text: str) -> list[str]:
     return _freeform_paragraphs(rel, text)
 
 
-def freeform_comment_block_at(rel: str, text: str, lineno: int) -> str:
-    """Normalized paragraphs from the comment or prose block at 1-based `lineno`."""
-    return join_normalized_paragraphs(
+def freeform_paragraph_at(rel: str, text: str, lineno: int) -> str:
+    """Normalized paragraphs from the comment or prose paragraph at 1-based `lineno`."""
+    return combine_normalized_paragraphs(
         _freeform_paragraphs(rel, text, target_line=lineno - 1)
     )
 

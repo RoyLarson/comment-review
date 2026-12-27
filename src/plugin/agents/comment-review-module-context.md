@@ -67,9 +67,6 @@ claim is usually refuted from another module.
 "Every X does Y" is a checklist: enumerate the Xs from the file's own definitions and check
 each one before you rule on the sentence.
 
-A count standing in for the things it counts, or a passive that drops or delays the actor, is
-a `patch`: name the things, and the actor first.
-
 ## The module's surface is a checklist
 
 Enumerate what the module exposes -- its public functions, classes and constants -- from the

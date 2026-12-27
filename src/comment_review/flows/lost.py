@@ -11,9 +11,9 @@ the paragraph's corresponding cue on the draft page or at the destination cue
 of an agreed move in a closed chief edit copy whose origin matches that cue and
 whose moved text carries the sentence. On a freeform file, in-file survival is
 checked against the file's raw text or folded prose, and cross-file `moved_to`
-survival requires the sentence in the moved origin comment block (or whole
+survival requires the sentence in the moved origin comment paragraph (or whole
 origin file when no line number is available) and in each subsequent hop's
-moved origin comment block. A sentence removed any other way is listed, so the
+moved origin comment paragraph. A sentence removed any other way is listed, so the
 author can give it a home.
 """
 
@@ -36,10 +36,10 @@ from comment_review.reading.comment import comment_form
 from comment_review.reading.diagnostics import ReadFailure
 from comment_review.reading.paragraph import Paragraph
 from comment_review.reading.prose import (
+    combine_normalized_paragraphs,
     fragment_paragraphs,
-    freeform_comment_block_at,
+    freeform_paragraph_at,
     freeform_paragraphs,
-    join_normalized_paragraphs,
     normalize_prose,
     prose_sentences,
 )
@@ -386,11 +386,7 @@ def _freeform_moves(
             dest = decision.moved_to
             if not dest:
                 continue
-            origin_spec = (
-                decision.moved_from
-                if decision.instruction == "add" and decision.moved_from
-                else decision.at
-            )
+            origin_spec = decision.moved_from or decision.at
             locator = parse_freeform_at(origin_spec)
             if locator is not None:
                 origin_rel, origin_line = locator
@@ -413,9 +409,9 @@ def _freeform_moves(
                     ""
                     if origin_text is None
                     else (
-                        freeform_comment_block_at(origin_rel, origin_text, origin_line)
+                        freeform_paragraph_at(origin_rel, origin_text, origin_line)
                         if origin_line is not None
-                        else join_normalized_paragraphs(
+                        else combine_normalized_paragraphs(
                             freeform_paragraphs(origin_rel, origin_text)
                         )
                     )

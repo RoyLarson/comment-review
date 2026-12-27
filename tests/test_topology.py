@@ -11,8 +11,12 @@ ways, the others left whole.
 
 from pathlib import Path
 
+import pytest
+from helpers import a_binder_over
+
 from comment_review.desk.stages import Role, Stage
 from comment_review.desk.topology import read
+from comment_review.flows.topology import compose
 
 TOPOLOGIES = Path(__file__).parent / "fixtures" / "topologies"
 
@@ -213,3 +217,9 @@ def test_compact_actor_is_admitted_in_topology_dispatch():
         '[[stage.dispatch]]\nrole="compact"\n'
     )
     assert why == "" and stages[0].dispatches[0].role == "compact"
+
+
+def test_compose_rejects_bool_key_value():
+    binder = a_binder_over({"m.py@b1": "# note\n"})
+    with pytest.raises(ValueError, match="cap"):
+        compose([("6", [("compact", 1)])], binder, keys={"6": {"cap": True}})

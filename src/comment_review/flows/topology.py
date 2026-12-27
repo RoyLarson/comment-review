@@ -104,8 +104,8 @@ def compose(
 
     Raises:
         ValueError: a role outside the closed set, a split below one way or
-            above the binder's file count, or `keys` naming no directive's
-            stage.
+            above the binder's file count, `keys` naming no directive's stage,
+            or a boolean value in `keys`.
     """
     keys = keys or {}
     unknown = sorted(set(keys) - {name for name, _ in directives})
@@ -121,6 +121,10 @@ def compose(
             f'reads = "revise:{previous}"' if previous else 'reads = "original"'
         )
         for key, value in keys.get(name, {}).items():
+            if isinstance(value, bool):
+                raise ValueError(
+                    f"stage {name!r}: key {key!r} is a bool ({value!r}), not an int"
+                )
             if isinstance(value, int):
                 lines.append(f"{key} = {value}")
             else:

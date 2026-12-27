@@ -71,7 +71,7 @@ def _calls_attr(source: str, obj: str, attr: str) -> bool:
             chain = _attr_chain(func.value)
             if chain is not None:
                 dotted = ".".join(chain)
-                if dotted in module_aliases or chain[-1] == obj:
+                if dotted in module_aliases:
                     return True
         if isinstance(func, ast.Name) and func.id in func_aliases:
             return True
@@ -156,4 +156,25 @@ def test_naming_the_function_in_prose_is_not_calling_it():
         "comment_review.flows.revise.pull(d, repo, out)\n",
         "revise",
         "pull",
+    )
+
+
+def test_unrelated_attribute_chains_are_not_module_calls():
+    assert not _calls_attr("self.composer.run()\n", "composer", "run")
+    assert not _calls_attr("self.proof_setter.run()\n", "proof_setter", "run")
+    assert not _calls_attr("holder.compositor.set_page()\n", "compositor", "set_page")
+    assert _calls_attr(
+        "from pkg import proof_setter as ps\nps.run()\n",
+        "proof_setter",
+        "run",
+    )
+    assert _calls_attr(
+        "from pkg import compositor as c\nc.set_page()\n",
+        "compositor",
+        "set_page",
+    )
+    assert _calls_attr(
+        "import pkg.compositor as c\nc.set_page()\n",
+        "compositor",
+        "set_page",
     )

@@ -42,7 +42,7 @@ import shutil
 import tempfile
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import cast
 
 from comment_review import exceptions
@@ -385,9 +385,9 @@ def _stored(value: object, what: str) -> str:
     """Why this is not a path relative to the jacket file, or ""."""
     if not isinstance(value, str) or not value:
         return f"{what} must be a path"
-    path = Path(value)
-    if path.is_absolute() or path.drive or path.root:
-        return f"{what} {value!r} is not relative to the jacket file"
+    for path in (Path(value), PureWindowsPath(value)):
+        if path.is_absolute() or path.drive or path.root:
+            return f"{what} {value!r} is not relative to the jacket file"
     return ""
 
 

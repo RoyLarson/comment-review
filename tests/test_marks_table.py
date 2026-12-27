@@ -211,7 +211,7 @@ def test_a_refusal_about_the_destination_names_the_types_own_key(tmp_path):
         " paragraph already is deletes it and writes nothing back",
         "w: `claim.to` 'b9' is not a `path@cue` place -- a destination on a"
         " gathered page is its full address, as `addresses find` prints it, and"
-        " one outside the code is not carried yet (`decision-log.md Process: #173`):"
+        " one outside the code is not carried yet:"
         " file a `human-review-necessary` query here naming it instead",
     ]
 

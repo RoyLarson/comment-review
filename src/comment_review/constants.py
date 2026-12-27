@@ -23,7 +23,7 @@ maintained.
 
 import re
 import sys
-from pathlib import Path
+from pathlib import PurePosixPath, PureWindowsPath
 
 #: The three things that end a line of a FILE: CRLF, CR, LF. Nothing else.
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
@@ -142,8 +142,10 @@ def can_escape(rel: str) -> bool:
     segments. A caller with a resolved root in hand still checks the resolved
     target against it.
     """
-    p = Path(rel)
-    return bool(p.is_absolute() or p.drive or p.root) or ".." in p.parts
+    return any(
+        bool(p.is_absolute() or p.drive or p.root) or ".." in p.parts
+        for p in (PurePosixPath(rel), PureWindowsPath(rel))
+    )
 
 
 def utf8_console() -> None:

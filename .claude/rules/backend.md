@@ -12,10 +12,11 @@ They do not read or modify source pages. Source pages are opened only by
 gather and the write chain.
 
 The middle takes a binder and the returned `edit_copy`s, folds them into a
-master proof, and synthesizes `EditCopy(role="copy-chief")`. The write end
-transcribes that chief `edit_copy` through `flows.transcribe.transcribe_copy`
-into a docket, and `stage close --chief` builds each stage's set proof under
-`<run-dir>/proof_<stage>/`.
+master proof, and `flows.chief_copy.synthesize_chief_copy` builds the post-fold
+`ChiefCopy`. The write end transcribes that `ChiefCopy` through
+`flows.transcribe.transcribe_chief` into a docket (`transcribe_copy` remains
+for single-role `proof --copy`), and `stage close --chief` builds each stage's
+set proof under `<run-dir>/proof_<stage>/`.
 
 So nothing in the middle asks whether a page changed. No drift check, at any granularity: a
 `raw_text` comparison and a `sha` comparison are the same question, and the middle has no stake in
