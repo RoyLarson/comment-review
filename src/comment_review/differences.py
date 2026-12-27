@@ -58,6 +58,21 @@ def validate_wrap_width(value: object) -> int:
     return cast(int, value)
 
 
+def lines_keepends(text: str) -> list[str]:
+    """Split `text` into lines keeping only `constants.LINE_BREAK` endings."""
+    if not text:
+        return []
+    lines: list[str] = []
+    start = 0
+    for match in constants.LINE_BREAK.finditer(text):
+        end = match.end()
+        lines.append(text[start:end])
+        start = end
+    if start < len(text):
+        lines.append(text[start:])
+    return lines
+
+
 def _terminate_lf(text: str) -> str:
     """Normalize line breaks to LF and ensure non-empty text ends in LF."""
     if not text:
@@ -111,8 +126,8 @@ def unified(before: str, after: str, path: str) -> list[str]:
     out: list[str] = []
     in_hunk = False
     for line in difflib.unified_diff(
-        before.splitlines(True),
-        after.splitlines(True),
+        lines_keepends(before),
+        lines_keepends(after),
         fromfile=path,
         tofile=path,
         n=3,
@@ -753,6 +768,10 @@ def _render_projected_fragments(
                     ):
                         v_lines[-1] = v_lines[-1] + layout.closer_raw
                     lines_out.extend(v_lines)
+                elif any(item.semantic[0] == "VERBATIM" for item in run_items):
+                    raise CannotCompose(
+                        "cannot mix verbatim and prose tokens in one run"
+                    )
                 else:
                     touched = (
                         len(origin_runs) != 1
@@ -840,20 +859,25 @@ def compose_comment(
         for role in sorted(unified)
         if side_keys[role] == base_key and unified[role] != base
     ]
-    base_env = envelope_core(base_proj)
-    edited_envs = {envelope_core(side_projs[role]) for role in edited_roles}
-    if len(edited_envs) > 1 or next(iter(edited_envs)) != base_env:
-        if len(edited_roles) == 1 and not rewrappers and len(edited_envs) == 1:
-            return _finish_comment(unified[edited_roles[0]], base, newline)
-        parties = ", ".join(sorted({*edited_roles, *rewrappers}))
-        raise CannotCompose(f"conflicting comment envelopes from {parties}")
     if len(edited_roles) == 1 and not rewrappers:
         return _finish_comment(unified[edited_roles[0]], base, newline)
+    base_env = envelope_core(base_proj)
+    valid_edited_envs = {
+        envelope_core(side_projs[role])
+        for role in edited_roles
+        if side_projs[role].valid_comment
+    }
+    if any(env != base_env for env in valid_edited_envs):
+        parties = ", ".join(sorted({*edited_roles, *rewrappers}))
+        raise CannotCompose(f"conflicting comment envelopes from {parties}")
     if any(
         not side_projs[role].valid_comment or not side_projs[role].can_splice
         for role in edited_roles
     ):
-        return compose(base, unified, newline=newline)
+        fallback = compose(base, unified, newline=newline)
+        if fallback and not project_comment(address, anchor, fallback).valid_comment:
+            raise CannotCompose("merged comment failed syntax projection")
+        return fallback
 
     merge_roles = sorted({*edited_roles, *rewrappers})
     stream, edited_runs, crossed_runs, multi_rewrap_runs = _merge_projection_streams(
@@ -985,7 +1009,7 @@ def _meet(a: _Edit, b: _Edit) -> bool:
 
 def _compose_tokens(base: str, sides: dict[str, str]) -> str:
     """`compose` over a base whose every line ends in a newline, the last included."""
-    base_lines = base.splitlines(True)
+    base_lines = lines_keepends(base)
     base_tokens = _TOKEN.findall(base)
     # The token index each base line starts at, and one past the last line.
     starts = [0]
@@ -993,7 +1017,7 @@ def _compose_tokens(base: str, sides: dict[str, str]) -> str:
         starts.append(starts[-1] + len(_TOKEN.findall(line)))
     by_operation: dict[tuple[int, int, tuple[str, ...]], set[str]] = {}
     for role in sorted(sides):
-        side_lines = sides[role].splitlines(True)
+        side_lines = lines_keepends(sides[role])
         # `autojunk=False` keeps SequenceMatcher from dropping repeated lines or
         # tokens at 200+ items and widening disjoint edits into false conflicts.
         lines = difflib.SequenceMatcher(None, base_lines, side_lines, autojunk=False)

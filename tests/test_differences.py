@@ -26,6 +26,7 @@ from comment_review.differences import (
     compose,
     compose_comment,
     diff3,
+    lines_keepends,
     rep_key,
     unified,
     unify_wraps,
@@ -48,7 +49,7 @@ def apply_unified(before: str, diff_lines: list[str]) -> str:
     Returns:
         `before` with each hunk's `-`/`+` lines taken in.
     """
-    before_lines = before.splitlines(True)
+    before_lines = lines_keepends(before)
     result: list[str] = []
     at = 0  # index into before_lines already copied into result
     i = 0
@@ -101,6 +102,8 @@ def test_no_difference_renders_no_lines():
         encoding="utf-8"
     )
     assert unified(text, text, "rules.py") == []
+    assert unified("", "", "m.py") == []
+    assert lines_keepends("") == []
 
 
 def test_the_path_names_both_sides():
@@ -151,6 +154,27 @@ def test_unified_crlf_preserves_content_endings_and_marks_missing_final_newline(
         "\\ No newline at end of file\n",
         "+THREE\n",
         "\\ No newline at end of file\n",
+    ]
+    assert apply_unified(before, lines) == after
+
+
+@pytest.mark.parametrize(
+    "sep",
+    ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"],
+    ids=["vt", "ff", "fs", "gs", "rs", "nel", "ls", "ps"],
+)
+def test_unified_keeps_non_line_break_separators_inside_line(sep):
+    before = f"one {sep} two\nthree\n"
+    after = f"ONE {sep} two\nthree\n"
+    lines = unified(before, after, "m.py")
+    assert "\\ No newline at end of file\n" not in lines
+    assert lines == [
+        "--- m.py\n",
+        "+++ m.py\n",
+        "@@ -1,2 +1,2 @@\n",
+        f"-one {sep} two\n",
+        f"+ONE {sep} two\n",
+        " three\n",
     ]
     assert apply_unified(before, lines) == after
 
@@ -547,6 +571,19 @@ class TestCompose:
             compose(base, sides)
         assert "base lines 2-2" in str(caught.value)
 
+    @pytest.mark.parametrize(
+        "sep",
+        ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"],
+        ids=["vt", "ff", "fs", "gs", "rs", "nel", "ls", "ps"],
+    )
+    def test_compose_keeps_non_line_break_separators_inside_line(self, sep):
+        base = f"# a {sep} b\n# second\n"
+        sides = {
+            "a": f"# A {sep} b\n# second\n",
+            "b": f"# a {sep} b\n# SECOND\n",
+        }
+        assert compose(base, sides) == f"# A {sep} b\n# SECOND\n"
+
     @pytest.mark.parametrize("total", [199, 200])
     def test_compose_autojunk_false_at_200_line_boundary(self, total):
         # At 200+ lines with a line repeated more than total // 100 + 1 times,
@@ -777,3 +814,58 @@ class TestWrapAndComposeComment:
     def test_rep_key_validates_wrap_width(self, bad):
         with pytest.raises(ValueError, match="wrap_width"):
             rep_key("# ok", wrap_width=bad)
+
+    def test_compose_comment_can_splice_false_side_falls_back_to_compose(self):
+        from comment_review.reading.prose import project_comment
+
+        base = '    "One two."\n'
+        escaped = '    "One\\ntwo."\n'
+        edited = '    "ONE two."\n'
+        base_proj = project_comment("m.py@a1", "def f():", base)
+        escaped_proj = project_comment("m.py@a1", "def f():", escaped)
+        assert base_proj.valid_comment and base_proj.can_splice
+        assert escaped_proj.valid_comment and not escaped_proj.can_splice
+        assert (
+            compose_comment("m.py@a1", "def f():", base, {"a": escaped, "b": edited})
+            == '    "ONE\\ntwo."\n'
+        )
+
+    def test_compose_comment_unparsed_side_with_rewrapper_validates_syntax(self):
+        base = '    """First line.\n\n    Second long line."""\n'
+        malformed = '    """First""" line.\n\n    Second long line."""\n'
+        rewrap = '    """First line.\n\n    Second\n    long line."""\n'
+        with pytest.raises(CannotCompose, match="merged comment failed syntax"):
+            compose_comment("m.py@a1", "def f():", base, {"a": malformed, "b": rewrap})
+        with pytest.raises(CannotCompose, match="base lines 1-1 were edited by a, b"):
+            compose_comment(
+                "m.py@a1",
+                "def f():",
+                '    """Alpha beta."""\n',
+                {
+                    "a": '    """Alpha-X"""-beta."""\n',
+                    "b": '    """Alpha\n    beta."""\n',
+                },
+            )
+
+    def test_compose_comment_two_unparsed_sides_fall_back_to_compose(self):
+        base = '    """One."""\n'
+        with pytest.raises(CannotCompose, match="base lines 2-2 were edited by a, b"):
+            compose_comment(
+                "m.py@a1",
+                "def f():",
+                base,
+                {
+                    "a": '    """One."""\n    x = 1\n',
+                    "b": '    """One."""\n    x = 2\n',
+                },
+            )
+
+    @pytest.mark.parametrize("wrap_width", [88, 10], ids=["fits", "overflows"])
+    def test_compose_comment_refuses_mixed_verbatim_and_prose_run(self, wrap_width):
+        base = "# ```\n# x\n# ```\n# word\n"
+        sides = {
+            "a": "# ```\n# x\n# ```\n",
+            "b": "# ```\n# x\n# ```\n# word\n# extra\n",
+        }
+        with pytest.raises(CannotCompose, match="verbatim"):
+            compose_comment("m.py@b1", "x = 1", base, sides, wrap_width=wrap_width)
